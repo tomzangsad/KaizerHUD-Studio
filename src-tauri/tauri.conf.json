@@ -1,3 +1,4 @@
+
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "KaizerHUD Studio",
@@ -30,21 +31,15 @@
   },
   "bundle": {
     "active": true,
-    "createUpdaterArtifacts": true,
+    "createUpdaterArtifacts": false,
     "targets": [
-      "nsis",
-      "appimage",
-      "deb"
+      "app",
+      "dmg"
     ],
     "icon": [
-      "icons/icon.ico",
+      "icons/icon.icns",
       "icons/icon.png"
-    ],
-    "linux": {
-      "appimage": {
-        "bundleMediaFramework": false
-      }
-    }
+    ]
   },
   "plugins": {
     "updater": {

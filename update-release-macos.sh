@@ -94,3 +94,4 @@ check_macos_files() {
   [[ -f "src-tauri/tauri.conf.json" ]] || die "Missing src-tauri/tauri.conf.json"
   [[ -f "src-tauri/tauri.macos.conf.json" ]] || die "Missing src-tauri/tauri.macos.conf.json. Create it before running this script."
   [[ -f "src-tauri/Cargo.toml" ]] || die "Missing src-tauri/Cargo.toml"
+}

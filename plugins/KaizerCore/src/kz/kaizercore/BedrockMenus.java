@@ -442,8 +442,8 @@ final class BedrockMenus {
                 if (!s.isEmpty()) itemName = s;
             }
             org.geysermc.cumulus.form.CustomForm.Builder cb = org.geysermc.cumulus.form.CustomForm.builder()
-                    .title("ลงขายไอเทมในมือ")
-                    .input("ราคาขายสำหรับ " + itemName + " x" + hand.getAmount(), "เช่น 5000", "1000");
+                    .title("Sell Hand Item")
+                    .input("Sell price for " + itemName + " x" + hand.getAmount(), "e.g. 5000", "1000");
             cb.validResultHandler(res -> Sched.entity(plugin, p, () -> {
                 String raw = res.asInput(0);
                 String val = raw == null ? "" : raw.trim();

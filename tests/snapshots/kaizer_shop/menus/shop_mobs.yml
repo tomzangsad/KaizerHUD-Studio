@@ -16,7 +16,7 @@ java-mode: mouse
 mouse:
   width: 388
   lines: 24
-  close-label: "ปิด"
+  close-label: "Close"
   title: false
   layers:
     - bg: [ { x: 0, w: 64, g: "\uE100" }, { x: 64, w: 64, g: "\uE101" }, { x: 128, w: 64, g: "\uE102" }, { x: 192, w: 64, g: "\uE103" }, { x: 256, w: 64, g: "\uE104" }, { x: 320, w: 44, g: "\uE105" } ]
@@ -90,7 +90,7 @@ elements:
     motion: {"hover":{"length":0.12,"state":{"scale":106}},"press":{"length":0.18,"delay":0,"loop":false,"pivot":[0.5,0.5],"tracks":{"scale":[[0,100,"out"],[0.06,90,"inout"],[0.18,100,"linear"]]}}}
     hover-glyph: "\uE003"
     hover-glyph-ascent: 7
-    label: "ร้านค้า"
+    label: "Shop"
     label-color: "#ffffff"
     label-scale: 1.15
     label-shadow: true
@@ -113,7 +113,7 @@ elements:
     motion: {"hover":{"length":0.12,"state":{"scale":106}},"press":{"length":0.18,"delay":0,"loop":false,"pivot":[0.5,0.5],"tracks":{"scale":[[0,100,"out"],[0.06,90,"inout"],[0.18,100,"linear"]]}}}
     hover-glyph: "\uE005"
     hover-glyph-ascent: 7
-    label: "ตั้งค่า"
+    label: "Settings"
     label-color: "#ffffff"
     label-scale: 1.15
     label-shadow: true
@@ -122,7 +122,7 @@ elements:
     bedrock-slot: 1
     actions:
       - "open:shop_settings"
-    tooltip: "&6&lตั้งค่า\n&7ปรับการเล่นของคุณเอง\n\n&e» คลิกเพื่อเปิด"
+    tooltip: "&6&lSettings\n&7Customize your gameplay\n\n&e» Click to open"
   - id: "mobs_6"
     type: image
     name: "Balance box"
@@ -182,10 +182,10 @@ elements:
     bedrock-slot: 2
     actions:
       - "close"
-    tooltip: "&cปิด"
+    tooltip: "&cClose"
   - id: "mobs_10"
     type: button
-    name: "Category: บล็อก"
+    name: "Category: Blocks"
     x: 0
     y: 19
     w: 24
@@ -210,7 +210,7 @@ elements:
       - "set:ks_buy=4"
       - "set:ks_sell=1"
       - "open:shop_blocks"
-    tooltip: "&6&lบล็อก\n\n&e» คลิกเพื่อเปิด"
+    tooltip: "&6&lBlocks\n\n&e» Click to open"
   - id: "mobs_11"
     type: item
     name: "Category icon 1"
@@ -225,7 +225,7 @@ elements:
     spin: false
   - id: "mobs_12"
     type: button
-    name: "Category: แร่"
+    name: "Category: Ores"
     x: 0
     y: 46
     w: 24
@@ -250,7 +250,7 @@ elements:
       - "set:ks_buy=8"
       - "set:ks_sell=2"
       - "open:shop_ores"
-    tooltip: "&6&lแร่\n\n&e» คลิกเพื่อเปิด"
+    tooltip: "&6&lOres\n\n&e» Click to open"
   - id: "mobs_13"
     type: item
     name: "Category icon 2"
@@ -265,7 +265,7 @@ elements:
     spin: false
   - id: "mobs_14"
     type: button
-    name: "Category: อาหาร"
+    name: "Category: Food"
     x: 0
     y: 73
     w: 24
@@ -290,7 +290,7 @@ elements:
       - "set:ks_buy=12"
       - "set:ks_sell=3"
       - "open:shop_food"
-    tooltip: "&6&lอาหาร\n\n&e» คลิกเพื่อเปิด"
+    tooltip: "&6&lFood\n\n&e» Click to open"
   - id: "mobs_15"
     type: item
     name: "Category icon 3"
@@ -305,7 +305,7 @@ elements:
     spin: false
   - id: "mobs_16"
     type: button
-    name: "Category: ฟาร์ม"
+    name: "Category: Farm"
     x: 0
     y: 100
     w: 24
@@ -330,7 +330,7 @@ elements:
       - "set:ks_buy=3"
       - "set:ks_sell=1"
       - "open:shop_farm"
-    tooltip: "&6&lฟาร์ม\n\n&e» คลิกเพื่อเปิด"
+    tooltip: "&6&lFarm\n\n&e» Click to open"
   - id: "mobs_17"
     type: item
     name: "Category icon 4"
@@ -345,7 +345,7 @@ elements:
     spin: false
   - id: "mobs_18"
     type: button
-    name: "Category: ของดรอป"
+    name: "Category: Mob Drops"
     x: 0
     y: 127
     w: 24
@@ -366,7 +366,7 @@ elements:
     bedrock-slot: 7
     actions:
       - "message:&aYou clicked a button!"
-    tooltip: "&a&lของดรอป"
+    tooltip: "&a&lMob Drops"
   - id: "mobs_19"
     type: item
     name: "Category icon 5"
@@ -381,7 +381,7 @@ elements:
     spin: false
   - id: "mobs_20"
     type: button
-    name: "Category: กลไก"
+    name: "Category: Redstone"
     x: 0
     y: 154
     w: 24
@@ -406,7 +406,7 @@ elements:
       - "set:ks_buy=4"
       - "set:ks_sell=1"
       - "open:shop_redstone"
-    tooltip: "&6&lกลไก\n\n&e» คลิกเพื่อเปิด"
+    tooltip: "&6&lRedstone\n\n&e» Click to open"
   - id: "mobs_21"
     type: item
     name: "Category icon 6"
@@ -438,7 +438,7 @@ elements:
     w: 100
     h: 10
     bedrock-baked: true
-    text: "ของดรอป"
+    text: "Mob Drops"
     color: "#ffcf4a"
     scale: 1.15
     shadow: true
@@ -451,7 +451,7 @@ elements:
     w: 110
     h: 10
     bedrock-baked: true
-    text: "คลิกของที่ต้องการ"
+    text: "Select an item"
     color: "#c3c5ce"
     scale: 1
     shadow: true
@@ -482,7 +482,7 @@ elements:
       - "set:ks_name=Rotten Flesh"
       - "set:ks_buy=4"
       - "set:ks_sell=1"
-    tooltip: "&f&lRotten Flesh\n&7ซื้อ &6$4 &8| &7ขาย &6$1 &8(ต่อชิ้น)\n\n&e» คลิกเพื่อเลือก"
+    tooltip: "&f&lRotten Flesh\n&7Buy &6$4 &8| &7Sell &6$1 &8(each)\n\n&e» Click to select"
   - id: "mobs_26"
     type: item
     name: "Rotten Flesh icon"
@@ -534,7 +534,7 @@ elements:
       - "set:ks_name=Bone"
       - "set:ks_buy=8"
       - "set:ks_sell=2"
-    tooltip: "&f&lBone\n&7ซื้อ &6$8 &8| &7ขาย &6$2 &8(ต่อชิ้น)\n\n&e» คลิกเพื่อเลือก"
+    tooltip: "&f&lBone\n&7Buy &6$8 &8| &7Sell &6$2 &8(each)\n\n&e» Click to select"
   - id: "mobs_29"
     type: item
     name: "Bone icon"
@@ -586,7 +586,7 @@ elements:
       - "set:ks_name=String"
       - "set:ks_buy=6"
       - "set:ks_sell=1"
-    tooltip: "&f&lString\n&7ซื้อ &6$6 &8| &7ขาย &6$1 &8(ต่อชิ้น)\n\n&e» คลิกเพื่อเลือก"
+    tooltip: "&f&lString\n&7Buy &6$6 &8| &7Sell &6$1 &8(each)\n\n&e» Click to select"
   - id: "mobs_32"
     type: item
     name: "String icon"
@@ -638,7 +638,7 @@ elements:
       - "set:ks_name=Spider Eye"
       - "set:ks_buy=8"
       - "set:ks_sell=2"
-    tooltip: "&f&lSpider Eye\n&7ซื้อ &6$8 &8| &7ขาย &6$2 &8(ต่อชิ้น)\n\n&e» คลิกเพื่อเลือก"
+    tooltip: "&f&lSpider Eye\n&7Buy &6$8 &8| &7Sell &6$2 &8(each)\n\n&e» Click to select"
   - id: "mobs_35"
     type: item
     name: "Spider Eye icon"
@@ -690,7 +690,7 @@ elements:
       - "set:ks_name=Gunpowder"
       - "set:ks_buy=16"
       - "set:ks_sell=4"
-    tooltip: "&f&lGunpowder\n&7ซื้อ &6$16 &8| &7ขาย &6$4 &8(ต่อชิ้น)\n\n&e» คลิกเพื่อเลือก"
+    tooltip: "&f&lGunpowder\n&7Buy &6$16 &8| &7Sell &6$4 &8(each)\n\n&e» Click to select"
   - id: "mobs_38"
     type: item
     name: "Gunpowder icon"
@@ -742,7 +742,7 @@ elements:
       - "set:ks_name=Slimeball"
       - "set:ks_buy=16"
       - "set:ks_sell=4"
-    tooltip: "&f&lSlimeball\n&7ซื้อ &6$16 &8| &7ขาย &6$4 &8(ต่อชิ้น)\n\n&e» คลิกเพื่อเลือก"
+    tooltip: "&f&lSlimeball\n&7Buy &6$16 &8| &7Sell &6$4 &8(each)\n\n&e» Click to select"
   - id: "mobs_41"
     type: item
     name: "Slimeball icon"
@@ -794,7 +794,7 @@ elements:
       - "set:ks_name=Leather"
       - "set:ks_buy=14"
       - "set:ks_sell=3"
-    tooltip: "&f&lLeather\n&7ซื้อ &6$14 &8| &7ขาย &6$3 &8(ต่อชิ้น)\n\n&e» คลิกเพื่อเลือก"
+    tooltip: "&f&lLeather\n&7Buy &6$14 &8| &7Sell &6$3 &8(each)\n\n&e» Click to select"
   - id: "mobs_44"
     type: item
     name: "Leather icon"
@@ -846,7 +846,7 @@ elements:
       - "set:ks_name=Feather"
       - "set:ks_buy=6"
       - "set:ks_sell=1"
-    tooltip: "&f&lFeather\n&7ซื้อ &6$6 &8| &7ขาย &6$1 &8(ต่อชิ้น)\n\n&e» คลิกเพื่อเลือก"
+    tooltip: "&f&lFeather\n&7Buy &6$6 &8| &7Sell &6$1 &8(each)\n\n&e» Click to select"
   - id: "mobs_47"
     type: item
     name: "Feather icon"
@@ -898,7 +898,7 @@ elements:
       - "set:ks_name=Egg"
       - "set:ks_buy=4"
       - "set:ks_sell=1"
-    tooltip: "&f&lEgg\n&7ซื้อ &6$4 &8| &7ขาย &6$1 &8(ต่อชิ้น)\n\n&e» คลิกเพื่อเลือก"
+    tooltip: "&f&lEgg\n&7Buy &6$4 &8| &7Sell &6$1 &8(each)\n\n&e» Click to select"
   - id: "mobs_50"
     type: item
     name: "Egg icon"
@@ -950,7 +950,7 @@ elements:
       - "set:ks_name=Ink Sac"
       - "set:ks_buy=8"
       - "set:ks_sell=2"
-    tooltip: "&f&lInk Sac\n&7ซื้อ &6$8 &8| &7ขาย &6$2 &8(ต่อชิ้น)\n\n&e» คลิกเพื่อเลือก"
+    tooltip: "&f&lInk Sac\n&7Buy &6$8 &8| &7Sell &6$2 &8(each)\n\n&e» Click to select"
   - id: "mobs_53"
     type: item
     name: "Ink Sac icon"
@@ -1002,7 +1002,7 @@ elements:
       - "set:ks_name=Glow Ink Sac"
       - "set:ks_buy=20"
       - "set:ks_sell=5"
-    tooltip: "&f&lGlow Ink Sac\n&7ซื้อ &6$20 &8| &7ขาย &6$5 &8(ต่อชิ้น)\n\n&e» คลิกเพื่อเลือก"
+    tooltip: "&f&lGlow Ink Sac\n&7Buy &6$20 &8| &7Sell &6$5 &8(each)\n\n&e» Click to select"
   - id: "mobs_56"
     type: item
     name: "Glow Ink Sac icon"
@@ -1054,7 +1054,7 @@ elements:
       - "set:ks_name=Ender Pearl"
       - "set:ks_buy=60"
       - "set:ks_sell=15"
-    tooltip: "&f&lEnder Pearl\n&7ซื้อ &6$60 &8| &7ขาย &6$15 &8(ต่อชิ้น)\n\n&e» คลิกเพื่อเลือก"
+    tooltip: "&f&lEnder Pearl\n&7Buy &6$60 &8| &7Sell &6$15 &8(each)\n\n&e» Click to select"
   - id: "mobs_59"
     type: item
     name: "Ender Pearl icon"
@@ -1106,7 +1106,7 @@ elements:
       - "set:ks_name=Blaze Rod"
       - "set:ks_buy=50"
       - "set:ks_sell=12"
-    tooltip: "&f&lBlaze Rod\n&7ซื้อ &6$50 &8| &7ขาย &6$12 &8(ต่อชิ้น)\n\n&e» คลิกเพื่อเลือก"
+    tooltip: "&f&lBlaze Rod\n&7Buy &6$50 &8| &7Sell &6$12 &8(each)\n\n&e» Click to select"
   - id: "mobs_62"
     type: item
     name: "Blaze Rod icon"
@@ -1158,7 +1158,7 @@ elements:
       - "set:ks_name=Ghast Tear"
       - "set:ks_buy=120"
       - "set:ks_sell=30"
-    tooltip: "&f&lGhast Tear\n&7ซื้อ &6$120 &8| &7ขาย &6$30 &8(ต่อชิ้น)\n\n&e» คลิกเพื่อเลือก"
+    tooltip: "&f&lGhast Tear\n&7Buy &6$120 &8| &7Sell &6$30 &8(each)\n\n&e» Click to select"
   - id: "mobs_65"
     type: item
     name: "Ghast Tear icon"
@@ -1210,7 +1210,7 @@ elements:
       - "set:ks_name=Magma Cream"
       - "set:ks_buy=40"
       - "set:ks_sell=10"
-    tooltip: "&f&lMagma Cream\n&7ซื้อ &6$40 &8| &7ขาย &6$10 &8(ต่อชิ้น)\n\n&e» คลิกเพื่อเลือก"
+    tooltip: "&f&lMagma Cream\n&7Buy &6$40 &8| &7Sell &6$10 &8(each)\n\n&e» Click to select"
   - id: "mobs_68"
     type: item
     name: "Magma Cream icon"
@@ -1262,7 +1262,7 @@ elements:
       - "set:ks_name=Phantom Membrane"
       - "set:ks_buy=60"
       - "set:ks_sell=15"
-    tooltip: "&f&lPhantom Membrane\n&7ซื้อ &6$60 &8| &7ขาย &6$15 &8(ต่อชิ้น)\n\n&e» คลิกเพื่อเลือก"
+    tooltip: "&f&lPhantom Membrane\n&7Buy &6$60 &8| &7Sell &6$15 &8(each)\n\n&e» Click to select"
   - id: "mobs_71"
     type: item
     name: "Phantom Membrane icon"
@@ -1314,7 +1314,7 @@ elements:
       - "set:ks_name=Prismarine Shard"
       - "set:ks_buy=10"
       - "set:ks_sell=2"
-    tooltip: "&f&lPrismarine Shard\n&7ซื้อ &6$10 &8| &7ขาย &6$2 &8(ต่อชิ้น)\n\n&e» คลิกเพื่อเลือก"
+    tooltip: "&f&lPrismarine Shard\n&7Buy &6$10 &8| &7Sell &6$2 &8(each)\n\n&e» Click to select"
   - id: "mobs_74"
     type: item
     name: "Prismarine Shard icon"
@@ -1366,7 +1366,7 @@ elements:
       - "set:ks_name=Rabbit's Foot"
       - "set:ks_buy=60"
       - "set:ks_sell=15"
-    tooltip: "&f&lRabbit's Foot\n&7ซื้อ &6$60 &8| &7ขาย &6$15 &8(ต่อชิ้น)\n\n&e» คลิกเพื่อเลือก"
+    tooltip: "&f&lRabbit's Foot\n&7Buy &6$60 &8| &7Sell &6$15 &8(each)\n\n&e» Click to select"
   - id: "mobs_77"
     type: item
     name: "Rabbit's Foot icon"
@@ -1418,7 +1418,7 @@ elements:
       - "set:ks_name=Nautilus Shell"
       - "set:ks_buy=150"
       - "set:ks_sell=37"
-    tooltip: "&f&lNautilus Shell\n&7ซื้อ &6$150 &8| &7ขาย &6$37 &8(ต่อชิ้น)\n\n&e» คลิกเพื่อเลือก"
+    tooltip: "&f&lNautilus Shell\n&7Buy &6$150 &8| &7Sell &6$37 &8(each)\n\n&e» Click to select"
   - id: "mobs_80"
     type: item
     name: "Nautilus Shell icon"
@@ -1470,7 +1470,7 @@ elements:
       - "set:ks_name=Shulker Shell"
       - "set:ks_buy=400"
       - "set:ks_sell=100"
-    tooltip: "&f&lShulker Shell\n&7ซื้อ &6$400 &8| &7ขาย &6$100 &8(ต่อชิ้น)\n\n&e» คลิกเพื่อเลือก"
+    tooltip: "&f&lShulker Shell\n&7Buy &6$400 &8| &7Sell &6$100 &8(each)\n\n&e» Click to select"
   - id: "mobs_83"
     type: item
     name: "Shulker Shell icon"
@@ -1583,7 +1583,7 @@ elements:
     w: 60
     h: 10
     bedrock-baked: true
-    text: "ราคาซื้อ"
+    text: "Buy Price"
     color: "#c3c5ce"
     scale: 1.15
     shadow: true
@@ -1610,7 +1610,7 @@ elements:
     w: 60
     h: 10
     bedrock-baked: true
-    text: "ราคาขาย"
+    text: "Sell Price"
     color: "#c3c5ce"
     scale: 1.15
     shadow: true
@@ -1652,7 +1652,7 @@ elements:
     bedrock-slot: 29
     actions:
       - "set:ks_qty=1"
-    tooltip: "&fเอา &e1 &fชิ้น"
+    tooltip: "&fSet to &e1"
   - id: "mobs_94"
     type: button
     name: "Amount 16"
@@ -1676,7 +1676,7 @@ elements:
     bedrock-slot: 30
     actions:
       - "set:ks_qty=16"
-    tooltip: "&fเอา &e16 &fชิ้น"
+    tooltip: "&fSet to &e16"
   - id: "mobs_95"
     type: button
     name: "Amount 32"
@@ -1700,7 +1700,7 @@ elements:
     bedrock-slot: 31
     actions:
       - "set:ks_qty=32"
-    tooltip: "&fเอา &e32 &fชิ้น"
+    tooltip: "&fSet to &e32"
   - id: "mobs_96"
     type: button
     name: "Amount 64"
@@ -1724,7 +1724,7 @@ elements:
     bedrock-slot: 32
     actions:
       - "set:ks_qty=64"
-    tooltip: "&fเอา &e64 &fชิ้น"
+    tooltip: "&fSet to &e64"
   - id: "mobs_97"
     type: button
     name: "Less"
@@ -1748,7 +1748,7 @@ elements:
     bedrock-slot: 33
     actions:
       - "add:ks_qty=-1"
-    tooltip: "&fลด 1 ชิ้น"
+    tooltip: "&fDecrease by 1"
   - id: "mobs_98"
     type: input
     name: "Amount"
@@ -1764,7 +1764,7 @@ elements:
     step: 1
     prefix: "x "
     suffix: ""
-    prompt-title: "ใส่จำนวนที่ต้องการ"
+    prompt-title: "Enter quantity"
     placeholder: "Type value..."
     text-color: "#ffffff"
     bg-color: "#1f2025"
@@ -1774,7 +1774,7 @@ elements:
     align: "center"
     bedrock-slot: 41
     actions: []
-    tooltip: "&fคลิกเพื่อใส่จำนวนเอง"
+    tooltip: "&fClick to enter custom amount"
     dlg: [ { x: 280, w: 64, g: "\uE13A" }, { x: 344, w: 14, g: "\uE13B" } ]
     dlg-text: { x: 280, y: 150, w: 78, live: true }
   - id: "mobs_99"
@@ -1800,7 +1800,7 @@ elements:
     bedrock-slot: 34
     actions:
       - "add:ks_qty=1"
-    tooltip: "&fเพิ่ม 1 ชิ้น"
+    tooltip: "&fIncrease by 1"
   - id: "mobs_100"
     type: button
     name: "Buy"
@@ -1823,11 +1823,11 @@ elements:
     hover-sound: ""
     bedrock-slot: 35
     actions:
-      - "require:{ks_buy} > 0 | &cเลือกของที่จะซื้อก่อน"
+      - "require:{ks_buy} > 0 | &cSelect an item to buy first"
       - "set:item_name={ks_name}"
       - "buy:{ks_id}:{ks_qty}:{ks_buy*ks_qty}"
       - "sound:minecraft:entity.experience_orb.pickup;0.7;1.2"
-    tooltip: "&a&lซื้อ\n&f{ks_name} &7x{ks_qty}\n&7จ่าย &6${ks_buy*ks_qty}"
+    tooltip: "&a&lBuy\n&f{ks_name} &7x{ks_qty}\n&7Cost &6${ks_buy*ks_qty}"
     dlg-text: { x: 256, y: 172, w: 126, live: true }
   - id: "mobs_101"
     type: button
@@ -1851,9 +1851,9 @@ elements:
     hover-sound: ""
     bedrock-slot: 36
     actions:
-      - "require:{ks_sell} > 0 | &cของชิ้นนี้ขายไม่ได้"
+      - "require:{ks_sell} > 0 | &cThis item cannot be sold"
       - "set:item_name={ks_name}"
       - "sell:{ks_id}:{ks_qty}:{ks_sell*ks_qty}"
       - "sound:minecraft:entity.experience_orb.pickup;0.7;0.8"
-    tooltip: "&c&lขาย\n&f{ks_name} &7x{ks_qty}\n&7ได้ &6${ks_sell*ks_qty}"
+    tooltip: "&c&lSell\n&f{ks_name} &7x{ks_qty}\n&7Earn &6${ks_sell*ks_qty}"
     dlg-text: { x: 256, y: 197, w: 126, live: true }

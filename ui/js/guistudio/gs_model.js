@@ -119,7 +119,11 @@
                 // where the Java resource pack goes: itemsadder | nexo | oraxen | craftengine | zip
                 packHost: 'itemsadder',
                 // hide Minecraft's yellow warning button [!] in dialog windows (affects all dialogs on the server)
-                mouseHideWarning: true
+                mouseHideWarning: true,
+                // Bedrock Dynamic HUD hover tooltip frame style: kaizer_slate | amethyst_dark | emerald_dark | crimson_dark | frosted_slate | custom
+                bedrockTooltipStyle: 'kaizer_slate',
+                bedrockTooltipImage: '',
+                bedrockTooltipSlice: 4
             },
             packUuids: null,
             packVersion: 0,
@@ -245,6 +249,9 @@
         out.cursor = Object.assign(newProject().cursor, out.cursor || {});
         out.settings = Object.assign(newProject().settings, out.settings || {});
         out.settings.mouseHideWarning = out.settings.mouseHideWarning !== false;
+        out.settings.bedrockTooltipStyle = String(out.settings.bedrockTooltipStyle || 'kaizer_slate');
+        out.settings.bedrockTooltipImage = String(out.settings.bedrockTooltipImage || '');
+        out.settings.bedrockTooltipSlice = clamp(int(out.settings.bedrockTooltipSlice, 4), 2, 16);
         if (!Array.isArray(out.menus) || !out.menus.length) out.menus = [newMenu()];
         out.menus = out.menus.map(m => {
             const mm = Object.assign(newMenu(), m);

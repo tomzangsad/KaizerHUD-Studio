@@ -584,7 +584,7 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
     void openAuctionSellPrompt(Player p, MenuDef menu) {
         if (p == null || !p.isOnline() || menu == null) return;
         if (auctionHook == null || !auctionHook.available()) {
-            p.sendMessage(Texts.component("&cยังไม่ได้ติดตั้งปลั๊กอิน zAuctionHouse"));
+            p.sendMessage(Texts.component("&cPlugin zAuctionHouse is not installed."));
             Actions.playSound(p, "minecraft:entity.villager.no;0.9;1.0");
             if (isBedrock(p) && bedrockHud != null && bedrockHud.isOpen(p)) bedrockHud.rearm(p);
             else refreshOpenForPlayer(p);
@@ -592,7 +592,7 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
         }
         org.bukkit.inventory.ItemStack hand = p.getInventory().getItemInMainHand();
         if (hand == null || hand.getType().isAir()) {
-            p.sendMessage(Texts.component("&cกรุณาถือไอเทมในมือหลักก่อนกด + SELL ครับ"));
+            p.sendMessage(Texts.component("&cPlease hold an item in your main hand before clicking + SELL."));
             Actions.playSound(p, "minecraft:entity.villager.no;0.9;1.0");
             if (isBedrock(p) && bedrockHud != null && bedrockHud.isOpen(p)) bedrockHud.rearm(p);
             else refreshOpenForPlayer(p);
@@ -604,7 +604,7 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
         } else if (javaDialogs != null && javaDialogs.isOpen(p)) {
             javaDialogs.openSellPriceDialog(p, menu, hand);
         } else {
-            p.sendMessage(Texts.component("&eพิมพ์ &f/ah sell <ราคา> &eเพื่อลงขายไอเทมในมือ"));
+            p.sendMessage(Texts.component("&eType &f/ah sell <price> &eto list the item in your hand."));
         }
     }
 

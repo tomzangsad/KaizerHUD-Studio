@@ -83,7 +83,7 @@ elements:
     w: 170
     h: 10
     bedrock-baked: true
-    text: "ยืนยันการซื้อสินค้า"
+    text: "Confirm Purchase"
     color: "#f5c542"
     scale: 0.8
     shadow: true
@@ -111,7 +111,7 @@ elements:
     bedrock-slot: 0
     actions:
       - "open:market"
-    tooltip: "ยกเลิกและกลับหน้าตลาด"
+    tooltip: "Cancel and return to market"
   - id: "kmc_pic_bg"
     type: image
     name: "Item showcase"
@@ -200,7 +200,7 @@ elements:
     w: 44
     h: 9
     bedrock-baked: true
-    text: "ผู้ขาย"
+    text: "Seller"
     color: "#94a3b8"
     scale: 0.65
     shadow: false
@@ -237,7 +237,7 @@ elements:
     w: 44
     h: 9
     bedrock-baked: true
-    text: "ราคาสุทธิ"
+    text: "Total Price"
     color: "#94a3b8"
     scale: 0.65
     shadow: false
@@ -275,7 +275,7 @@ elements:
     w: 44
     h: 9
     bedrock-baked: true
-    text: "ราคาต่อชิ้น"
+    text: "Unit Price"
     color: "#94a3b8"
     scale: 0.65
     shadow: false
@@ -313,7 +313,7 @@ elements:
     w: 44
     h: 9
     bedrock-baked: true
-    text: "เงินของคุณ"
+    text: "Your Balance"
     color: "#94a3b8"
     scale: 0.65
     shadow: false
@@ -357,7 +357,7 @@ elements:
     motion: {"hover":{"length":0.12,"state":{"scale":106}},"press":{"length":0.18,"delay":0,"loop":false,"pivot":[0.5,0.5],"tracks":{"scale":[[0,100,"out"],[0.06,90,"inout"],[0.18,100,"linear"]]}}}
     hover-glyph: "\uE026"
     hover-glyph-ascent: 7
-    label: "ยกเลิก"
+    label: "Cancel"
     label-color: "#f87171"
     label-scale: 0.85
     label-shadow: true
@@ -366,7 +366,7 @@ elements:
     bedrock-slot: 2
     actions:
       - "open:market"
-    tooltip: "กลับไปหน้าตลาด"
+    tooltip: "Return to market"
   - id: "kmc_confirm"
     type: button
     name: "Confirm Buy Button"
@@ -381,7 +381,7 @@ elements:
     motion: {"hover":{"length":0.12,"state":{"scale":106}},"press":{"length":0.18,"delay":0,"loop":false,"pivot":[0.5,0.5],"tracks":{"scale":[[0,100,"out"],[0.06,90,"inout"],[0.18,100,"linear"]]}}}
     hover-glyph: "\uE028"
     hover-glyph-ascent: 7
-    label: "ยืนยันซื้อ"
+    label: "Confirm Buy"
     label-color: "#ffffff"
     label-scale: 0.85
     label-shadow: true

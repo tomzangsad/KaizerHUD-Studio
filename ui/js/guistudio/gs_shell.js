@@ -256,16 +256,86 @@
         return !Doc.id && !Doc.dirty && E.project.menus.length === 1 && !E.project.menus[0].elements.length;
     }
 
+    function openProjectData(raw, fallbackName, id) {
+        if (!raw || typeof raw !== 'object') throw new Error('Invalid JSON project file');
+        const wrapped = raw.data && typeof raw.data === 'object' ? raw : null;
+        const data = wrapped ? wrapped.data : raw;
+        if (!Array.isArray(data.menus) && typeof data.namespace !== 'string') {
+            throw new Error('This JSON file does not look like a GUI Studio project (missing "menus")');
+        }
+        const name = String(
+            (wrapped && wrapped.name) || raw.name || raw.title || data.namespace || fallbackName || 'Imported GUI'
+        ).trim() || 'Imported GUI';
+        stashActive();
+        if (activeIsBlank() && Tabs.list.length) {
+            const i = Tabs.active;
+            Tabs.list[i] = newTab(data, id || null, name);
+            showTab(i);
+            const X = GS.Export, t = Tabs.list[i];
+            if (Tabs.list.some(o => o !== t && X.formSlotOf(o.project) === X.formSlotOf(t.project))) {
+                t.project.settings.bedrockFormSlot = freeSlot(t);
+                Doc.markDirty();
+            }
+        } else {
+            addTab(data, id || null, name);
+        }
+        if (!id) Doc.markDirty();
+        if (Tabs.list.some((t, i) => i !== Tabs.active && t.project.namespace === E.project.namespace)) {
+            GS.toast(`Another open tab also uses the namespace "${E.project.namespace}" — change one before exporting them together.`, 'error');
+        } else {
+            GS.toast(id ? `Opened "${name}"` : `Imported "${name}" — press Ctrl+S to save`, 'ok');
+        }
+    }
+
+    function importJsonProject() {
+        const inp = document.createElement('input');
+        inp.type = 'file';
+        inp.accept = '.json,application/json';
+        inp.onchange = async () => {
+            const f = inp.files && inp.files[0];
+            if (!f) return;
+            try {
+                const text = await f.text();
+                const parsed = JSON.parse(text);
+                const stem = f.name.replace(/\.json$/i, '');
+                openProjectData(parsed, stem, null);
+            } catch (err) {
+                GS.toast('Could not import JSON: ' + err.message, 'error');
+            }
+        };
+        inp.click();
+    }
+
+    function downloadJsonProject() {
+        try {
+            const data = projectData();
+            const safe = String(data.namespace || Doc.name || 'kaizer_gui').replace(/[^a-zA-Z0-9_-]+/g, '_');
+            const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `${safe}.json`;
+            a.click();
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
+            GS.toast(`Downloaded ${safe}.json`, 'ok');
+        } catch (err) {
+            GS.toast('Download failed: ' + err.message, 'error');
+        }
+    }
+
     async function loadById(id, quiet) {
         stashActive();
         const open = Tabs.list.findIndex(t => t.id === id);
         if (open >= 0) { switchTab(open); return true; }
         try {
             const p = await B.get(id);
+            const data = (p && p.data && typeof p.data === 'object') ? p.data : p;
+            const name = (p && p.name) || (data && data.namespace) || id;
+            const pid = (p && p._id) || id;
             if (activeIsBlank() && Tabs.list.length) {
                 // replace the empty tab instead of leaving it behind
                 const i = Tabs.active;
-                Tabs.list[i] = newTab(p.data, p._id, p.name);
+                Tabs.list[i] = newTab(data, pid, name);
                 showTab(i);
                 const X = GS.Export, t = Tabs.list[i];
                 if (Tabs.list.some(o => o !== t && X.formSlotOf(o.project) === X.formSlotOf(t.project))) {
@@ -273,11 +343,11 @@
                     Doc.markDirty();
                 }
             } else {
-                addTab(p.data, p._id, p.name);
+                addTab(data, pid, name);
             }
             if (Tabs.list.some((t, i) => i !== Tabs.active && t.project.namespace === E.project.namespace)) {
                 GS.toast(`Another open tab also uses the namespace "${E.project.namespace}" — change one before exporting them together.`, 'error');
-            } else if (!quiet) GS.toast(`Opened "${p.name}"`, 'ok');
+            } else if (!quiet) GS.toast(`Opened "${name}"`, 'ok');
             return true;
         } catch (err) {
             if (!quiet) GS.toast('Could not open: ' + err.message, 'error');
@@ -292,8 +362,8 @@
         const body = list.length
             ? `<ul class="gs-open-list">${list.map(p => `<li data-id="${esc(p._id)}"><span><b>${esc(p.name)}</b><em>${esc(fmt(p.updatedAt))}</em></span>
                  <button class="icon-btn small danger" data-del="${esc(p._id)}" title="Delete"><svg><use href="#g-trash"/></svg></button></li>`).join('')}</ul>`
-            : '<p class="gs-muted">No GUI projects yet. Use File → Save to keep your work.</p>';
-        await modal('Open GUI Project', body, [['cancel', 'Cancel']], {
+            : '<p class="gs-muted">No GUI projects yet. Use File → Save or Import .json below.</p>';
+        const res = await modal('Open GUI Project', body, [['import', 'Import .json…', 'primary'], ['cancel', 'Cancel']], {
             wide: true,
             onOpen: (root, done) => {
                 root.addEventListener('click', async (e) => {
@@ -315,6 +385,7 @@
                 });
             }
         });
+        if (res && res.button === 'import') importJsonProject();
     }
 
     /* ───────────── export ───────────── */
@@ -425,8 +496,21 @@
               ${Object.entries(GS.Export.PACK_HOSTS).map(([k, h]) => `<label class="gs-check"><input type="radio" name="gs-pack-host" value="${k}" ${(p.settings.packHost || 'itemsadder') === k ? 'checked' : ''}> <span><b>${esc(h.label)}</b> <em>— ${esc(h.apply)}</em></span></label>`).join('')}
             </fieldset>
             ${(Tabs.list.some(t => (t.project.menus || []).some(m => m.javaMode === 'mouse'))) ? `<fieldset class="gs-fieldset" id="gs-mouse-opts">
-              <legend>Real mouse (Dialog) options</legend>
+              <legend>Real mouse &amp; Bedrock Dynamic HUD options</legend>
               <label class="gs-check"><input type="checkbox" id="gs-mouse-hide-warn" ${p.settings.mouseHideWarning !== false ? 'checked' : ''}> <span><b>Hide the yellow warning button [!]</b> <em>— replaces the game's dialog warning icon with a transparent pixel (applies to all dialogs on the server)</em></span></label>
+              <div style="margin-top:8px;padding-top:8px;border-top:1px solid rgba(255,255,255,.08)">
+                <div style="font-size:12px;font-weight:600;margin-bottom:6px">Bedrock hover tooltip frame</div>
+                <div id="gs-tip-styles" style="display:flex;flex-wrap:wrap;gap:6px;align-items:center">
+                  ${Object.entries(X.BEDROCK_TOOLTIP_STYLES || {}).map(([k, st]) => `<label style="display:inline-flex;align-items:center;gap:5px;padding:4px 8px;border-radius:4px;cursor:pointer;background:rgba(255,255,255,.05);border:1px solid ${(p.settings.bedrockTooltipStyle || 'kaizer_slate') === k ? st.border : 'rgba(255,255,255,.12)'};font-size:11px"><input type="radio" name="gs-tip-style" value="${k}" ${(p.settings.bedrockTooltipStyle || 'kaizer_slate') === k ? 'checked' : ''} style="margin:0"><span style="width:12px;height:12px;border-radius:2px;background:${st.fill};border:2px solid ${st.border};display:inline-block"></span><span>${esc(st.label)}</span></label>`).join('')}
+                  <label style="display:inline-flex;align-items:center;gap:5px;padding:4px 8px;border-radius:4px;cursor:pointer;background:rgba(255,255,255,.05);border:1px solid ${(p.settings.bedrockTooltipStyle || 'kaizer_slate') === 'custom' ? '#38bdf8' : 'rgba(255,255,255,.12)'};font-size:11px"><input type="radio" name="gs-tip-style" value="custom" ${(p.settings.bedrockTooltipStyle || 'kaizer_slate') === 'custom' ? 'checked' : ''} style="margin:0"><span>Custom PNG…</span></label>
+                </div>
+                <div id="gs-tip-custom-row" style="display:${(p.settings.bedrockTooltipStyle || 'kaizer_slate') === 'custom' ? 'flex' : 'none'};gap:8px;align-items:center;margin-top:6px;font-size:11px">
+                  <input type="file" id="gs-tip-file" accept="image/png" style="max-width:210px;font-size:11px">
+                  <label style="display:inline-flex;align-items:center;gap:4px"><span>9-slice px:</span><input type="number" id="gs-tip-slice" min="2" max="16" value="${p.settings.bedrockTooltipSlice || 4}" style="width:46px"></label>
+                  <span id="gs-tip-file-state" class="gs-muted">${p.settings.bedrockTooltipImage ? 'Custom PNG loaded' : 'Pick a 9-slice PNG'}</span>
+                </div>
+                <div id="gs-tip-preview" style="margin-top:8px;display:inline-block;padding:6px 10px;font-size:11px;line-height:1.35;color:#e2e8f0;image-rendering:pixelated"></div>
+              </div>
             </fieldset>` : ''}
             <div id="gs-export-issues">${issuesHtml()}</div>
             <p class="gs-muted small">The server also needs the KaizerCore plugin: <code>plugins/KaizerCore</code> (build with <code>mvn package</code> there, or get the jar from GitHub Releases).</p>`;
@@ -437,13 +521,36 @@
         };
         let host = p.settings.packHost || 'itemsadder';
         let hideWarn = p.settings.mouseHideWarning !== false;
+        let tipStyle = p.settings.bedrockTooltipStyle || 'kaizer_slate';
+        let tipImage = p.settings.bedrockTooltipImage || '';
+        let tipSlice = parseInt(p.settings.bedrockTooltipSlice, 10) || 4;
         const r = await modal('Export GUI', body, [['cancel', 'Cancel'], ['export', 'Export…', 'primary']], {
             onOpen: (root) => {
+                const refreshTipPreview = () => {
+                    const prev = root.querySelector('#gs-tip-preview');
+                    const crow = root.querySelector('#gs-tip-custom-row');
+                    if (crow) crow.style.display = tipStyle === 'custom' ? 'flex' : 'none';
+                    if (!prev) return;
+                    const st = (X.BEDROCK_TOOLTIP_STYLES && X.BEDROCK_TOOLTIP_STYLES[tipStyle]) || null;
+                    if (tipStyle === 'custom' && tipImage) {
+                        prev.style.background = `url(${tipImage}) center/100% 100% no-repeat`;
+                        prev.style.border = '1px solid rgba(255,255,255,.2)';
+                    } else if (st) {
+                        prev.style.background = st.fill;
+                        prev.style.border = `2px solid ${st.border}`;
+                        prev.style.boxShadow = '0 0 0 1px #050810';
+                    } else {
+                        prev.style.background = '#0e1525';
+                        prev.style.border = '2px solid #38bdf8';
+                    }
+                    prev.innerHTML = `<div style="color:${st ? st.accent : '#7dd3fc'};font-weight:700">Diamond Sword</div><div style="color:#94a3b8">Price: <span style="color:#f5c542">1,250$</span></div>`;
+                };
                 const refresh = () => {
                     root.querySelector('#gs-java-dest').textContent = destOf(host);
                     root.querySelector('#gs-bedrock-dest').textContent = bedrockDestOf(geyserPlatform);
                     root.querySelector('#gs-plugin-dest').innerHTML = pluginLine();
                     root.querySelector('#gs-export-issues').innerHTML = issuesHtml();
+                    refreshTipPreview();
                     const btn = root.querySelector('[data-btn="export"]');
                     if (btn) btn.disabled = issuesOf().errors.length > 0;
                 };
@@ -451,6 +558,30 @@
                 root.querySelectorAll('[name="gs-pack-host"]').forEach(x => x.addEventListener('change', () => { host = x.value; refresh(); }));
                 const hw = root.querySelector('#gs-mouse-hide-warn');
                 if (hw) hw.addEventListener('change', () => { hideWarn = hw.checked; });
+                root.querySelectorAll('[name="gs-tip-style"]').forEach(x => x.addEventListener('change', () => {
+                    tipStyle = x.value;
+                    root.querySelectorAll('#gs-tip-styles label').forEach(lb => {
+                        const inp = lb.querySelector('input');
+                        const st = inp && X.BEDROCK_TOOLTIP_STYLES && X.BEDROCK_TOOLTIP_STYLES[inp.value];
+                        lb.style.borderColor = (inp && inp.checked) ? (st ? st.border : '#38bdf8') : 'rgba(255,255,255,.12)';
+                    });
+                    refreshTipPreview();
+                }));
+                const tf = root.querySelector('#gs-tip-file');
+                if (tf) tf.addEventListener('change', () => {
+                    const f = tf.files && tf.files[0];
+                    if (!f) return;
+                    const rd = new FileReader();
+                    rd.onload = () => {
+                        tipImage = String(rd.result || '');
+                        const stEl = root.querySelector('#gs-tip-file-state');
+                        if (stEl) stEl.textContent = f.name;
+                        refreshTipPreview();
+                    };
+                    rd.readAsDataURL(f);
+                });
+                const ts = root.querySelector('#gs-tip-slice');
+                if (ts) ts.addEventListener('change', () => { tipSlice = Math.max(2, Math.min(16, parseInt(ts.value, 10) || 4)); });
                 root.querySelectorAll('[name="gs-export-scope"]').forEach(x => x.addEventListener('change', () => { scope = x.value; refresh(); }));
                 const slotSel = root.querySelector('#gs-form-slot');
                 if (slotSel) slotSel.addEventListener('change', () => {
@@ -476,6 +607,9 @@
             let changed = false;
             if (t.project.settings.packHost !== host) { t.project.settings.packHost = host; changed = true; }
             if ((t.project.settings.mouseHideWarning !== false) !== hideWarn) { t.project.settings.mouseHideWarning = hideWarn; changed = true; }
+            if (t.project.settings.bedrockTooltipStyle !== tipStyle) { t.project.settings.bedrockTooltipStyle = tipStyle; changed = true; }
+            if (t.project.settings.bedrockTooltipImage !== tipImage) { t.project.settings.bedrockTooltipImage = tipImage; changed = true; }
+            if ((parseInt(t.project.settings.bedrockTooltipSlice, 10) || 4) !== tipSlice) { t.project.settings.bedrockTooltipSlice = tipSlice; changed = true; }
             if (!Number.isInteger(t.project.settings.bedrockFormSlot)) { t.project.settings.bedrockFormSlot = X.formSlotOf(t.project); changed = true; }
             if (changed) t.dirty = true;
         });
@@ -586,6 +720,8 @@
     const commands = {
         'new': newProject,
         'open': openDialog,
+        'import-json': importJsonProject,
+        'export-json': downloadJsonProject,
         'save': () => save(false),
         'save-as': () => save(true),
         'toggle-autosave': () => setAutoSave(!autoSave),

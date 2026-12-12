@@ -2,9 +2,14 @@
 
 > เริ่มไฟล์นี้ 2026-11-23 (ก่อนหน้านี้บันทึกอยู่ใน `HANDOFF.md` และ `docs/*.md`)
 
-## Unreleased (Planned for v1.2.2)
+## v1.2.2 (2026-12-12)
 
 ### English
+
+#### Plugins
+- **Update `KaizerCore-1.1.2.jar`** (`KaizerProxy-1.0.0.jar` and `KaizerExtension-1.0.3.jar` unchanged).
+
+#### Addon System & Skript Bridge
 - **KaizerCore Addon System (`plugins/KaizerCore/addons/*.jar`)**: drop-in Java addon JARs that add custom interactive logic working across both **Java (Real Mouse Dialog / Hologram)** and **Bedrock (Dynamic HUD / Forms)** with zero server restart:
   - Public API package `kz.kaizercore.api.addon`: `KaizerAddon`, `AddonDescription`, `ActionContext`, `ActionResult`, `ActionHandler`, `VarProvider`, `ItemProvider`, `TooltipProvider`, plus `MenuActionEvent`.
   - Register custom button actions (`prefix:sub:arg`), live text/placeholder providers (`{prefix_*}`), dynamic items (`prefix:arg`, Java + Bedrock), rich tooltips (`prefix:arg`), and native cross-platform text prompts (`api().openInput(...)`).
@@ -14,12 +19,26 @@
 - **Optional Skript Bridge (`softdepend: [Skript]`, zero overhead when absent)**:
   - Automatically registers **4 events** (`on kaizer menu open/click/close [of "<id>"]`, `on kaizer action ["<name>"]`), **7 effects** (`open/close/refresh kaizer menu`, `clear kaizer vars`, `set kaizer text/item/tooltip`), **6 expressions** (`kaizer var` with get/set/delete, `current kaizer menu`, `event-kaizer-menu/element/action/arg`), and **2 conditions** (`has a kaizer menu open`, `is a bedrock player`).
   - Completely isolated inside `SkriptBridge.java` — zero Skript classloading when Skript is not installed.
-- **Fixes**:
-  - **Fixed: custom placeholders wrapped in `{key}`** (e.g. `{sk_clicks}`) previously left literal braces (`{2}`) when `setPlaceholder(p, "sk_clicks", "2")` matched bare `key` before `{key}`.
-  - **Fixed: custom addon item prefixes (`daily:1`, etc.)** are now treated as dynamic items in GUI Studio export (`gs_items.js`, `gs_export.js`), `JavaDialogs`, `BedrockHudMenus`, and `BedrockMenus` (and `setDynamicItem` renders even over baked sheets).
-  - **Fixed: blank pink BossBars lingering after player death on Bedrock**: added `PlayerDeathEvent`/`PlayerRespawnEvent` cleanup in `BedrockHudMenus` and empty-title BossBar filter (`not (#bossName = '')`) in `ui/hud_screen.json`.
+
+#### Bedrock Dynamic HUD, Tooltip Styles & GUI Studio
+- **Bedrock Tooltip Style Picker (GUI Studio Export)**: added 5 built-in 9-slice tooltip designs (**Kaizer Slate**, **Amethyst**, **Emerald**, **Crimson**, **Frosted**) plus **Custom PNG** 9-slice upload (`textures/kz_bhud/tip_bg.png`) with live preview, crisp 1:1 pixel rendering (`bilinear: false`, `font_scale_factor: 1.0`), and full multi-line rich lore tooltips (with `BedrockHex` RGB support) on Bedrock.
+- **Auto-hidden 9-slot hotbar & translucent backdrop**: opening a Bedrock Dynamic HUD menu now automatically hides the 9-slot hotbar (`hotbar_chooser`) and adds a smooth dark translucent backdrop (`alpha: 0.52`) behind the menu window.
+- **Crisp Thai & thin-script text rendering**: thin-script glyphs (Thai, Lao, etc.) render natively at 1:1 scale on Bedrock Dynamic HUD instead of downscaling to `0.75` or rasterizing small baked labels, plus higher-resolution `4x` baked sheets.
+- **GUI Studio JSON Project Import & Download**: added **`Import .json…`** directly inside the **Open GUI Project** window, **`File → Import JSON Project…`**, and **`File → Download JSON Project`**, plus direct support in desktop storage (`storage.rs`) for raw `.json` files and `_`/`-` filenames dropped into `gui_projects/`.
+- **English-first built-in templates & market UI**: translated `kaizer_market`, `kaizer_shop`, and `AuctionHook` runtime labels/messages to clean English for international servers.
+
+#### Fixes
+- **Fixed: vanilla item tooltips missing and hex-gradient title letters dropping on Bedrock Dynamic HUD** (`BedrockHudMenus.formatBedrockTooltipComponent`).
+- **Fixed: custom placeholders wrapped in `{key}`** (e.g. `{sk_clicks}`) previously left literal braces (`{2}`) when `setPlaceholder(p, "sk_clicks", "2")` matched bare `key` before `{key}`.
+- **Fixed: custom addon item prefixes (`daily:1`, etc.)** are now treated as dynamic items in GUI Studio export (`gs_items.js`, `gs_export.js`), `JavaDialogs`, `BedrockHudMenus`, and `BedrockMenus` (and `setDynamicItem` renders even over baked sheets).
+- **Fixed: blank pink BossBars lingering after player death on Bedrock**: added `PlayerDeathEvent`/`PlayerRespawnEvent` cleanup in `BedrockHudMenus` and empty-title BossBar filter (`not (#bossName = '')`) in `ui/hud_screen.json`.
 
 ### ภาษาไทย
+
+#### ปลั๊กอินเซิร์ฟเวอร์
+- **อัปเดตปลั๊กอิน `KaizerCore-1.1.2.jar`** (`KaizerProxy-1.0.0.jar` และ `KaizerExtension-1.0.3.jar` ไม่มีการเปลี่ยนแปลง)
+
+#### ระบบ Addon และ Skript
 - **ระบบ Addon ของ KaizerCore (`plugins/KaizerCore/addons/*.jar`)**: นำไฟล์ `.jar` Addon มาวางเพื่อเพิ่มระบบเกม/เชื่อมต่อปลั๊กอินอื่นเข้ากับเมนูของ KaizerCore ได้ทั้ง **Java (Real Mouse / Hologram)** และ **Bedrock (Dynamic HUD / Forms)** โดยไม่ต้องแก้โค้ด KaizerCore:
   - เพิ่ม Public API `kz.kaizercore.api.addon` (`KaizerAddon`, `ActionContext`, `ActionResult`, `ActionHandler`, `VarProvider`, `ItemProvider`, `TooltipProvider`) และ `MenuActionEvent`
   - ลงทะเบียน Action ปุ่ม (`prefix:sub:arg`), ตัวแปรสด (`{prefix_*}`), ไอเทมสด (`prefix:arg` ขึ้นทั้ง Java + Bedrock), Tooltip สด (`prefix:arg`), และกล่องรับข้อความข้ามแพลตฟอร์ม (`api().openInput(...)`)
@@ -29,10 +48,19 @@
 - **เชื่อมต่อ Skript อัตโนมัติ (`softdepend: [Skript]` — ไม่ลง Skript = ไม่กินเครื่องเลย)**:
   - ลงทะเบียน **4 Events** (`on kaizer menu open/click/close`, `on kaizer action`), **7 Effects** (`open/close/refresh`, `set kaizer text/item/tooltip`, `clear kaizer vars`), **6 Expressions** (`kaizer var`, `current kaizer menu`, `event-kaizer-*`), และ **2 Conditions** (`has a kaizer menu open`, `is a bedrock player`)
   - แยกคลาสไว้ใน `SkriptBridge.java` 100% — ถ้าเซิร์ฟไม่ได้ลง Skript จะไม่โหลดคลาส Skript เลย
-- **แก้บั๊ก**:
-  - **แก้ตัวแปร `{key}` เหลือปีกกา `{ค่า}`** เมื่อตั้งค่าผ่าน `setPlaceholder` / Skript `set kaizer var`
-  - **แก้ไอเทม Addon (`daily:1` ฯลฯ) และ `setDynamicItem`** ให้แสดงผลครบทั้ง Java Dialog, Bedrock Dynamic HUD และ Bedrock Form
-  - **แก้แถบ BossBar สีชมพูว่างค้างหลังผู้เล่นตายบน Bedrock**: เพิ่มการเคลียร์เมนูเมื่อตาย/เกิดใหม่ใน `BedrockHudMenus` และกรอง BossBar ที่ชื่อว่างใน `ui/hud_screen.json`
+
+#### Bedrock Dynamic HUD, ดีไซน์ Tooltip และ GUI Studio
+- **เพิ่มดีไซน์และตัวเลือกกรอบ Tooltip ฝั่ง Bedrock ใน GUI Studio (หน้า Export)**: เพิ่มกรอบ Tooltip แบบ 9-slice 5 ธีม (**Kaizer Slate**, **Amethyst**, **Emerald**, **Crimson**, **Frosted**) พร้อมพรีวิวสด หรืออัปโหลดไฟล์ PNG 9-slice ของตัวเองได้, แสดงผลคมชัดระดับ 1:1 (`bilinear: false`, `font_scale_factor: 1.0`), และรองรับ Tooltip หลายบรรทัดพร้อมสี RGB `BedrockHex` เต็มรูปแบบ
+- **ซ่อน Hotbar 9 ช่องและเพิ่มพื้นหลังดำโปร่งแสงอัตโนมัติ**: ตอนเปิดเมนู Bedrock Dynamic HUD จะซ่อนแถบ Hotbar 9 ช่องและแสดงฉากหลังดำโปร่งแสง (`alpha: 0.52`) ให้หน้าต่างเมนูดูคมชัดเหมือนเกมแท้
+- **แสดงฟอนต์ภาษาไทยคมชัดในหน้า UI ฝั่ง Bedrock**: ข้อความภาษาไทยเรนเดอร์ด้วยฟอนต์ native ขนาด `1.0` ไม่ถูกย่อเป็น `0.75` หรือเบลอในภาพพื้นหลัง พร้อมอัปความละเอียดแผ่นพื้นหลังเป็น `4x`
+- **เพิ่มการ Import / Download ไฟล์โปรเจกต์ `.json` ใน GUI Studio**: เพิ่มปุ่ม **`Import .json…`** ในหน้า Open GUI Project, เมนู **`File → Import JSON Project…`** และ **`File → Download JSON Project`** รวมถึงแก้ให้เปิดไฟล์ `.json` ดิบที่วางตรงใน `gui_projects/` ได้ทันที
+- **ปรับ Template (`kaizer_market`, `kaizer_shop`) และข้อความ Market เป็นภาษาอังกฤษ (EN)** เป็นค่าเริ่มต้นเพื่อรองรับผู้ใช้ทั่วโลก
+
+#### แก้บั๊ก
+- **แก้ Tooltip ไอเทม Vanilla ไม่ขึ้นและชื่อไอเทมสี Gradient ตัวอักษรหายบน Bedrock Dynamic HUD** (`BedrockHudMenus`)
+- **แก้ตัวแปร `{key}` เหลือปีกกา `{ค่า}`** เมื่อตั้งค่าผ่าน `setPlaceholder` / Skript `set kaizer var`
+- **แก้ไอเทม Addon (`daily:1` ฯลฯ) และ `setDynamicItem`** ให้แสดงผลครบทั้ง Java Dialog, Bedrock Dynamic HUD และ Bedrock Form
+- **แก้แถบ BossBar สีชมพูว่างค้างหลังผู้เล่นตายบน Bedrock**: เพิ่มการเคลียร์เมนูเมื่อตาย/เกิดใหม่ใน `BedrockHudMenus` และกรอง BossBar ที่ชื่อว่างใน `ui/hud_screen.json`
 
 ---
 

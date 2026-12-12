@@ -253,7 +253,7 @@
           "h": 16,
           "image": "mk_panel",
           "label": "",
-          "tooltip": "กลับหน้าตลาดหลัก",
+          "tooltip": "Back to Market",
           "actions": [
             "ah:tab:market"
           ]
@@ -290,7 +290,7 @@
           "y": 50,
           "w": 84,
           "h": 8,
-          "text": "ตลาดผู้เล่น (zAH)",
+          "text": "Player Market (zAH)",
           "color": "#94a3b8",
           "scale": 0.56,
           "align": "left",
@@ -310,7 +310,7 @@
           "labelColor": "#ffffff",
           "labelScale": 0.72,
           "labelShadow": true,
-          "tooltip": "ลงขายไอเทมในมือหลัก",
+          "tooltip": "Sell item in main hand",
           "actions": [
             "ah:sellprompt"
           ]
@@ -329,7 +329,7 @@
           "labelColor": "#e2e8f0",
           "labelScale": 0.7,
           "labelShadow": true,
-          "tooltip": "รายการที่คุณลงขายอยู่",
+          "tooltip": "Your active listings",
           "actions": [
             "ah:tab:my"
           ]
@@ -348,7 +348,7 @@
           "labelColor": "#e2e8f0",
           "labelScale": 0.7,
           "labelShadow": true,
-          "tooltip": "ของหมดอายุ / รอรับคืน",
+          "tooltip": "Expired / Unclaimed items",
           "actions": [
             "ah:tab:expired"
           ]
@@ -461,7 +461,7 @@
           "hoverImage": "mk_button_close_hover",
           "label": "",
           "closeOnClick": true,
-          "tooltip": "ปิดตลาด",
+          "tooltip": "Close market",
           "actions": [
             "close"
           ]
@@ -477,7 +477,7 @@
           "image": "mk_button_3",
           "hoverImage": "mk_button_icon_hover",
           "label": "ALL",
-          "tooltip": "ทั้งหมด",
+          "tooltip": "All",
           "actions": [
             "ah:cat:all"
           ],
@@ -496,7 +496,7 @@
           "image": "mk_button_3",
           "hoverImage": "mk_button_hover_3",
           "label": "",
-          "tooltip": "อาวุธและเกราะ",
+          "tooltip": "Weapons & Armor",
           "actions": [
             "ah:cat:weapons"
           ]
@@ -512,7 +512,7 @@
           "image": "mk_button_3",
           "hoverImage": "mk_button_hover_3",
           "label": "",
-          "tooltip": "เครื่องมือ",
+          "tooltip": "Tools",
           "actions": [
             "ah:cat:tools"
           ]
@@ -528,7 +528,7 @@
           "image": "mk_button_3",
           "hoverImage": "mk_button_hover_3",
           "label": "",
-          "tooltip": "แร่และอัญมณี",
+          "tooltip": "Ores & Gems",
           "actions": [
             "ah:cat:ores"
           ]
@@ -544,7 +544,7 @@
           "image": "mk_button_3",
           "hoverImage": "mk_button_hover_3",
           "label": "",
-          "tooltip": "บล็อกก่อสร้าง",
+          "tooltip": "Building Blocks",
           "actions": [
             "ah:cat:blocks"
           ]
@@ -560,7 +560,7 @@
           "image": "mk_button_3",
           "hoverImage": "mk_button_hover_3",
           "label": "",
-          "tooltip": "อาหาร",
+          "tooltip": "Food",
           "actions": [
             "ah:cat:food"
           ]
@@ -576,7 +576,7 @@
           "image": "mk_button_3",
           "hoverImage": "mk_button_hover_3",
           "label": "",
-          "tooltip": "ยาและหนังสือ",
+          "tooltip": "Potions & Books",
           "actions": [
             "ah:cat:potions"
           ]
@@ -592,7 +592,7 @@
           "image": "mk_button_3",
           "hoverImage": "mk_button_hover_3",
           "label": "",
-          "tooltip": "อื่น ๆ",
+          "tooltip": "Misc",
           "actions": [
             "ah:cat:misc"
           ]
@@ -814,14 +814,14 @@
           "varName": "ah_search_in",
           "inputType": "text",
           "defaultValue": "",
-          "promptTitle": "ค้นหาสินค้าในตลาด (เว้นว่างเพื่อดูทั้งหมด)",
-          "placeholder": "ค้นหา...",
+          "promptTitle": "Search market items (leave empty for all)",
+          "placeholder": "Search...",
           "textColor": "#e2e8f0",
           "bgColor": "#131824",
           "borderColor": "#3b4a66",
           "scale": 0.72,
           "align": "left",
-          "tooltip": "คลิกเพื่อค้นหาสินค้า",
+          "tooltip": "Click to search items",
           "actions": [
             "ah:search:{ah_search_in}"
           ],
@@ -842,7 +842,7 @@
           "labelColor": "#e2e8f0",
           "labelScale": 0.68,
           "labelShadow": true,
-          "tooltip": "สลับการเรียงลำดับ",
+          "tooltip": "Switch sort order",
           "actions": [
             "ah:sort:next"
           ]
@@ -861,7 +861,7 @@
           "labelColor": "#ffffff",
           "labelScale": 0.75,
           "labelShadow": true,
-          "tooltip": "หน้าก่อนหน้า",
+          "tooltip": "Previous page",
           "actions": [
             "ah:page:prev"
           ]
@@ -904,7 +904,7 @@
           "labelColor": "#ffffff",
           "labelScale": 0.75,
           "labelShadow": true,
-          "tooltip": "หน้าถัดไป",
+          "tooltip": "Next page",
           "actions": [
             "ah:page:next"
           ]
@@ -3266,7 +3266,7 @@
           "y": 140,
           "w": 124,
           "h": 9,
-          "text": "คลิกที่ไอเทมเพื่อดูรายละเอียด",
+          "text": "Click an item to view details",
           "color": "#94a3b8",
           "scale": 0.58,
           "align": "center",
@@ -3290,7 +3290,7 @@
           "y": 158,
           "w": 48,
           "h": 9,
-          "text": "ผู้ขาย",
+          "text": "Seller",
           "color": "#94a3b8",
           "scale": 0.65,
           "align": "left",
@@ -3329,7 +3329,7 @@
           "y": 169,
           "w": 48,
           "h": 9,
-          "text": "ราคา",
+          "text": "Price",
           "color": "#94a3b8",
           "scale": 0.65,
           "align": "left",
@@ -3367,7 +3367,7 @@
           "y": 180,
           "w": 48,
           "h": 9,
-          "text": "ราคาต่อชิ้น",
+          "text": "Unit Price",
           "color": "#94a3b8",
           "scale": 0.65,
           "align": "left",
@@ -3405,7 +3405,7 @@
           "y": 191,
           "w": 48,
           "h": 9,
-          "text": "เหลือเวลา",
+          "text": "Expires In",
           "color": "#94a3b8",
           "scale": 0.65,
           "align": "left",
@@ -3433,7 +3433,7 @@
           "y": 202,
           "w": 48,
           "h": 9,
-          "text": "ลงขายเมื่อ",
+          "text": "Listed",
           "color": "#94a3b8",
           "scale": 0.65,
           "align": "left",
@@ -3475,7 +3475,7 @@
       ],
       "vars": {
         "ah_tab_label": "MARKET",
-        "ah_sort_label": "ล่าสุด",
+        "ah_sort_label": "Newest",
         "ah_page_text": "1 / 1",
         "ah_sel_name": "Netherite Sword",
         "ah_sel_qty": "x1",
@@ -3484,7 +3484,7 @@
         "ah_sel_price": "125,000",
         "ah_sel_unit_price": "125,000",
         "ah_sel_time": "23h 59m",
-        "ah_sel_listed": "เมื่อสักครู่",
+        "ah_sel_listed": "Just now",
         "ah_sel_btn": "BUY 125K"
       }
     },
@@ -3549,7 +3549,7 @@
           "y": 51,
           "w": 170,
           "h": 10,
-          "text": "ยืนยันการซื้อสินค้า",
+          "text": "Confirm Purchase",
           "color": "#f5c542",
           "scale": 0.8,
           "align": "left",
@@ -3566,7 +3566,7 @@
           "image": "mk_button_close",
           "hoverImage": "mk_button_close_hover",
           "label": "",
-          "tooltip": "ยกเลิกและกลับหน้าตลาด",
+          "tooltip": "Cancel and return to market",
           "actions": [
             "open:market"
           ]
@@ -3657,7 +3657,7 @@
           "y": 90,
           "w": 44,
           "h": 9,
-          "text": "ผู้ขาย",
+          "text": "Seller",
           "color": "#94a3b8",
           "scale": 0.65,
           "align": "left",
@@ -3696,7 +3696,7 @@
           "y": 103,
           "w": 44,
           "h": 9,
-          "text": "ราคาสุทธิ",
+          "text": "Total Price",
           "color": "#94a3b8",
           "scale": 0.65,
           "align": "left",
@@ -3734,7 +3734,7 @@
           "y": 116,
           "w": 44,
           "h": 9,
-          "text": "ราคาต่อชิ้น",
+          "text": "Unit Price",
           "color": "#94a3b8",
           "scale": 0.65,
           "align": "left",
@@ -3772,7 +3772,7 @@
           "y": 129,
           "w": 44,
           "h": 9,
-          "text": "เงินของคุณ",
+          "text": "Your Balance",
           "color": "#94a3b8",
           "scale": 0.65,
           "align": "left",
@@ -3812,11 +3812,11 @@
           "h": 26,
           "image": "mk_button_2",
           "hoverImage": "mk_button_hover_2",
-          "label": "ยกเลิก",
+          "label": "Cancel",
           "labelColor": "#f87171",
           "labelScale": 0.85,
           "labelShadow": true,
-          "tooltip": "กลับไปหน้าตลาด",
+          "tooltip": "Return to market",
           "actions": [
             "open:market"
           ]
@@ -3831,7 +3831,7 @@
           "h": 26,
           "image": "mk_button_6",
           "hoverImage": "mk_button_hover_6",
-          "label": "ยืนยันซื้อ",
+          "label": "Confirm Buy",
           "labelColor": "#ffffff",
           "labelScale": 0.85,
           "labelShadow": true,

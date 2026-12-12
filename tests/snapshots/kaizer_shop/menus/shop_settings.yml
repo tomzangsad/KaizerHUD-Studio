@@ -16,7 +16,7 @@ java-mode: mouse
 mouse:
   width: 388
   lines: 25
-  close-label: "ปิด"
+  close-label: "Close"
   title: false
   layers:
     - bg: [ { x: 0, w: 64, g: "\uE180" }, { x: 64, w: 64, g: "\uE181" }, { x: 128, w: 64, g: "\uE182" }, { x: 192, w: 64, g: "\uE183" }, { x: 256, w: 64, g: "\uE184" }, { x: 320, w: 44, g: "\uE185" } ]
@@ -84,7 +84,7 @@ elements:
     motion: {"hover":{"length":0.12,"state":{"scale":106}},"press":{"length":0.18,"delay":0,"loop":false,"pivot":[0.5,0.5],"tracks":{"scale":[[0,100,"out"],[0.06,90,"inout"],[0.18,100,"linear"]]}}}
     hover-glyph: "\uE005"
     hover-glyph-ascent: 7
-    label: "ร้านค้า"
+    label: "Shop"
     label-color: "#ffffff"
     label-scale: 1.15
     label-shadow: true
@@ -97,7 +97,7 @@ elements:
       - "set:ks_buy=4"
       - "set:ks_sell=1"
       - "open:shop_blocks"
-    tooltip: "&6&lร้านค้า\n&7ซื้อและขายของ\n\n&e» คลิกเพื่อเปิด"
+    tooltip: "&6&lShop\n&7Buy and sell items\n\n&e» Click to open"
   - id: "settings_5"
     type: button
     name: "Settings tab"
@@ -112,7 +112,7 @@ elements:
     motion: {"hover":{"length":0.12,"state":{"scale":106}},"press":{"length":0.18,"delay":0,"loop":false,"pivot":[0.5,0.5],"tracks":{"scale":[[0,100,"out"],[0.06,90,"inout"],[0.18,100,"linear"]]}}}
     hover-glyph: "\uE003"
     hover-glyph-ascent: 7
-    label: "ตั้งค่า"
+    label: "Settings"
     label-color: "#ffffff"
     label-scale: 1.15
     label-shadow: true
@@ -180,10 +180,10 @@ elements:
     bedrock-slot: 2
     actions:
       - "close"
-    tooltip: "&cปิด"
+    tooltip: "&cClose"
   - id: "settings_10"
     type: image
-    name: "การเล่น card"
+    name: "Gameplay card"
     x: 0
     y: 20
     w: 388
@@ -195,7 +195,7 @@ elements:
     bedrock-image: "textures/kaizer_shop_gui/ks_panel_4"
   - id: "settings_11"
     type: image
-    name: "การเล่น head"
+    name: "Gameplay head"
     x: 1
     y: 21
     w: 386
@@ -207,7 +207,7 @@ elements:
     bedrock-image: "textures/kaizer_shop_gui/ks_panel_flat"
   - id: "settings_12"
     type: item
-    name: "การเล่น icon"
+    name: "Gameplay icon"
     x: 5
     y: 22
     w: 14
@@ -219,20 +219,20 @@ elements:
     spin: false
   - id: "settings_13"
     type: text
-    name: "การเล่น title"
+    name: "Gameplay title"
     x: 24
     y: 24
     w: 200
     h: 10
     bedrock-baked: true
-    text: "การเล่น"
+    text: "Gameplay"
     color: "#ffcf4a"
     scale: 1.15
     shadow: true
     align: "left"
   - id: "settings_14"
     type: item
-    name: "มองเห็นในที่มืด icon"
+    name: "Night Vision icon"
     x: 10
     y: 46
     w: 16
@@ -244,33 +244,33 @@ elements:
     spin: false
   - id: "settings_15"
     type: text
-    name: "มองเห็นในที่มืด"
+    name: "Night Vision"
     x: 34
     y: 44
     w: 170
     h: 10
     bedrock-baked: true
-    text: "มองเห็นในที่มืด"
+    text: "Night Vision"
     color: "#ffffff"
     scale: 1.15
     shadow: true
     align: "left"
   - id: "settings_16"
     type: text
-    name: "มองเห็นในที่มืด note"
+    name: "Night Vision note"
     x: 34
     y: 54
     w: 190
     h: 10
     bedrock-baked: true
-    text: "เห็นชัดแม้อยู่ในถ้ำ"
+    text: "See clearly in the dark"
     color: "#c3c5ce"
     scale: 1
     shadow: true
     align: "left"
   - id: "settings_17"
     type: control
-    name: "มองเห็นในที่มืด control"
+    name: "Night Vision control"
     x: 312
     y: 45
     w: 66
@@ -278,8 +278,8 @@ elements:
     control-kind: "switch"
     var-name: "ks_night"
     default-value: "off"
-    on-label: "เปิด"
-    off-label: "ปิด"
+    on-label: "On"
+    off-label: "Off"
     control-values: [ "off", "on" ]
     remember: true
     apply-on-join: true
@@ -303,7 +303,7 @@ elements:
         - { x: 312, y: 45, w: 66, h: 18, op: "toggle" }
   - id: "settings_18"
     type: item
-    name: "เวลาของฉัน icon"
+    name: "Personal Time icon"
     x: 10
     y: 73
     w: 16
@@ -315,33 +315,33 @@ elements:
     spin: false
   - id: "settings_19"
     type: text
-    name: "เวลาของฉัน"
+    name: "Personal Time"
     x: 34
     y: 71
     w: 170
     h: 10
     bedrock-baked: true
-    text: "เวลาของฉัน"
+    text: "Personal Time"
     color: "#ffffff"
     scale: 1.15
     shadow: true
     align: "left"
   - id: "settings_20"
     type: text
-    name: "เวลาของฉัน note"
+    name: "Personal Time note"
     x: 34
     y: 81
     w: 190
     h: 10
     bedrock-baked: true
-    text: "เปลี่ยนเฉพาะที่คุณเห็น"
+    text: "Client-side only"
     color: "#c3c5ce"
     scale: 1
     shadow: true
     align: "left"
   - id: "settings_21"
     type: control
-    name: "เวลาของฉัน control"
+    name: "Personal Time control"
     x: 222
     y: 72
     w: 156
@@ -350,7 +350,7 @@ elements:
     var-name: "ks_time"
     default-value: "reset"
     control-values: [ "reset", "day", "night" ]
-    choice-labels: { "reset": "ตามเซิร์ฟ", "day": "กลางวัน", "night": "กลางคืน" }
+    choice-labels: { "reset": "Server", "day": "Day", "night": "Night" }
     remember: true
     apply-on-join: true
     bedrock-slot: 5
@@ -375,7 +375,7 @@ elements:
         - { x: 326, y: 72, w: 52, h: 18, op: "set", val: "night" }
   - id: "settings_22"
     type: item
-    name: "อากาศของฉัน icon"
+    name: "Personal Weather icon"
     x: 10
     y: 100
     w: 16
@@ -387,33 +387,33 @@ elements:
     spin: false
   - id: "settings_23"
     type: text
-    name: "อากาศของฉัน"
+    name: "Personal Weather"
     x: 34
     y: 98
     w: 170
     h: 10
     bedrock-baked: true
-    text: "อากาศของฉัน"
+    text: "Personal Weather"
     color: "#ffffff"
     scale: 1.15
     shadow: true
     align: "left"
   - id: "settings_24"
     type: text
-    name: "อากาศของฉัน note"
+    name: "Personal Weather note"
     x: 34
     y: 108
     w: 190
     h: 10
     bedrock-baked: true
-    text: "เปลี่ยนเฉพาะที่คุณเห็น"
+    text: "Client-side only"
     color: "#c3c5ce"
     scale: 1
     shadow: true
     align: "left"
   - id: "settings_25"
     type: control
-    name: "อากาศของฉัน control"
+    name: "Personal Weather control"
     x: 222
     y: 99
     w: 156
@@ -422,7 +422,7 @@ elements:
     var-name: "ks_sky"
     default-value: "reset"
     control-values: [ "reset", "clear", "rain" ]
-    choice-labels: { "reset": "ตามเซิร์ฟ", "clear": "ฟ้าใส", "rain": "ฝนตก" }
+    choice-labels: { "reset": "Server", "clear": "Clear", "rain": "Rain" }
     remember: true
     apply-on-join: true
     bedrock-slot: 9
@@ -447,7 +447,7 @@ elements:
         - { x: 326, y: 99, w: 52, h: 18, op: "set", val: "rain" }
   - id: "settings_26"
     type: image
-    name: "แผนที่และเมนู card"
+    name: "HUD & Menus card"
     x: 0
     y: 122
     w: 388
@@ -459,7 +459,7 @@ elements:
     bedrock-image: "textures/kaizer_shop_gui/ks_panel_4"
   - id: "settings_27"
     type: image
-    name: "แผนที่และเมนู head"
+    name: "HUD & Menus head"
     x: 1
     y: 123
     w: 386
@@ -471,7 +471,7 @@ elements:
     bedrock-image: "textures/kaizer_shop_gui/ks_panel_flat"
   - id: "settings_28"
     type: item
-    name: "แผนที่และเมนู icon"
+    name: "HUD & Menus icon"
     x: 5
     y: 124
     w: 14
@@ -483,20 +483,20 @@ elements:
     spin: false
   - id: "settings_29"
     type: text
-    name: "แผนที่และเมนู title"
+    name: "HUD & Menus title"
     x: 24
     y: 126
     w: 200
     h: 10
     bedrock-baked: true
-    text: "แผนที่และเมนู"
+    text: "HUD & Menus"
     color: "#ffcf4a"
     scale: 1.15
     shadow: true
     align: "left"
   - id: "settings_30"
     type: item
-    name: "มินิแมพ icon"
+    name: "Minimap icon"
     x: 10
     y: 145
     w: 16
@@ -508,33 +508,33 @@ elements:
     spin: false
   - id: "settings_31"
     type: text
-    name: "มินิแมพ"
+    name: "Minimap"
     x: 34
     y: 143
     w: 170
     h: 10
     bedrock-baked: true
-    text: "มินิแมพ"
+    text: "Minimap"
     color: "#ffffff"
     scale: 1.15
     shadow: true
     align: "left"
   - id: "settings_32"
     type: text
-    name: "มินิแมพ note"
+    name: "Minimap note"
     x: 34
     y: 153
     w: 190
     h: 10
     bedrock-baked: true
-    text: "แผนที่เล็กบนหน้าจอ"
+    text: "Small on-screen map"
     color: "#c3c5ce"
     scale: 1
     shadow: true
     align: "left"
   - id: "settings_33"
     type: control
-    name: "มินิแมพ control"
+    name: "Minimap control"
     x: 312
     y: 144
     w: 66
@@ -542,8 +542,8 @@ elements:
     control-kind: "switch"
     var-name: "ks_map"
     default-value: "on"
-    on-label: "เปิด"
-    off-label: "ปิด"
+    on-label: "On"
+    off-label: "Off"
     control-values: [ "off", "on" ]
     remember: true
     on-actions:
@@ -566,7 +566,7 @@ elements:
         - { x: 312, y: 144, w: 66, h: 18, op: "toggle" }
   - id: "settings_34"
     type: item
-    name: "ขนาดเมนูลอย icon"
+    name: "Menu Scale icon"
     x: 10
     y: 172
     w: 16
@@ -578,33 +578,33 @@ elements:
     spin: false
   - id: "settings_35"
     type: text
-    name: "ขนาดเมนูลอย"
+    name: "Menu Scale"
     x: 34
     y: 170
     w: 170
     h: 10
     bedrock-baked: true
-    text: "ขนาดเมนูลอย"
+    text: "Menu Scale"
     color: "#ffffff"
     scale: 1.15
     shadow: true
     align: "left"
   - id: "settings_36"
     type: text
-    name: "ขนาดเมนูลอย note"
+    name: "Menu Scale note"
     x: 34
     y: 180
     w: 190
     h: 10
     bedrock-baked: true
-    text: "ให้พอดีกับมุมมองของคุณ"
+    text: "Match your view distance"
     color: "#c3c5ce"
     scale: 1
     shadow: true
     align: "left"
   - id: "settings_37"
     type: control
-    name: "ขนาดเมนูลอย control"
+    name: "Menu Scale control"
     x: 222
     y: 171
     w: 156
@@ -649,7 +649,7 @@ elements:
         - { x: 327, y: 171, w: 14, h: 18, op: "next" }
   - id: "settings_38"
     type: item
-    name: "ความเร็วเคอร์เซอร์ icon"
+    name: "Cursor Speed icon"
     x: 10
     y: 199
     w: 16
@@ -661,33 +661,33 @@ elements:
     spin: false
   - id: "settings_39"
     type: text
-    name: "ความเร็วเคอร์เซอร์"
+    name: "Cursor Speed"
     x: 34
     y: 197
     w: 170
     h: 10
     bedrock-baked: true
-    text: "ความเร็วเคอร์เซอร์"
+    text: "Cursor Speed"
     color: "#ffffff"
     scale: 1.15
     shadow: true
     align: "left"
   - id: "settings_40"
     type: text
-    name: "ความเร็วเคอร์เซอร์ note"
+    name: "Cursor Speed note"
     x: 34
     y: 207
     w: 190
     h: 10
     bedrock-baked: true
-    text: "เฉพาะเมนูแบบลอย"
+    text: "Hologram menus only"
     color: "#c3c5ce"
     scale: 1
     shadow: true
     align: "left"
   - id: "settings_41"
     type: control
-    name: "ความเร็วเคอร์เซอร์ control"
+    name: "Cursor Speed control"
     x: 222
     y: 198
     w: 156

@@ -731,12 +731,12 @@ final class JavaDialogs implements Listener {
             String s = net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText().serialize(meta.displayName()).trim();
             if (!s.isEmpty()) itemName = s;
         }
-        Component title = Component.text("ลงขายไอเทมในมือ (zAuctionHouse)", NamedTextColor.GOLD);
-        Component label = Component.text("ราคาขายสำหรับ " + itemName + " x" + hand.getAmount() + ":", NamedTextColor.WHITE);
+        Component title = Component.text("Sell Hand Item (zAuctionHouse)", NamedTextColor.GOLD);
+        Component label = Component.text("Sell price for " + itemName + " x" + hand.getAmount() + ":", NamedTextColor.WHITE);
         DialogInput input = DialogInput.text("v", label).width(200).initial("1000").maxLength(24).build();
-        ActionButton ok = ActionButton.builder(Component.text("ลงขาย")).width(100)
+        ActionButton ok = ActionButton.builder(Component.text("Sell")).width(100)
                 .action(DialogAction.customClick(CLICK, tag(o.nonce, 300000))).build();
-        ActionButton cancel = ActionButton.builder(Component.text("ยกเลิก")).width(100)
+        ActionButton cancel = ActionButton.builder(Component.text("Cancel")).width(100)
                 .action(DialogAction.customClick(CLICK, tag(o.nonce, 300001))).build();
         Dialog d = Dialog.create(f -> f.empty()
                 .base(DialogBase.builder(title).canCloseWithEscape(true).pause(false)

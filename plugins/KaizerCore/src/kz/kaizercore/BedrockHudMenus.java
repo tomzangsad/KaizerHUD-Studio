@@ -275,9 +275,18 @@ final class BedrockHudMenus implements Listener {
         return Math.min(1.0, Math.min(BEDROCK_MAX_W / Math.max(1, m.width), BEDROCK_MAX_H / Math.max(1, m.height)));
     }
 
-    private static char textKind(String align, double scale) {
+    private static boolean hasThinScript(String s) {
+        if (s == null || s.isEmpty()) return false;
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c >= 0x0E00 && c <= 0x109F) return true;
+        }
+        return false;
+    }
+
+    private static char textKind(String align, double scale, String text) {
         String a = align == null ? "center" : align.trim().toLowerCase(Locale.ROOT);
-        if (scale <= 0.85) return "left".equals(a) ? 't' : ("right".equals(a) ? 'r' : 'c');
+        if (scale <= 0.85 && !hasThinScript(text)) return "left".equals(a) ? 't' : ("right".equals(a) ? 'r' : 'c');
         if (scale >= 1.2) return 'B';
         return "left".equals(a) ? 'T' : ("right".equals(a) ? 'R' : 'C');
     }
@@ -374,18 +383,17 @@ final class BedrockHudMenus implements Listener {
     private String formatBedrockTooltipComponent(Component c) {
         if (c == null) return "";
         String legacy = HEX_LEGACY.serialize(c);
-        BedrockHex hx = plugin.bedrockHex();
-        if (hx != null && hx.enabled()) {
-            try { legacy = hx.convertForHud(legacy); } catch (Throwable ignored) {}
-        }
         if (legacy == null || legacy.isEmpty()) return "";
+        BedrockHex hx = plugin.bedrockHex();
+        boolean useHex = hx != null && hx.enabled();
         String[] rawLines = legacy.replace("\r\n", "\n").replace('\r', '\n').split("\n", -1);
         StringBuilder sb = new StringBuilder();
         int kept = 0;
         boolean prevBlank = false;
         for (String line : rawLines) {
+            // Strip custom tooltip-art PUA glyphs BEFORE BedrockHex conversion so BedrockHex PUA glyphs stay intact!
             String cleaned = AuctionHook.stripPua(line).trim();
-            String plain = cleaned.replaceAll("\u00A7.", "").trim();
+            String plain = cleaned.replaceAll("\u00A7x(\u00A7[0-9a-fA-F]){6}", "").replaceAll("\u00A7.", "").trim();
             if (plain.isEmpty()) {
                 if (kept > 0 && !prevBlank && kept < 13) {
                     sb.append('\n');
@@ -395,6 +403,12 @@ final class BedrockHudMenus implements Listener {
                 continue;
             }
             if (kept >= 14) break;
+            if (useHex) {
+                try {
+                    String conv = hx.convertForHud(cleaned);
+                    if (conv != null && !conv.isEmpty()) cleaned = conv;
+                } catch (Throwable ignored) {}
+            }
             if (sb.length() > 0 && !prevBlank) sb.append('\n');
             sb.append(cleaned);
             prevBlank = false;
@@ -528,7 +542,7 @@ final class BedrockHudMenus implements Listener {
                     String dyn = plugin.dynamicText(p, e.id);
                     String txt = styledText(p, dyn != null ? dyn : e.text, e.color);
                     if (!txt.isEmpty()) {
-                        char tk = textKind(e.align, e.scale * k);
+                        char tk = textKind(e.align, e.scale * k, txt);
                         double ly = ey + Math.max(0.0, (eh - fontHeight(tk)) / 2.0);
                         frames.add(encodeLayer(tk, ex, ly, ew, eh, txt));
                     }
@@ -546,7 +560,7 @@ final class BedrockHudMenus implements Listener {
                     String dyn = plugin.dynamicText(p, e.id);
                     String lbl = styledText(p, dyn != null ? dyn : e.label, e.labelColor);
                     if (!lbl.isEmpty()) {
-                        char tk = textKind("center", e.labelScale * k);
+                        char tk = textKind("center", e.labelScale * k, lbl);
                         double ly = ey + Math.max(0.0, (eh - fontHeight(tk)) / 2.0);
                         frames.add(encodeLayer(tk, ex, ly, ew, eh, lbl));
                     }
@@ -563,7 +577,7 @@ final class BedrockHudMenus implements Listener {
                                      : ((e.prefix != null ? e.prefix : "") + cur + (e.suffix != null ? e.suffix : "")));
                     String txt = styledText(p, raw, empty ? "#8a9ab5" : e.textColor);
                     if (!txt.isEmpty()) {
-                        char tk = textKind(e.align, e.scale * k);
+                        char tk = textKind(e.align, e.scale * k, txt);
                         double pad = "left".equalsIgnoreCase(e.align) ? 4.0 * k : 0.0;
                         double ly = ey + Math.max(0.0, (eh - fontHeight(tk)) / 2.0);
                         frames.add(encodeLayer(tk, ex + pad, ly, Math.max(1.0, ew - pad * 2.0), eh, txt));

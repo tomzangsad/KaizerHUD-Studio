@@ -621,9 +621,12 @@
     function drawMouseText(ctx, text, box, opts) {
         const scale = Math.max(0.25, M().num(opts.scale, 1));
         const px = 8 * scale;
+        const thaiPx = Math.max(7.2, px * 1.42);
         const lineH = Math.max(1, px * 1.15);
         const lines = parseMcTextRuns(text, opts.color || '#ffffff');
-        const fontOf = (r) => `${r.italic ? 'italic ' : ''}${r.bold ? 'bold ' : ''}${px}px ${r.thai ? '"Leelawadee UI", Tahoma, "Noto Sans Thai", sans-serif' : '"Minecraftia", monospace'}`;
+        const fontOf = (r) => r.thai
+            ? `${r.italic ? 'italic ' : ''}${r.bold ? '700' : '600'} ${thaiPx}px "Leelawadee UI", Tahoma, "Noto Sans Thai", sans-serif`
+            : `${r.italic ? 'italic ' : ''}${r.bold ? 'bold ' : ''}${px}px "Minecraftia", monospace`;
         ctx.save();
         ctx.textBaseline = 'middle';
         const totalH = lines.length * lineH;
@@ -2683,13 +2686,75 @@
     /* ───────────── Bedrock: Dynamic HUD Menu Renderer (hud_screen.json + kz_bhud.json) ───────────── */
 
     const BHUD_SLOT_COUNT = 128;
-    const BHUD_TEXTURES = Object.freeze([
-        { path: 'textures/kz_bhud/white.png', base64: 'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAADklEQVR4nGP4DwUMMAYAj4IP8TylVlEAAAAASUVORK5CYII=' },
-        { path: 'textures/kz_bhud/tip_bg.png', base64: 'iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAASUlEQVR4nGPg4mD7TwlmABFHpriQhVEMUJIS+UEKrgpTwTRgSYXJfyE+kU/4MEgNTgMIaYbhUQOGtwEUJySKkjJIgFQMN4ASDADpK2hkckPC+QAAAABJRU5ErkJggg==' },
-        { path: 'textures/kz_bhud/tip_bg.json', text: '{"nineslice_size":4,"base_size":[16,16]}\n' },
-        { path: 'textures/kz_bhud/input_bg.png', base64: 'iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAI0lEQVR4nGMIWvDhPyWYAUSISGt8IgePGjBqwKgB1DaAEgwAcWOosBMmKxUAAAAASUVORK5CYII=' },
-        { path: 'textures/kz_bhud/input_bg.json', text: '{"nineslice_size":2,"base_size":[16,16]}\n' }
-    ]);
+    const BEDROCK_TOOLTIP_STYLES = Object.freeze({
+        kaizer_slate: {
+            label: 'Kaizer Slate',
+            fill: '#0e1525', border: '#38bdf8', accent: '#7dd3fc',
+            base64: 'iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAVElEQVR4nGNgYGBgYOUQ+E8OZoBpttj7gywMNgREqCYv/S+mZPWDFAzSg2FA7eU///lEVb/gwyA1OA0gpBmGRw0YNQCvAWQnZQmTGLIwSo4kNzsDAHwKcCAk38VGAAAAAElFTkSuQmCC',
+            slice: 4
+        },
+        amethyst_dark: {
+            label: 'Amethyst',
+            fill: '#120c1c', border: '#c084fc', accent: '#d8b4fe',
+            base64: 'iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAVElEQVR4nGNgYGBgYGfh+U8OZoBpPtDyhywMNgRE1Fkd+S8nbPCDFAzSg2HAjS3//gvxyHzBh0FqcBpASDMMjxowagBeA8hOyj6yVWRhlBxJbnYGAMCXdjBQpQfBAAAAAElFTkSuQmCC',
+            slice: 4
+        },
+        emerald_dark: {
+            label: 'Emerald',
+            fill: '#0b1915', border: '#34d399', accent: '#6ee7b7',
+            base64: 'iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAVElEQVR4nGNgYGBgYOHi+E8OZoBpNrk8kywMNgRECEzM+C+oofiDFAzSg2FA3vPt/7klRb/gwyA1OA0gpBmGRw0YNQCvAWQnZa4gO7IwSo4kNzsDAEGDW+Box/BbAAAAAElFTkSuQmCC',
+            slice: 4
+        },
+        crimson_dark: {
+            label: 'Crimson',
+            fill: '#1a0d12', border: '#fb7185', accent: '#fda4af',
+            base64: 'iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAVElEQVR4nGNgYGBg4GJh/08OZoBp/l3YShYGGwIi9un5/dcSlvlBCgbpwTDg75L1/6V4hb7gwyA1OA0gpBmGRw0YNQCvAWQn5WIJPbIwSo4kNzsDAKoqZrxN3Jg0AAAAAElFTkSuQmCC',
+            slice: 4
+        },
+        frosted_slate: {
+            label: 'Frosted',
+            fill: '#161a22', border: '#cbd5e1', accent: '#f1f5f9',
+            base64: 'iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAVElEQVR4nGNgYGBg4OQW+E8OZoBpPn31IVkYbAiISCnp/q+gZvSNFAzSg2HAx68//4tJKX3Ch0FqcBpASDMMjxowagBeA8hOysaOoWRhlBxJbnYGALqthYRCd97oAAAAAElFTkSuQmCC',
+            slice: 4
+        }
+    });
+
+    function pngDimensionsFromBase64(b64) {
+        try {
+            const clean = String(b64 || '').replace(/^data:[^,]+,/, '');
+            const bin = atob(clean.slice(0, 64));
+            if (bin.length >= 24 && bin.charCodeAt(1) === 0x50 && bin.charCodeAt(2) === 0x4E && bin.charCodeAt(3) === 0x47) {
+                const w = ((bin.charCodeAt(16) << 24) | (bin.charCodeAt(17) << 16) | (bin.charCodeAt(18) << 8) | bin.charCodeAt(19)) >>> 0;
+                const h = ((bin.charCodeAt(20) << 24) | (bin.charCodeAt(21) << 16) | (bin.charCodeAt(22) << 8) | bin.charCodeAt(23)) >>> 0;
+                if (w > 0 && h > 0 && w <= 2048 && h <= 2048) return [w, h];
+            }
+        } catch {}
+        return [16, 16];
+    }
+
+    function bhudTexturesFor(project) {
+        const s = (project && project.settings) || {};
+        const key = String(s.bedrockTooltipStyle || 'kaizer_slate');
+        const customRaw = String(s.bedrockTooltipImage || '').trim();
+        let tipB64 = BEDROCK_TOOLTIP_STYLES.kaizer_slate.base64;
+        let tipSlice = 4;
+        let tipSize = [16, 16];
+        if (key === 'custom' && customRaw) {
+            tipB64 = customRaw.replace(/^data:[^,]+,/, '');
+            tipSize = pngDimensionsFromBase64(tipB64);
+            tipSlice = Math.max(2, Math.min(Math.floor(Math.min(tipSize[0], tipSize[1]) / 2) - 1, parseInt(s.bedrockTooltipSlice, 10) || 4));
+        } else if (BEDROCK_TOOLTIP_STYLES[key]) {
+            tipB64 = BEDROCK_TOOLTIP_STYLES[key].base64;
+            tipSlice = BEDROCK_TOOLTIP_STYLES[key].slice;
+        }
+        return [
+            { path: 'textures/kz_bhud/white.png', base64: 'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAADklEQVR4nGP4DwUMMAYAj4IP8TylVlEAAAAASUVORK5CYII=' },
+            { path: 'textures/kz_bhud/tip_bg.png', base64: tipB64 },
+            { path: 'textures/kz_bhud/tip_bg.json', text: JSON.stringify({ nineslice_size: tipSlice, base_size: tipSize }) + '\n' },
+            { path: 'textures/kz_bhud/input_bg.png', base64: 'iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAI0lEQVR4nGMIWvDhPyWYAUSISGt8IgePGjBqwKgB1DaAEgwAcWOosBMmKxUAAAAASUVORK5CYII=' },
+            { path: 'textures/kz_bhud/input_bg.json', text: '{"nineslice_size":2,"base_size":[16,16]}\n' }
+        ];
+    }
 
     function buildBedrockHudUi() {
         const bossBindAlways = { binding_type: 'collection', binding_collection_name: 'boss_bars', binding_name: '#bossName', binding_condition: 'always' };
@@ -3051,19 +3116,20 @@
                                                                                     bg: {
                                                                                         type: 'image',
                                                                                         texture: 'textures/kz_bhud/tip_bg',
-                                                                                        size: ['100%c + 14px', '100%c + 10px'],
+                                                                                        size: ['100%c + 16px', '100%c + 12px'],
                                                                                         keep_ratio: false,
+                                                                                        bilinear: false,
                                                                                         layer: 1,
                                                                                         controls: [{
                                                                                             lbl: {
                                                                                                 type: 'label',
                                                                                                 text: '#text',
                                                                                                 size: ['default', 'default'],
-                                                                                                max_size: [195, 'default'],
+                                                                                                max_size: [220, 'default'],
                                                                                                 anchor_from: 'center',
                                                                                                 anchor_to: 'center',
                                                                                                 text_alignment: 'left',
-                                                                                                font_scale_factor: 0.85,
+                                                                                                font_scale_factor: 1.0,
                                                                                                 localize: false,
                                                                                                 shadow: true,
                                                                                                 color: [1.0, 1.0, 1.0],
@@ -3431,6 +3497,8 @@
         const items = [];
         const bakedIds = new Set();
         const bakedBgIds = new Set();
+        const hasThinScript = (s) => /[\u0E00-\u109F]/.test(String(s || ''));
+        let nativeScriptCount = 0;
         const boxOf = (e) => ({ x: M().int(e.x, 0), y: M().int(e.y, 0), w: Math.max(1, M().int(e.w, 1)), h: Math.max(1, M().int(e.h, 1)) });
         const overlapsAny = (b) => dynBoxes.some(d => b.x < d.x + d.w && b.x + b.w > d.x && b.y < d.y + d.h && b.y + b.h > d.y);
         for (const e of visible) {
@@ -3441,11 +3509,21 @@
             const rawItem = String(e.item || '').trim();
             const isDynItem = e.type === 'item' && isDynamicItemSpec(rawItem);
             const hasAnim = (e.type === 'image' || e.type === 'button') && Array.isArray(e.frames) && e.frames.some(id => id && p.images[id]);
-            if (e.type === 'button' && !hasVis && !isTog && !hasAnim && liveTxt) {
+            const keepTextNative = nativeScriptCount < 24 && (
+                (e.type === 'text' && hasThinScript(e.text)) ||
+                (e.type === 'button' && hasThinScript(e.label))
+            );
+            if (e.type === 'button' && !hasVis && !isTog && !hasAnim && (liveTxt || keepTextNative)) {
+                if (keepTextNative && !liveTxt) nativeScriptCount++;
                 if (e.image && p.images[e.image] && !overlapsAny(b)) {
                     items.push({ el: e, faceOnly: true });
                     bakedBgIds.add(e.id);
                 }
+                dynBoxes.push(b);
+                continue;
+            }
+            if (e.type === 'text' && keepTextNative && !liveTxt) {
+                nativeScriptCount++;
                 dynBoxes.push(b);
                 continue;
             }
@@ -3898,7 +3976,7 @@ when you install this one (KaizerCore warns about them on /kcore reload).
 
 Install
 -------
-1. Put KaizerCore-1.1.1.jar (or newer) in plugins/ (from GitHub Releases, or plugins/KaizerCore/target).
+1. Put KaizerCore-1.1.2.jar (or newer) in plugins/ (from GitHub Releases, or plugins/KaizerCore/target).
    Needed: Paper / Purpur / Folia 1.21+.
    Recommended: PacketEvents (locks the camera so the mouse moves a cursor),
                 PlaceholderAPI (placeholders in texts and labels),
@@ -4305,7 +4383,7 @@ ${creditText}`;
         bedrockPack.push({ path: 'ui/server_form.json', text: uiOut.serverFormJson });
         if (uiOut.hudScreenJson) {
             bedrockPack.push({ path: 'ui/hud_screen.json', text: uiOut.hudScreenJson });
-            for (const bt of BHUD_TEXTURES) bedrockPack.push(bt.text ? { path: bt.path, text: bt.text } : { path: bt.path, base64: bt.base64 });
+            for (const bt of bhudTexturesFor(p)) bedrockPack.push(bt.text ? { path: bt.path, text: bt.text } : { path: bt.path, base64: bt.base64 });
             // Bake one crisp 3x static background sheet per Real mouse page so Bedrock Dynamic HUD only
             // needs ~10 live BossBars instead of 100+, cutting UI CPU load and matching Java 100%.
             if (typeof document !== 'undefined') {
@@ -4317,7 +4395,7 @@ ${creditText}`;
                     const plan = planBedrockHudSheet(p, m);
                     if (!plan.items.length || !plan.sheetPath) continue;
                     const mw = Math.max(1, M().int(m.width, 320)), mh = Math.max(1, M().int(m.height, 200));
-                    const sc = Math.max(1, Math.min(3, Math.floor(1536 / Math.max(mw, mh))));
+                    const sc = Math.max(2, Math.min(4, Math.floor(2048 / Math.max(mw, mh))));
                     const cv = document.createElement('canvas');
                     cv.width = mw * sc; cv.height = mh * sc;
                     const g = cv.getContext('2d');
@@ -4576,5 +4654,5 @@ delete that file from the Geyser packs folder — this pack replaces it.
         };
     }
 
-    GS.Export = { PACK_HOSTS, GUI_FORM_SLOTS, formSlotOf, guiFormBranch, bundleProblems, buildBundle, buildLive, buildLivePack, bedrockScale, BEDROCK_MAX_W, BEDROCK_MAX_H, build, bedrockMarker, slotMarker, bedrockSlots, hexToRgb, defaultCursorPng, menuYaml, bedrockUiFiles, serverFormJson, sharedFormRouter, validateBedrockUi, inspectBedrockUi, bedrockMotion, mapTextures, DlgTable, dlgTileGrid, mouseLayers, dlgSpaceFontJson, dlgTextFontJson, pluginFiles };
+    GS.Export = { PACK_HOSTS, BEDROCK_TOOLTIP_STYLES, GUI_FORM_SLOTS, formSlotOf, guiFormBranch, bundleProblems, buildBundle, buildLive, buildLivePack, bedrockScale, BEDROCK_MAX_W, BEDROCK_MAX_H, build, bedrockMarker, slotMarker, bedrockSlots, hexToRgb, defaultCursorPng, menuYaml, bedrockUiFiles, serverFormJson, sharedFormRouter, validateBedrockUi, inspectBedrockUi, bedrockMotion, mapTextures, DlgTable, dlgTileGrid, mouseLayers, dlgSpaceFontJson, dlgTextFontJson, pluginFiles };
 })();

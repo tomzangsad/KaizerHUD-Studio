@@ -164,7 +164,7 @@ mouse:
     - el: "km_buy_btn"
 vars:
   "ah_tab_label": "MARKET"
-  "ah_sort_label": "ล่าสุด"
+  "ah_sort_label": "Newest"
   "ah_page_text": "1 / 1"
   "ah_sel_name": "Netherite Sword"
   "ah_sel_qty": "x1"
@@ -173,7 +173,7 @@ vars:
   "ah_sel_price": "125,000"
   "ah_sel_unit_price": "125,000"
   "ah_sel_time": "23h 59m"
-  "ah_sel_listed": "เมื่อสักครู่"
+  "ah_sel_listed": "Just now"
   "ah_sel_btn": "BUY 125K"
 elements:
   - id: "km_logo"
@@ -208,7 +208,7 @@ elements:
     bedrock-slot: 0
     actions:
       - "ah:tab:market"
-    tooltip: "กลับหน้าตลาดหลัก"
+    tooltip: "Back to Market"
   - id: "km_title_ico"
     type: item
     name: "Title icon"
@@ -242,7 +242,7 @@ elements:
     y: 50
     w: 84
     h: 8
-    text: "ตลาดผู้เล่น (zAH)"
+    text: "Player Market (zAH)"
     color: "#94a3b8"
     scale: 0.56
     shadow: false
@@ -270,7 +270,7 @@ elements:
     bedrock-slot: 1
     actions:
       - "ah:sellprompt"
-    tooltip: "ลงขายไอเทมในมือหลัก"
+    tooltip: "Sell item in main hand"
   - id: "km_my_btn"
     type: button
     name: "My Items"
@@ -294,7 +294,7 @@ elements:
     bedrock-slot: 2
     actions:
       - "ah:tab:my"
-    tooltip: "รายการที่คุณลงขายอยู่"
+    tooltip: "Your active listings"
   - id: "km_exp_btn"
     type: button
     name: "Expired"
@@ -318,7 +318,7 @@ elements:
     bedrock-slot: 3
     actions:
       - "ah:tab:expired"
-    tooltip: "ของหมดอายุ / รอรับคืน"
+    tooltip: "Expired / Unclaimed items"
   - id: "km_thi_my"
     type: image
     name: "Active tab my"
@@ -428,7 +428,7 @@ elements:
     bedrock-slot: 4
     actions:
       - "close"
-    tooltip: "ปิดตลาด"
+    tooltip: "Close market"
   - id: "km_cat_all"
     type: button
     name: "Cat all"
@@ -452,7 +452,7 @@ elements:
     bedrock-slot: 5
     actions:
       - "ah:cat:all"
-    tooltip: "ทั้งหมด"
+    tooltip: "All"
   - id: "km_cat_weapons"
     type: button
     name: "Cat weapons"
@@ -476,7 +476,7 @@ elements:
     bedrock-slot: 6
     actions:
       - "ah:cat:weapons"
-    tooltip: "อาวุธและเกราะ"
+    tooltip: "Weapons & Armor"
   - id: "km_cat_tools"
     type: button
     name: "Cat tools"
@@ -500,7 +500,7 @@ elements:
     bedrock-slot: 7
     actions:
       - "ah:cat:tools"
-    tooltip: "เครื่องมือ"
+    tooltip: "Tools"
   - id: "km_cat_ores"
     type: button
     name: "Cat ores"
@@ -524,7 +524,7 @@ elements:
     bedrock-slot: 8
     actions:
       - "ah:cat:ores"
-    tooltip: "แร่และอัญมณี"
+    tooltip: "Ores & Gems"
   - id: "km_cat_blocks"
     type: button
     name: "Cat blocks"
@@ -548,7 +548,7 @@ elements:
     bedrock-slot: 9
     actions:
       - "ah:cat:blocks"
-    tooltip: "บล็อกก่อสร้าง"
+    tooltip: "Building Blocks"
   - id: "km_cat_food"
     type: button
     name: "Cat food"
@@ -572,7 +572,7 @@ elements:
     bedrock-slot: 10
     actions:
       - "ah:cat:food"
-    tooltip: "อาหาร"
+    tooltip: "Food"
   - id: "km_cat_potions"
     type: button
     name: "Cat potions"
@@ -596,7 +596,7 @@ elements:
     bedrock-slot: 11
     actions:
       - "ah:cat:potions"
-    tooltip: "ยาและหนังสือ"
+    tooltip: "Potions & Books"
   - id: "km_cat_misc"
     type: button
     name: "Cat misc"
@@ -620,7 +620,7 @@ elements:
     bedrock-slot: 12
     actions:
       - "ah:cat:misc"
-    tooltip: "อื่น ๆ"
+    tooltip: "Misc"
   - id: "km_chi_all"
     type: image
     name: "Cat Active All"
@@ -817,8 +817,8 @@ elements:
     step: 1
     prefix: ""
     suffix: ""
-    prompt-title: "ค้นหาสินค้าในตลาด (เว้นว่างเพื่อดูทั้งหมด)"
-    placeholder: "ค้นหา..."
+    prompt-title: "Search market items (leave empty for all)"
+    placeholder: "Search..."
     text-color: "#e2e8f0"
     bg-color: "#131824"
     border-color: "#3b4a66"
@@ -828,7 +828,7 @@ elements:
     bedrock-slot: 108
     actions:
       - "ah:search:{ah_search_in}"
-    tooltip: "คลิกเพื่อค้นหาสินค้า"
+    tooltip: "Click to search items"
     dlg: [ { x: 23, w: 64, g: "\uE031" }, { x: 87, w: 41, g: "\uE032" } ]
     dlg-text: { x: 23, y: 64, w: 105, live: true }
   - id: "km_sort"
@@ -854,7 +854,7 @@ elements:
     bedrock-slot: 13
     actions:
       - "ah:sort:next"
-    tooltip: "สลับการเรียงลำดับ"
+    tooltip: "Switch sort order"
     dlg-text: { x: 131, y: 64, w: 50, live: true }
   - id: "km_prev"
     type: button
@@ -879,7 +879,7 @@ elements:
     bedrock-slot: 14
     actions:
       - "ah:page:prev"
-    tooltip: "หน้าก่อนหน้า"
+    tooltip: "Previous page"
   - id: "km_page_box"
     type: image
     name: "Page box"
@@ -928,7 +928,7 @@ elements:
     bedrock-slot: 15
     actions:
       - "ah:page:next"
-    tooltip: "หน้าถัดไป"
+    tooltip: "Next page"
   - id: "km_s1_btn"
     type: button
     name: "Listing 1"
@@ -2925,7 +2925,7 @@ elements:
     w: 124
     h: 9
     bedrock-baked: true
-    text: "คลิกที่ไอเทมเพื่อดูรายละเอียด"
+    text: "Click an item to view details"
     color: "#94a3b8"
     scale: 0.58
     shadow: false
@@ -2949,7 +2949,7 @@ elements:
     w: 48
     h: 9
     bedrock-baked: true
-    text: "ผู้ขาย"
+    text: "Seller"
     color: "#94a3b8"
     scale: 0.65
     shadow: false
@@ -2986,7 +2986,7 @@ elements:
     w: 48
     h: 9
     bedrock-baked: true
-    text: "ราคา"
+    text: "Price"
     color: "#94a3b8"
     scale: 0.65
     shadow: false
@@ -3024,7 +3024,7 @@ elements:
     w: 48
     h: 9
     bedrock-baked: true
-    text: "ราคาต่อชิ้น"
+    text: "Unit Price"
     color: "#94a3b8"
     scale: 0.65
     shadow: false
@@ -3062,7 +3062,7 @@ elements:
     w: 48
     h: 9
     bedrock-baked: true
-    text: "เหลือเวลา"
+    text: "Expires In"
     color: "#94a3b8"
     scale: 0.65
     shadow: false
@@ -3089,7 +3089,7 @@ elements:
     w: 48
     h: 9
     bedrock-baked: true
-    text: "ลงขายเมื่อ"
+    text: "Listed"
     color: "#94a3b8"
     scale: 0.65
     shadow: false

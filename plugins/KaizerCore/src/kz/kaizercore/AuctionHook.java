@@ -415,8 +415,8 @@ final class AuctionHook implements Listener {
             } catch (Throwable ignored) {}
 
             boolean isBid = it.getClass().getSimpleName().toLowerCase(Locale.ROOT).contains("bid");
-            String remShort = expiredMs > now ? formatShortDuration(expiredMs - now) : ("listed".equals(source) ? "0m" : "หมดเวลา");
-            String remFull = expiredMs > now ? formatFullDuration(expiredMs - now) : ("listed".equals(source) ? "0m" : "หมดเวลาแล้ว");
+            String remShort = expiredMs > now ? formatShortDuration(expiredMs - now) : ("listed".equals(source) ? "0m" : "Expired");
+            String remFull = expiredMs > now ? formatFullDuration(expiredMs - now) : ("listed".equals(source) ? "0m" : "Expired");
             String ago = formatAgo(Math.max(0L, now - createdMs));
 
             out.add(new Listing(
@@ -501,7 +501,7 @@ final class AuctionHook implements Listener {
     Component richTooltip(Player p, String spec) {
         if (p == null || spec == null) return null;
         if (!available()) {
-            return Component.text("zAuctionHouse ยังไม่พร้อมใช้งาน", NamedTextColor.RED);
+            return Component.text("zAuctionHouse is not available", NamedTextColor.RED);
         }
         Snapshot snap = snapshot(p);
         Listing l = null;
@@ -547,9 +547,9 @@ final class AuctionHook implements Listener {
             }
         }
         b.append(Component.newline()).append(Component.text("────────────────", NamedTextColor.DARK_GRAY).font(net.kyori.adventure.key.Key.key("minecraft:default")))
-         .append(Component.newline()).append(Component.text("ผู้ขาย: ", NamedTextColor.GRAY).font(net.kyori.adventure.key.Key.key("minecraft:default"))).append(Component.text(l.sellerName, NamedTextColor.WHITE).font(net.kyori.adventure.key.Key.key("minecraft:default")))
-         .append(Component.newline()).append(Component.text("ราคา: ", NamedTextColor.GRAY).font(net.kyori.adventure.key.Key.key("minecraft:default"))).append(Component.text(l.formattedPrice, NamedTextColor.GOLD).font(net.kyori.adventure.key.Key.key("minecraft:default")))
-         .append(Component.newline()).append(Component.text("เหลือเวลา: ", NamedTextColor.GRAY).font(net.kyori.adventure.key.Key.key("minecraft:default"))).append(Component.text(l.remainingFull, NamedTextColor.YELLOW).font(net.kyori.adventure.key.Key.key("minecraft:default")));
+         .append(Component.newline()).append(Component.text("Seller: ", NamedTextColor.GRAY).font(net.kyori.adventure.key.Key.key("minecraft:default"))).append(Component.text(l.sellerName, NamedTextColor.WHITE).font(net.kyori.adventure.key.Key.key("minecraft:default")))
+         .append(Component.newline()).append(Component.text("Price: ", NamedTextColor.GRAY).font(net.kyori.adventure.key.Key.key("minecraft:default"))).append(Component.text(l.formattedPrice, NamedTextColor.GOLD).font(net.kyori.adventure.key.Key.key("minecraft:default")))
+         .append(Component.newline()).append(Component.text("Expires: ", NamedTextColor.GRAY).font(net.kyori.adventure.key.Key.key("minecraft:default"))).append(Component.text(l.remainingFull, NamedTextColor.YELLOW).font(net.kyori.adventure.key.Key.key("minecraft:default")));
         return b.build().decorationIfAbsent(TextDecoration.ITALIC, TextDecoration.State.FALSE);
     }
 
@@ -569,10 +569,10 @@ final class AuctionHook implements Listener {
                 case "ah_sort" -> vs.sort;
                 case "ah_sort_label" -> sortLabel(vs.sort);
                 case "ah_search" -> vs.search;
-                case "ah_search_display" -> vs.search.isEmpty() ? "ค้นหา..." : vs.search;
+                case "ah_search_display" -> vs.search.isEmpty() ? "Search..." : vs.search;
                 case "ah_cat" -> vs.category;
                 case "ah_sel_has" -> "false";
-                case "ah_sel_name" -> "ต้องติดตั้ง zAuctionHouse";
+                case "ah_sel_name" -> "Requires zAuctionHouse";
                 case "ah_sel_tag" -> "OFFLINE";
                 case "ah_sel_btn" -> "NO zAH";
                 case "ah_sel_seller", "ah_sel_price", "ah_sel_unit_price", "ah_sel_time", "ah_sel_listed", "ah_sel_qty" -> "-";
@@ -589,14 +589,14 @@ final class AuctionHook implements Listener {
             case "ah_sort": return vs.sort;
             case "ah_sort_label": return sortLabel(vs.sort);
             case "ah_search": return vs.search;
-            case "ah_search_display": return vs.search.isEmpty() ? "ค้นหา..." : vs.search;
+            case "ah_search_display": return vs.search.isEmpty() ? "Search..." : vs.search;
             case "ah_page": return String.valueOf(snap.page);
             case "ah_pages": return String.valueOf(snap.totalPages);
             case "ah_page_text": return snap.page + " / " + snap.totalPages;
             case "ah_total": return String.valueOf(snap.totalItems);
             case "ah_sel_has": return snap.selected != null ? "true" : "false";
             case "ah_sel_name":
-                if (snap.selected == null) return snap.totalItems == 0 ? "ไม่มีสินค้าในหมวดนี้" : "คลิกเลือกสินค้า";
+                if (snap.selected == null) return snap.totalItems == 0 ? "No items in this category" : "Select an item";
                 return trimStyled(snap.selected.styledName, 15);
             case "ah_sel_qty": return snap.selected != null ? ("x" + snap.selected.amount) : "";
             case "ah_sel_tag":
@@ -610,10 +610,10 @@ final class AuctionHook implements Listener {
             case "ah_sel_time": return snap.selected != null ? snap.selected.remainingFull : "-";
             case "ah_sel_listed": return snap.selected != null ? snap.selected.listedAgo : "-";
             case "ah_sel_btn":
-                if (snap.selected == null) return "ไม่มีสินค้า";
-                if ("my".equals(vs.tab)) return "ยกเลิกการขาย";
-                if ("expired".equals(vs.tab)) return "รับของคืน";
-                if (p.getUniqueId().equals(snap.selected.sellerUuid)) return "ยกเลิกการขาย";
+                if (snap.selected == null) return "No Item";
+                if ("my".equals(vs.tab)) return "Cancel Listing";
+                if ("expired".equals(vs.tab)) return "Claim Item";
+                if (p.getUniqueId().equals(snap.selected.sellerUuid)) return "Cancel Listing";
                 return "BUY " + snap.selected.shortPrice;
             case "ah_sel_tip":
                 if (snap.selected == null) return "";
@@ -735,12 +735,12 @@ final class AuctionHook implements Listener {
             }
             case "sell" -> {
                 if (!available()) {
-                    p.sendMessage(Texts.component("&cยังไม่ได้ติดตั้งปลั๊กอิน zAuctionHouse"));
+                    p.sendMessage(Texts.component("&cPlugin zAuctionHouse is not installed."));
                     return;
                 }
                 ItemStack hand = p.getInventory().getItemInMainHand();
                 if (hand == null || hand.getType().isAir()) {
-                    p.sendMessage(Texts.component("&cกรุณาถือไอเทมที่ต้องการลงขายในมือหลักก่อนครับ"));
+                    p.sendMessage(Texts.component("&cPlease hold the item you want to sell in your main hand."));
                     Actions.playSound(p, "minecraft:entity.villager.no;0.9;1.0");
                     return;
                 }
@@ -748,7 +748,7 @@ final class AuctionHook implements Listener {
                 double num;
                 try { num = Double.parseDouble(cleanPrice); } catch (NumberFormatException ex) { num = -1; }
                 if (num <= 0 || !Double.isFinite(num)) {
-                    p.sendMessage(Texts.component("&cกรุณากรอกราคาเป็นตัวเลขมากกว่า 0"));
+                    p.sendMessage(Texts.component("&cPlease enter a valid price greater than 0."));
                     Actions.playSound(p, "minecraft:entity.villager.no;0.9;1.0");
                     return;
                 }
@@ -778,7 +778,7 @@ final class AuctionHook implements Listener {
             }
             case "action" -> {
                 if (!available()) {
-                    p.sendMessage(Texts.component("&cยังไม่ได้ติดตั้งปลั๊กอิน zAuctionHouse"));
+                    p.sendMessage(Texts.component("&cPlugin zAuctionHouse is not installed."));
                     return;
                 }
                 Snapshot snap = snapshot(p);
@@ -814,7 +814,7 @@ final class AuctionHook implements Listener {
                                     mSetStatus.invoke(sel.handle, statusPurchaseConfirm);
                                 }
                                 if (!okRes) {
-                                    p.sendMessage(Texts.component("&cสินค้านี้กำลังถูกทำรายการอยู่ กรุณาลองใหม่อีกครั้ง"));
+                                    p.sendMessage(Texts.component("&cThis listing is currently being processed. Please try again."));
                                     Actions.playSound(p, "minecraft:entity.villager.no;0.9;1.0");
                                     invalidateAll();
                                     if (onAsyncRefresh != null) onAsyncRefresh.run();
@@ -822,7 +822,7 @@ final class AuctionHook implements Listener {
                                 }
                                 didReserve = true;
                             } else if (curSt != statusPurchaseConfirm) {
-                                p.sendMessage(Texts.component("&cสินค้านี้ไม่พร้อมจำหน่ายแล้ว"));
+                                p.sendMessage(Texts.component("&cThis item is no longer available."));
                                 Actions.playSound(p, "minecraft:entity.villager.no;0.9;1.0");
                                 invalidateAll();
                                 if (onAsyncRefresh != null) onAsyncRefresh.run();
@@ -844,7 +844,7 @@ final class AuctionHook implements Listener {
                                 } catch (Throwable ignored) {}
                             }
                             if (err != null) {
-                                p.sendMessage(Texts.component("&cทำรายการไม่สำเร็จ: " + err.getMessage()));
+                                p.sendMessage(Texts.component("&cTransaction failed: " + err.getMessage()));
                                 Actions.playSound(p, "minecraft:entity.villager.no;0.9;1.0");
                             } else if (res != null) {
                                 Actions.playSound(p, ok
@@ -856,7 +856,7 @@ final class AuctionHook implements Listener {
                         }));
                     }
                 } catch (Throwable t) {
-                    p.sendMessage(Texts.component("&cทำรายการไม่สำเร็จ: " + t.getMessage()));
+                    p.sendMessage(Texts.component("&cTransaction failed: " + t.getMessage()));
                     Actions.playSound(p, "minecraft:entity.villager.no;0.9;1.0");
                 }
             }
@@ -885,10 +885,10 @@ final class AuctionHook implements Listener {
 
     private static String sortLabel(String sort) {
         return switch (sort == null ? "newest" : sort) {
-            case "price_asc" -> "ถูกสุด";
-            case "price_desc" -> "แพงสุด";
-            case "expiring" -> "ใกล้หมด";
-            default -> "ล่าสุด";
+            case "price_asc" -> "Cheapest";
+            case "price_desc" -> "Priciest";
+            case "expiring" -> "Expiring";
+            default -> "Newest";
         };
     }
 
@@ -929,12 +929,12 @@ final class AuctionHook implements Listener {
     private static String formatAgo(long ms) {
         long sec = Math.max(0L, ms / 1000L);
         long d = sec / 86400L;
-        if (d > 0) return d + " วันที่แล้ว";
+        if (d > 0) return d + "d ago";
         long h = sec / 3600L;
-        if (h > 0) return h + " ชม. ที่แล้ว";
+        if (h > 0) return h + "h ago";
         long m = sec / 60L;
-        if (m > 0) return m + " นาทีที่แล้ว";
-        return "เมื่อสักครู่";
+        if (m > 0) return m + "m ago";
+        return "Just now";
     }
 
     private static Component readItemTitleComponent(ItemMeta meta) {

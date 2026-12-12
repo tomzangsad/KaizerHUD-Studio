@@ -482,7 +482,7 @@
             }
 
             const rawItem = e.type === 'item' ? String(e.item || '').trim() : '';
-            const isDynItem = e.type === 'item' && (rawItem.includes('{') || rawItem.includes('%') || rawItem.toLowerCase().startsWith('slot:') || rawItem.toLowerCase().startsWith('ah:'));
+            const isDynItem = e.type === 'item' && isDynamicItemSpec(rawItem);
 
             // Purely static element: flatten into bg layer (static buttons still stay clickable via elements list)
             if (!hasVis && !isTog && !liveTxt && !isDynItem && e.type !== 'input') {
@@ -1540,6 +1540,17 @@
     function showIfToggleSlot(slot) {
         const sp = 'kzs' + String(slot).padStart(2, '0') + ':';
         return { binding_type: 'view', source_property_name: `(not ((#form_button_text - '${sp}') = #form_button_text))`, target_property_name: '#visible', binding_condition: 'once' };
+    }
+
+    const STATIC_ITEM_PREFIXES = new Set(['minecraft', 'itemsadder', 'ia', 'nexo', 'oraxen', 'craftengine', 'ce', 'custom', 'model']);
+    function isDynamicItemSpec(raw) {
+        const s = String(raw || '').trim();
+        if (!s) return false;
+        if (s.includes('{') || s.includes('%')) return true;
+        const lo = s.toLowerCase();
+        if (lo.startsWith('slot:') || lo.startsWith('ah:')) return true;
+        const col = lo.indexOf(':');
+        return col > 0 && !STATIC_ITEM_PREFIXES.has(lo.slice(0, col));
     }
 
     function isDynamicBedrockItem(e) {
@@ -2674,8 +2685,8 @@
     const BHUD_SLOT_COUNT = 128;
     const BHUD_TEXTURES = Object.freeze([
         { path: 'textures/kz_bhud/white.png', base64: 'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAADklEQVR4nGP4DwUMMAYAj4IP8TylVlEAAAAASUVORK5CYII=' },
-        { path: 'textures/kz_bhud/tip_bg.png', base64: 'iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAI0lEQVR4nGOIUFn3nxLMACKEuKQ+kYNHDRg1YNQAahtACQYAdfxkTFVMHTgAAAAASUVORK5CYII=' },
-        { path: 'textures/kz_bhud/tip_bg.json', text: '{"nineslice_size":2,"base_size":[16,16]}\n' },
+        { path: 'textures/kz_bhud/tip_bg.png', base64: 'iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAASUlEQVR4nGPg4mD7TwlmABFHpriQhVEMUJIS+UEKrgpTwTRgSYXJfyE+kU/4MEgNTgMIaYbhUQOGtwEUJySKkjJIgFQMN4ASDADpK2hkckPC+QAAAABJRU5ErkJggg==' },
+        { path: 'textures/kz_bhud/tip_bg.json', text: '{"nineslice_size":4,"base_size":[16,16]}\n' },
         { path: 'textures/kz_bhud/input_bg.png', base64: 'iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAI0lEQVR4nGMIWvDhPyWYAUSISGt8IgePGjBqwKgB1DaAEgwAcWOosBMmKxUAAAAASUVORK5CYII=' },
         { path: 'textures/kz_bhud/input_bg.json', text: '{"nineslice_size":2,"base_size":[16,16]}\n' }
     ]);
@@ -2701,13 +2712,25 @@
                     { binding_type: 'view', source_property_name: "('%.3s' * #bossName)", target_property_name: '#kz_p3', binding_condition: 'always' },
                     { binding_type: 'view', source_property_name: "('%.6s' * #bossName)", target_property_name: '#kz_p6', binding_condition: 'always' },
                     { binding_type: 'view', source_property_name: '(#kz_p6 - #kz_p3)', target_property_name: '#kz_sig', binding_condition: 'always' },
-                    { binding_type: 'view', source_property_name: "(#bar_visible and (not (#kz_sig = 'KZH')))", target_property_name: '#visible', binding_condition: 'always' }
+                    { binding_type: 'view', source_property_name: "(#bar_visible and (not (#bossName = '')) and (not (#kz_sig = 'KZH')))", target_property_name: '#visible', binding_condition: 'always' }
+                ]
+            },
+            hotbar_chooser: {
+                bindings: [
+                    { binding_name: '#hud_title_text_string', binding_type: 'global' },
+                    { binding_type: 'view', source_property_name: "((#hud_title_text_string - '~menu') = #hud_title_text_string)", target_property_name: '#visible' }
+                ]
+            },
+            hud_title_text: {
+                bindings: [
+                    { binding_name: '#hud_title_text_string', binding_type: 'global' },
+                    { binding_type: 'view', source_property_name: "((#hud_title_text_string - '@zelisce/custom_bossbars') = #hud_title_text_string)", target_property_name: '#visible' }
                 ]
             }
         };
         const slots = [];
         for (let i = 0; i < BHUD_SLOT_COUNT; i++) {
-            slots.push({ [`s${i}@kz_bhud.hud_slot`]: { collection_index: i, layer: i + 1 } });
+            slots.push({ [`s${i}@kz_bhud.${i === 0 ? 'hud_slot_dim' : 'hud_slot'}`]: { collection_index: i, layer: i + 1 } });
         }
         const textBranch = (name, code, align, scale) => ({
             [name]: {
@@ -2770,6 +2793,36 @@
                         controls: slots
                     }
                 }]
+            },
+            hud_slot_dim: {
+                type: 'panel',
+                size: [1, 1],
+                anchor_from: 'top_left',
+                anchor_to: 'top_left',
+                visible: false,
+                bindings: [
+                    bossBindAlways,
+                    { binding_type: 'view', source_property_name: "('%.3s' * #bossName)", target_property_name: '#p03', binding_condition: 'always' },
+                    { binding_type: 'view', source_property_name: "('%.7s' * #bossName)", target_property_name: '#p07', binding_condition: 'always' },
+                    { binding_type: 'view', source_property_name: '(#p07 - #p03)', target_property_name: '#sig', binding_condition: 'always' },
+                    { binding_type: 'view', source_property_name: "(#sig = 'KZH1')", target_property_name: '#visible', binding_condition: 'always' }
+                ],
+                controls: [
+                    {
+                        dim_bg: {
+                            type: 'image',
+                            texture: 'textures/kz_bhud/white',
+                            color: [0.0, 0.0, 0.0],
+                            alpha: 0.52,
+                            anchor_from: 'center',
+                            anchor_to: 'center',
+                            size: [3000, 2000],
+                            keep_ratio: false,
+                            layer: 0
+                        }
+                    },
+                    { 'slot_fg@kz_bhud.hud_slot': { collection_index: 0, layer: 1 } }
+                ]
             },
             hud_slot: {
                 type: 'panel',
@@ -2985,9 +3038,9 @@
                                                                                 type: 'panel',
                                                                                 anchor_from: 'top_middle',
                                                                                 anchor_to: 'bottom_middle',
-                                                                                offset: [0, -4],
+                                                                                offset: [0, -6],
                                                                                 size: ['100%c', '100%c'],
-                                                                                layer: 90,
+                                                                                layer: 120,
                                                                                 bindings: [
                                                                                     { binding_name: '#form_button_text', binding_type: 'collection', binding_collection_name: 'form_buttons', binding_condition: 'always_when_visible' },
                                                                                     { binding_type: 'view', source_property_name: "('%.28s' * #form_button_text)", target_property_name: '#hd', binding_condition: 'always_when_visible' },
@@ -2998,7 +3051,7 @@
                                                                                     bg: {
                                                                                         type: 'image',
                                                                                         texture: 'textures/kz_bhud/tip_bg',
-                                                                                        size: ['100%c + 10px', '100%c + 6px'],
+                                                                                        size: ['100%c + 14px', '100%c + 10px'],
                                                                                         keep_ratio: false,
                                                                                         layer: 1,
                                                                                         controls: [{
@@ -3006,8 +3059,11 @@
                                                                                                 type: 'label',
                                                                                                 text: '#text',
                                                                                                 size: ['default', 'default'],
+                                                                                                max_size: [195, 'default'],
                                                                                                 anchor_from: 'center',
                                                                                                 anchor_to: 'center',
+                                                                                                text_alignment: 'left',
+                                                                                                font_scale_factor: 0.85,
                                                                                                 localize: false,
                                                                                                 shadow: true,
                                                                                                 color: [1.0, 1.0, 1.0],
@@ -3383,7 +3439,7 @@
             const isTog = isToggleBtn(e);
             const liveTxt = GS.Mouse ? GS.Mouse.isLiveText(e) : false;
             const rawItem = String(e.item || '').trim();
-            const isDynItem = e.type === 'item' && (rawItem.includes('{') || rawItem.includes('%') || rawItem.toLowerCase().startsWith('slot:') || rawItem.toLowerCase().startsWith('ah:'));
+            const isDynItem = e.type === 'item' && isDynamicItemSpec(rawItem);
             const hasAnim = (e.type === 'image' || e.type === 'button') && Array.isArray(e.frames) && e.frames.some(id => id && p.images[id]);
             if (e.type === 'button' && !hasVis && !isTog && !hasAnim && liveTxt) {
                 if (e.image && p.images[e.image] && !overlapsAny(b)) {

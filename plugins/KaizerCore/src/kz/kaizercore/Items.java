@@ -58,8 +58,17 @@ final class Items {
             else if (low.startsWith("custom:")) out = customData(id.substring(7));
             else if (low.startsWith("model:")) out = customItemModel(id.substring(6));
             else {
-                Material m = Material.matchMaterial(id);
-                if (m != null && m.isItem() && !m.isAir()) out = new ItemStack(m);
+                int col = id.indexOf(':');
+                if (col > 0 && plugin != null && plugin.addons() != null) {
+                    String pref = id.substring(0, col).trim().toLowerCase(Locale.ROOT);
+                    if (plugin.addons().hasItemProvider(pref)) {
+                        out = plugin.addons().resolveItem(p, pref, id.substring(col + 1).trim());
+                    }
+                }
+                if (out == null) {
+                    Material m = Material.matchMaterial(id);
+                    if (m != null && m.isItem() && !m.isAir()) out = new ItemStack(m);
+                }
             }
         } catch (Throwable t) {
             out = null;
@@ -75,8 +84,14 @@ final class Items {
     }
 
     static boolean dynamic(String rawId) {
+        return dynamic(null, rawId);
+    }
+
+    static boolean dynamic(KaizerCorePlugin plugin, String rawId) {
         String s = rawId == null ? "" : rawId.trim().toLowerCase(Locale.ROOT);
-        return s.startsWith("slot:") || s.startsWith("ah:") || s.indexOf('%') >= 0 || s.indexOf('{') >= 0;
+        if (s.startsWith("slot:") || s.startsWith("ah:") || s.indexOf('%') >= 0 || s.indexOf('{') >= 0) return true;
+        int col = s.indexOf(':');
+        return col > 0 && plugin != null && plugin.addons() != null && plugin.addons().hasItemProvider(s.substring(0, col));
     }
 
     private static ItemStack customData(String spec) {
@@ -286,38 +301,40 @@ final class Items {
             Map.entry("crafting_table", "crafting_table_front"), Map.entry("furnace", "furnace_front_off")
     );
 
+    /** Resolves an already-constructed {@link ItemStack} into its Bedrock resource-pack texture path (no .png). */
+    static String bedrockTextureOfStack(KaizerCorePlugin plugin, ItemStack stack) {
+        if (stack == null || stack.getType().isAir()) return null;
+        if (plugin != null && plugin.customIcons() != null) {
+            String ci = plugin.customIcons().bedrockTextureOf(stack);
+            if (ci != null && !ci.isEmpty()) return ci;
+            String vi = plugin.customIcons().bedrockVanillaTextureOf(stack.getType());
+            if (vi != null && !vi.isEmpty()) return vi;
+        }
+        Material mat = stack.getType();
+        String key = mat.getKey().getKey().toLowerCase(Locale.ROOT);
+        if (BEDROCK_ITEMS.containsKey(key)) return "textures/items/" + BEDROCK_ITEMS.get(key);
+        if (key.startsWith("music_disc_")) return "textures/items/record_" + key.substring(11);
+        if (BEDROCK_BLOCKS.containsKey(key)) return "textures/blocks/" + BEDROCK_BLOCKS.get(key);
+        if (key.endsWith("_bed")) {
+            String colour = key.substring(0, key.length() - 4);
+            return "textures/items/bed_" + ("light_gray".equals(colour) ? "silver" : colour);
+        }
+        String known = BedrockTextures.of(key);
+        if (known != null) return known;
+        if (mat.isBlock()) return "textures/blocks/" + key;
+        return "textures/items/" + key;
+    }
+
     /**
      * Resolves an item (including {@code slot:head..feet}, {@code slot:hand}, {@code {item_id}},
-     * custom plugin armor/items) into its Bedrock resource-pack texture path (no .png extension).
+     * addon {@code prefix:arg}, custom plugin armor/items) into its Bedrock resource-pack texture path (no .png extension).
      */
     static String bedrockTextureOf(KaizerCorePlugin plugin, Player p, String rawId) {
         String pre = rawId == null ? "" : rawId;
         String resolvedId = (plugin != null ? plugin.resolveText(p, pre) : Texts.papi(p, pre)).trim();
         ItemStack stack = resolve(plugin, p, rawId, false);
         if (stack != null && !stack.getType().isAir()) {
-            // 1. Verified custom texture from J2B / Geyser mappings / pack item_texture.json (zero pink/black!)
-            if (plugin != null && plugin.customIcons() != null) {
-                String ci = plugin.customIcons().bedrockTextureOf(stack);
-                if (ci != null && !ci.isEmpty()) return ci;
-                // 2. Verified 3D-rendered vanilla icon from KaizerVanillaIcons.mcpack (textures/kz_vi/<key>)
-                String vi = plugin.customIcons().bedrockVanillaTextureOf(stack.getType());
-                if (vi != null && !vi.isEmpty()) return vi;
-            }
-            // 3. Clean vanilla material fallback (only when KaizerVanillaIcons.mcpack is not installed)
-            Material mat = stack.getType();
-            String key = mat.getKey().getKey().toLowerCase(Locale.ROOT);
-            if (BEDROCK_ITEMS.containsKey(key)) return "textures/items/" + BEDROCK_ITEMS.get(key);
-            if (key.startsWith("music_disc_")) return "textures/items/record_" + key.substring(11);
-            if (BEDROCK_BLOCKS.containsKey(key)) return "textures/blocks/" + BEDROCK_BLOCKS.get(key);
-            // beds are blocks in Java, but Bedrock draws them with an item icon (light gray = silver)
-            if (key.endsWith("_bed")) {
-                String colour = key.substring(0, key.length() - 4);
-                return "textures/items/bed_" + ("light_gray".equals(colour) ? "silver" : colour);
-            }
-            String known = BedrockTextures.of(key);
-            if (known != null) return known;
-            if (mat.isBlock()) return "textures/blocks/" + key;
-            return "textures/items/" + key;
+            return bedrockTextureOfStack(plugin, stack);
         }
         String low = resolvedId.toLowerCase(Locale.ROOT);
         if (low.startsWith("itemsadder:") || low.startsWith("ia:") || low.startsWith("nexo:") || low.startsWith("oraxen:")

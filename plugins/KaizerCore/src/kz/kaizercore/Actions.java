@@ -86,6 +86,7 @@ public final class Actions {
     }
 
     private static After runList(KaizerCorePlugin plugin, Player p, MenuDef menu, List<String> actionList, boolean bedrock, boolean closeDefault, String gateKey) {
+        String elId = (gateKey != null && gateKey.indexOf('.') >= 0) ? gateKey.substring(gateKey.indexOf('.') + 1) : "";
         After after = closeDefault ? After.CLOSE : After.STAY;
         // cooldown / limit lines passed: counted once every action went through
         List<UseLimits.Gate> passedGates = new ArrayList<>(1);
@@ -241,6 +242,17 @@ public final class Actions {
                         plugin.auctions().handleAction(p, resolved, () -> plugin.refreshOpenForPlayer(p));
                     }
                 }
+                case "sk" -> {
+                    String resolved = plugin.resolveText(p, arg).trim();
+                    int sc = resolved.indexOf(':');
+                    String actName = (sc < 0 ? resolved : resolved.substring(0, sc)).trim();
+                    String actArg = (sc < 0 ? "" : resolved.substring(sc + 1)).trim();
+                    if (!actName.isEmpty()) {
+                        plugin.getServer().getPluginManager().callEvent(
+                                new kz.kaizercore.api.event.MenuActionEvent(
+                                        p, menu != null ? menu.id : "", elId, actName, actArg, bedrock));
+                    }
+                }
                 case "input" -> {
                     MenuDef.Element targetEl = findInputElement(menu, arg);
                     if (targetEl != null) {
@@ -312,8 +324,14 @@ public final class Actions {
                 case "playerweather" -> setPlayerWeather(p, plugin.resolveText(p, arg));
                 case "server" -> sendToServer(plugin, p, arg);
                 default -> {
-                    // A line without a known prefix is treated as a player command
-                    if (!a.isEmpty()) {
+                    if (plugin.addons() != null && plugin.addons().hasAction(kind)) {
+                        String resolvedArg = plugin.resolveText(p, arg);
+                        kz.kaizercore.api.addon.ActionResult res = plugin.addons().invokeAction(
+                                p, menu != null ? menu.id : "", elId, kind, resolvedArg, bedrock);
+                        if (res == kz.kaizercore.api.addon.ActionResult.CLOSE) after = After.CLOSE;
+                        else if (res == kz.kaizercore.api.addon.ActionResult.SWITCHED) after = After.OPENED_OTHER;
+                    } else if (!a.isEmpty()) {
+                        // A line without a known prefix is treated as a player command
                         String cmd = stripSlash(plugin.resolveText(p, a));
                         if (!cmd.isEmpty()) {
                             if (!bedrock && willClose) deferredPlayerCmds.add(cmd);

@@ -1,6 +1,10 @@
 package kz.kaizercore;
 
 import kz.kaizercore.api.KaizerCore;
+import kz.kaizercore.api.addon.ActionHandler;
+import kz.kaizercore.api.addon.ItemProvider;
+import kz.kaizercore.api.addon.TooltipProvider;
+import kz.kaizercore.api.addon.VarProvider;
 import kz.kaizercore.api.event.MenuCloseEvent;
 import kz.kaizercore.api.event.MenuOpenEvent;
 import net.kyori.adventure.text.Component;
@@ -37,6 +41,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Consumer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -84,13 +89,18 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
     private Object mapExpansion;
     private TitleChannel channel;
     private KaizerCore api;
+    private AddonRegistry addonRegistry;
+    private AddonManager addonManager;
+    private volatile boolean skriptHooked;
     private final SensitivityTracker sensitivity = new SensitivityTracker();
     private final Map<UUID, Deque<String>> navHistory = new ConcurrentHashMap<>();
     private final Map<UUID, Map<String, String>> customPlaceholders = new ConcurrentHashMap<>();
     private final Map<UUID, Map<String, String>> sessionVars = new ConcurrentHashMap<>();
     private final Map<UUID, PendingChatInput> pendingChatInputs = new ConcurrentHashMap<>();
+    private final Map<UUID, Consumer<String>> pendingCustomChatInputs = new ConcurrentHashMap<>();
     private final Map<UUID, Map<String, String>> dynamicTexts = new ConcurrentHashMap<>();
     private final Map<UUID, Map<String, org.bukkit.inventory.ItemStack>> dynamicItems = new ConcurrentHashMap<>();
+    private final Map<UUID, Map<String, Component>> dynamicTooltips = new ConcurrentHashMap<>();
     private final Map<UUID, String> bedrockOpenMenu = new ConcurrentHashMap<>();
     private final Map<UUID, Boolean> bedrockCache = new ConcurrentHashMap<>();
     private NamespacedKey fovKey, speedKey, hintKey;
@@ -163,6 +173,8 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
         speedKey = KaizerCorePlugin.key("speed");
         hintKey = KaizerCorePlugin.key("fov_hint");
         new File(getDataFolder(), GUI_DIR).mkdirs();
+        addonRegistry = new AddonRegistry(this);
+        addonManager = new AddonManager(this);
         reloadAll();
         UpdateCheck.start(this);
 
@@ -229,6 +241,21 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
         KaizerCore.Holder.set(api);
         getServer().getServicesManager().register(KaizerCore.class, api, this, ServicePriority.Normal);
 
+        try { java.nio.file.Files.createDirectories(addonManager.addonsDir()); } catch (Throwable ignored) {}
+        if (getServer().getPluginManager().isPluginEnabled("Skript")) {
+            try {
+                skriptHooked = SkriptBridge.tryRegister(this);
+            } catch (Throwable t) {
+                getLogger().warning("Could not hook Skript: " + t.getMessage());
+            }
+        }
+        // Load addons on tick 1 so every other plugin (Vault, Economy, etc.) is already enabled
+        Bukkit.getGlobalRegionScheduler().runDelayed(this, t -> {
+            if (addonManager == null) return;
+            int loadedAddons = addonManager.loadAll();
+            if (loadedAddons > 0) reloadMenusOnly();
+        }, 1L);
+
         liveSync = new LiveSync(this);
         liveSync.start();
 
@@ -264,6 +291,7 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
                 + ". BedrockHex: " + (bedrockHex != null && bedrockHex.enabled() ? bedrockHex.engine().getMode().name() : "off")
                 + ". HUD: " + (hud.enabled() ? "on" : "off (" + hud.offReason() + ")")
                 + ". Dialogues: " + (dialogueManager != null ? dialogueManager.all().size() : 0)
+                + ". Skript: " + (skriptHooked ? "on" : "off")
                 + ". Minimap: " + (!hudMap.running() ? "off" : hudMap.inHud() ? "on (the HUD's Minimap element)" : "on (own pack, top-right)"));
     }
 
@@ -279,6 +307,8 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
         }
         if (hudMap != null) hudMap.stop();
         if (hud != null) hud.shutdown();
+        if (addonManager != null) addonManager.unloadAll();
+        if (addonRegistry != null) addonRegistry.clearAll();
         getServer().getServicesManager().unregisterAll(this);
         KaizerCore.Holder.set(null);
         api = null;
@@ -301,8 +331,10 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
         customPlaceholders.clear();
         sessionVars.clear();
         pendingChatInputs.clear();
+        pendingCustomChatInputs.clear();
         dynamicTexts.clear();
         dynamicItems.clear();
+        dynamicTooltips.clear();
         bedrockOpenMenu.clear();
         bedrockCache.clear();
     }
@@ -355,8 +387,14 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
         if (customIcons != null) customIcons.reload();
         if (tooltipBridge != null) tooltipBridge.reload();
         if (dialogueManager != null) dialogueManager.reload();
+        if (addonManager != null) addonManager.notifySoftReload();
         if (!cfgBedrockDynamicHud && bedrockHud != null) bedrockHud.closeAll();
         return menus.size();
+    }
+
+    void reloadMenusOnly() {
+        loadGuiSets();
+        UseLimits.index(menus.values());
     }
 
     /**
@@ -503,6 +541,32 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
     AuctionHook auctions() { return auctionHook; }
 
     CustomIconIndex customIcons() { return customIcons; }
+
+    AddonRegistry addons() { return addonRegistry; }
+
+    AddonManager addonManager() { return addonManager; }
+
+    KaizerCore api() { return api; }
+
+    boolean skriptHooked() { return skriptHooked; }
+
+    void openCustomInput(Player p, String title, String initial, Consumer<String> onSubmit) {
+        if (p == null || !p.isOnline() || onSubmit == null) return;
+        Sched.entity(this, p, () -> {
+            if (!p.isOnline()) return;
+            if (isBedrock(p) && bedrock != null && bedrock.canSendForms()) {
+                if (bedrockHud != null && bedrockHud.isOpen(p)) bedrockHud.pauseForInput(p);
+                if (bedrock.openCustomInputForm(p, title, initial, onSubmit)) return;
+            }
+            if (!isBedrock(p) && javaDialogs != null && javaDialogs.supports(p)) {
+                javaDialogs.openCustomInputDialog(p, title, initial, onSubmit);
+                return;
+            }
+            pendingCustomChatInputs.put(p.getUniqueId(), onSubmit);
+            String t = (title == null || title.isBlank()) ? "Input" : resolveText(p, title);
+            p.sendMessage(Texts.component("&b" + t + " &7— type your answer in chat (or &fcancel&7):"));
+        });
+    }
 
     void refreshOpenForPlayer(Player p) {
         if (p == null || !p.isOnline()) return;
@@ -875,18 +939,21 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
                 for (Map.Entry<String, String> en : ph.entrySet()) {
                     String k = en.getKey(), v = en.getValue();
                     if (k == null || v == null) continue;
-                    if (out.contains(k)) out = out.replace(k, v);
+                    boolean matched = false;
                     if (!k.startsWith("%") && !k.endsWith("%") && out.indexOf('%') >= 0) {
                         String pk = "%" + k + "%";
-                        if (out.contains(pk)) out = out.replace(pk, v);
+                        if (out.contains(pk)) { out = out.replace(pk, v); matched = true; }
                     }
                     if (!k.startsWith("{") && !k.endsWith("}") && out.indexOf('{') >= 0) {
                         String bk = "{" + k + "}";
-                        if (out.contains(bk)) out = out.replace(bk, v);
+                        if (out.contains(bk)) { out = out.replace(bk, v); matched = true; }
                     }
+                    if (!matched && out.contains(k)) out = out.replace(k, v);
                 }
             }
-            if (out.indexOf('{') >= 0 && ((vars != null && !vars.isEmpty()) || (p != null && auctionHook != null && out.contains("{ah_")))) {
+            if (out.indexOf('{') >= 0 && ((vars != null && !vars.isEmpty())
+                    || (p != null && auctionHook != null && out.contains("{ah_"))
+                    || (p != null && addonRegistry != null && addonRegistry.hasVarProviders()))) {
                 Matcher vm = VAR_TOKEN.matcher(out);
                 if (vm.find()) {
                     StringBuilder sb = new StringBuilder(out.length() + 16);
@@ -895,6 +962,9 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
                         String val = null;
                         if (p != null && auctionHook != null && key.startsWith("ah_")) {
                             val = auctionHook.resolveVar(p, key);
+                        }
+                        if (val == null && p != null && addonRegistry != null && addonRegistry.hasVarProviders()) {
+                            val = addonRegistry.resolveVar(p, key);
                         }
                         if (val == null && vars != null) {
                             val = vars.get(key);
@@ -947,6 +1017,12 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
         return s == null ? null : s.clone();
     }
 
+    Component dynamicTooltip(Player p, String elementId) {
+        if (p == null || elementId == null) return null;
+        Map<String, Component> map = dynamicTooltips.get(p.getUniqueId());
+        return map == null ? null : map.get(elementId);
+    }
+
     void setBedrockMenu(UUID id, String menuId) {
         if (id == null) return;
         if (menuId == null) bedrockOpenMenu.remove(id);
@@ -967,6 +1043,7 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
         customPlaceholders.remove(id);
         dynamicTexts.remove(id);
         dynamicItems.remove(id);
+        dynamicTooltips.remove(id);
     }
 
     void pushHistory(UUID id, String fromMenuId) {
@@ -1119,6 +1196,7 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
     public void onQuitCleanup(org.bukkit.event.player.PlayerQuitEvent e) {
         UUID id = e.getPlayer().getUniqueId();
         pendingChatInputs.remove(id);
+        pendingCustomChatInputs.remove(id);
         sensitivity.forget(id);
         CameraHook.forget(id);
         clearHistory(id);
@@ -1155,6 +1233,18 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
     @EventHandler(priority = EventPriority.LOWEST)
     public void onChatInput(org.bukkit.event.player.AsyncPlayerChatEvent e) {
         Player p = e.getPlayer();
+        Consumer<String> customCb = pendingCustomChatInputs.remove(p.getUniqueId());
+        if (customCb != null) {
+            e.setCancelled(true);
+            String msg = e.getMessage().trim();
+            if ("cancel".equalsIgnoreCase(msg) || "-cancel".equalsIgnoreCase(msg)) return;
+            Sched.entity(this, p, () -> {
+                if (!p.isOnline()) return;
+                try { customCb.accept(msg); }
+                catch (Throwable t) { getLogger().warning("openInput callback error: " + t.getMessage()); }
+            });
+            return;
+        }
         PendingChatInput pending = pendingChatInputs.get(p.getUniqueId());
         if (pending == null) return;
         e.setCancelled(true);
@@ -1246,6 +1336,11 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
         }
 
         @Override
+        public boolean isBedrock(Player player) {
+            return KaizerCorePlugin.this.isBedrock(player);
+        }
+
+        @Override
         public Set<String> menuIds() {
             Set<String> out = new LinkedHashSet<>();
             for (MenuDef m : menus.values()) out.add(m.id);
@@ -1289,6 +1384,13 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
         }
 
         @Override
+        public String getPlaceholder(Player player, String key) {
+            if (player == null || key == null) return null;
+            Map<String, String> map = customPlaceholders.get(player.getUniqueId());
+            return map == null ? null : map.get(key);
+        }
+
+        @Override
         public void clearPlaceholders(Player player) {
             if (player != null) customPlaceholders.remove(player.getUniqueId());
         }
@@ -1310,10 +1412,72 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
         }
 
         @Override
+        public void setDynamicTooltip(Player player, String elementId, Component tooltip) {
+            if (player == null || elementId == null) return;
+            Map<String, Component> map = dynamicTooltips.computeIfAbsent(player.getUniqueId(), k -> new ConcurrentHashMap<>());
+            if (tooltip == null) map.remove(elementId);
+            else map.put(elementId, tooltip);
+        }
+
+        @Override
+        public void setDynamicTooltip(Player player, String elementId, String text) {
+            if (player == null || elementId == null) return;
+            if (text == null || text.isBlank()) {
+                Map<String, Component> map = dynamicTooltips.get(player.getUniqueId());
+                if (map != null) map.remove(elementId);
+                return;
+            }
+            setDynamicTooltip(player, elementId, Texts.component(resolveText(player, text)));
+        }
+
+        @Override
         public void clearDynamicOverrides(Player player) {
             if (player == null) return;
             dynamicTexts.remove(player.getUniqueId());
             dynamicItems.remove(player.getUniqueId());
+            dynamicTooltips.remove(player.getUniqueId());
+        }
+
+        @Override
+        public void openInput(Player player, String title, String initial, Consumer<String> onSubmit) {
+            openCustomInput(player, title, initial, onSubmit);
+        }
+
+        @Override
+        public void runEntity(Player player, Runnable task) {
+            if (player == null || task == null) return;
+            Sched.entity(KaizerCorePlugin.this, player, task);
+        }
+
+        @Override
+        public void runAsync(Runnable task) {
+            if (task == null) return;
+            Bukkit.getAsyncScheduler().runNow(KaizerCorePlugin.this, t -> task.run());
+        }
+
+        @Override
+        public boolean registerAction(String ownerId, String prefix, ActionHandler handler) {
+            return addonRegistry != null && addonRegistry.registerAction(ownerId, prefix, handler);
+        }
+
+        @Override
+        public boolean registerVarProvider(String ownerId, String prefix, VarProvider provider) {
+            return addonRegistry != null && addonRegistry.registerVarProvider(ownerId, prefix, provider);
+        }
+
+        @Override
+        public boolean registerItemProvider(String ownerId, String prefix, ItemProvider provider) {
+            return addonRegistry != null && addonRegistry.registerItemProvider(ownerId, prefix, provider);
+        }
+
+        @Override
+        public boolean registerTooltipProvider(String ownerId, String prefix, TooltipProvider provider) {
+            return addonRegistry != null && addonRegistry.registerTooltipProvider(ownerId, prefix, provider);
+        }
+
+        @Override
+        public void unregisterOwner(String ownerId) {
+            if (addonRegistry != null) addonRegistry.unregisterOwner(ownerId);
         }
 
         @Override

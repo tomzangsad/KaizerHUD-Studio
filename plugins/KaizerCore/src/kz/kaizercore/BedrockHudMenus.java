@@ -8,8 +8,10 @@ import org.bukkit.Location;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
+import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.player.PlayerMoveEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
+import org.bukkit.event.player.PlayerRespawnEvent;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -337,18 +339,71 @@ final class BedrockHudMenus implements Listener {
     }
 
     private String cleanTooltip(Player p, MenuDef.Element e) {
+        if (e == null) return "";
+        Component dynTip = plugin.dynamicTooltip(p, e.id);
+        if (dynTip != null) {
+            return formatBedrockTooltipComponent(dynTip);
+        }
         if (e.tooltip == null || e.tooltip.isBlank()) return "";
         String raw = e.tooltip.trim();
         if (raw.toLowerCase(Locale.ROOT).startsWith("ah:")) {
+            if (plugin.auctions() != null) {
+                Component rich = plugin.auctions().richTooltip(p, raw.substring(3).trim());
+                if (rich != null) return formatBedrockTooltipComponent(rich);
+            }
             String sub = raw.substring(3).trim().toLowerCase(Locale.ROOT);
             if (sub.startsWith("slot:")) raw = "{ah_s" + sub.substring(5).trim() + "_tip}";
             else if ("selected".equals(sub)) raw = "{ah_sel_tip}";
+        } else if (plugin.addons() != null) {
+            Component addonTip = plugin.addons().resolveTooltip(p, raw);
+            if (addonTip != null) return formatBedrockTooltipComponent(addonTip);
         }
-        String t = Texts.section(AuctionHook.stripPua(plugin.resolveText(p, raw))).trim();
-        int nl = t.indexOf('\n');
-        if (nl >= 0) t = t.substring(0, nl).trim();
-        if (!t.isEmpty() && t.charAt(0) != '\u00A7') t = "\u00A7f" + t;
-        return t;
+        String resolved = plugin.resolveText(p, raw);
+        if (resolved == null || resolved.isBlank()) return "";
+        Component comp = Texts.component(resolved);
+        return formatBedrockTooltipComponent(comp);
+    }
+
+    private static final net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer HEX_LEGACY =
+            net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer.builder()
+                    .character('\u00A7')
+                    .hexColors()
+                    .useUnusualXRepeatedCharacterHexFormat()
+                    .build();
+
+    private String formatBedrockTooltipComponent(Component c) {
+        if (c == null) return "";
+        String legacy = HEX_LEGACY.serialize(c);
+        BedrockHex hx = plugin.bedrockHex();
+        if (hx != null && hx.enabled()) {
+            try { legacy = hx.convertForHud(legacy); } catch (Throwable ignored) {}
+        }
+        if (legacy == null || legacy.isEmpty()) return "";
+        String[] rawLines = legacy.replace("\r\n", "\n").replace('\r', '\n').split("\n", -1);
+        StringBuilder sb = new StringBuilder();
+        int kept = 0;
+        boolean prevBlank = false;
+        for (String line : rawLines) {
+            String cleaned = AuctionHook.stripPua(line).trim();
+            String plain = cleaned.replaceAll("\u00A7.", "").trim();
+            if (plain.isEmpty()) {
+                if (kept > 0 && !prevBlank && kept < 13) {
+                    sb.append('\n');
+                    prevBlank = true;
+                    kept++;
+                }
+                continue;
+            }
+            if (kept >= 14) break;
+            if (sb.length() > 0 && !prevBlank) sb.append('\n');
+            sb.append(cleaned);
+            prevBlank = false;
+            kept++;
+        }
+        String res = sb.toString().trim();
+        if (res.isEmpty()) return "";
+        if (res.charAt(0) != '\u00A7') res = "\u00A7f" + res;
+        return res;
     }
 
     private int resolveControlIndex(Player p, MenuDef.Element e) {
@@ -372,7 +427,7 @@ final class BedrockHudMenus implements Listener {
         return ax < bx + bw && ax + aw > bx && ay < by + bh && ay + ah > by;
     }
 
-    private static boolean hasMenuClosingOrNavAction(MenuDef.Element e) {
+    private boolean hasMenuClosingOrNavAction(MenuDef.Element e) {
         if (e == null) return true;
         if (e.closeOnClick) return true;
         List<List<String>> lists = List.of(e.actions, e.onActions, e.offActions);
@@ -383,7 +438,12 @@ final class BedrockHudMenus implements Listener {
                 String low = raw.trim().toLowerCase(Locale.ROOT);
                 if (low.equals("close") || low.equals("back") || low.equals("next") || low.equals("prev")
                         || low.equals("ah:sellprompt") || low.equals("ah:action") || low.equals("ah:confirm_buy")
-                        || low.startsWith("open:") || low.startsWith("server:") || low.startsWith("input:")) {
+                        || low.startsWith("open:") || low.startsWith("server:") || low.startsWith("input:")
+                        || low.startsWith("sk:")) {
+                    return true;
+                }
+                int col = low.indexOf(':');
+                if (col > 0 && plugin.addons() != null && plugin.addons().hasAction(low.substring(0, col))) {
                     return true;
                 }
             }
@@ -434,6 +494,12 @@ final class BedrockHudMenus implements Listener {
                 if (e.type == MenuDef.Type.BUTTON) {
                     boolean fastBtn = allowFast && !hasMenuClosingOrNavAction(e);
                     rawTargets.add(new HitTarget("btn", e, "", "", ex, ey, ew, eh, cleanTooltip(p, e), fastBtn));
+                } else if (e.type == MenuDef.Type.ITEM) {
+                    org.bukkit.inventory.ItemStack dynStack = plugin.dynamicItem(p, e.id);
+                    if (dynStack != null && !dynStack.getType().isAir()) {
+                        String tex = Items.bedrockTextureOfStack(plugin, dynStack);
+                        if (tex != null && !tex.isEmpty()) frames.add(encodeLayer('I', ex, ey, ew, eh, tex));
+                    }
                 }
                 continue;
             }
@@ -445,9 +511,12 @@ final class BedrockHudMenus implements Listener {
                     }
                 }
                 case ITEM -> {
-                    String tex = (e.bedrockTexture != null && !e.bedrockTexture.isEmpty())
-                            ? e.bedrockTexture
-                            : Items.bedrockTextureOf(plugin, p, e.item);
+                    org.bukkit.inventory.ItemStack dynStack = plugin.dynamicItem(p, e.id);
+                    String tex = (dynStack != null && !dynStack.getType().isAir())
+                            ? Items.bedrockTextureOfStack(plugin, dynStack)
+                            : ((e.bedrockTexture != null && !e.bedrockTexture.isEmpty())
+                                    ? e.bedrockTexture
+                                    : Items.bedrockTextureOf(plugin, p, e.item));
                     if (tex != null && !tex.isEmpty()) {
                         frames.add(encodeLayer('I', ex, ey, ew, eh, tex));
                     }
@@ -830,6 +899,28 @@ final class BedrockHudMenus implements Listener {
             close(p);
             if (mid != null) plugin.fireCloseEvent(p, mid, MenuCloseEvent.Reason.BEDROCK_DISMISSED, true);
             plugin.clearBedrockSession(p.getUniqueId());
+        }
+    }
+
+    @EventHandler
+    public void onDeath(PlayerDeathEvent ev) {
+        Player p = ev.getEntity();
+        if (sessions.containsKey(p.getUniqueId())) {
+            close(p);
+            plugin.clearBedrockSession(p.getUniqueId());
+        } else if (plugin.channel() != null) {
+            plugin.channel().setMenuHidden(p, false);
+        }
+    }
+
+    @EventHandler
+    public void onRespawn(PlayerRespawnEvent ev) {
+        Player p = ev.getPlayer();
+        if (sessions.containsKey(p.getUniqueId())) {
+            close(p);
+            plugin.clearBedrockSession(p.getUniqueId());
+        } else if (plugin.channel() != null) {
+            plugin.channel().setMenuHidden(p, false);
         }
     }
 

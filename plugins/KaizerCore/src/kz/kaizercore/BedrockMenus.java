@@ -222,6 +222,11 @@ final class BedrockMenus {
         CumulusForms.openSellPriceForm(this, p, menu, hand);
     }
 
+    boolean openCustomInputForm(Player p, String title, String initial, java.util.function.Consumer<String> onSubmit) {
+        if (p == null || !p.isOnline() || !canSendForms() || onSubmit == null) return false;
+        return CumulusForms.openCustomInputForm(this, p, title, initial, onSubmit);
+    }
+
     /** Native Bedrock Cumulus CustomForm dialog for inline controls (slider / stepper / segmented / dropdown). */
     void openControlForm(Player p, MenuDef menu, MenuDef.Element el) {
         if (!p.isOnline() || !canSendForms()) return;
@@ -321,7 +326,10 @@ final class BedrockMenus {
                 }
                 if (e.type == MenuDef.Type.ITEM) {
                     slots[e.bedrockSlot] = String.format("kzs%02d|", e.bedrockSlot);
-                    slotImages[e.bedrockSlot] = !e.bedrockTexture.isEmpty() ? e.bedrockTexture : Items.bedrockTextureOf(plugin, p, e.item);
+                    org.bukkit.inventory.ItemStack dynStack = plugin.dynamicItem(p, e.id);
+                    slotImages[e.bedrockSlot] = (dynStack != null && !dynStack.getType().isAir())
+                            ? Items.bedrockTextureOfStack(plugin, dynStack)
+                            : (!e.bedrockTexture.isEmpty() ? e.bedrockTexture : Items.bedrockTextureOf(plugin, p, e.item));
                     continue;
                 }
                 if (e.type != MenuDef.Type.BUTTON && e.type != MenuDef.Type.TEXT && e.type != MenuDef.Type.INPUT && e.type != MenuDef.Type.CONTROL) {
@@ -448,6 +456,29 @@ final class BedrockMenus {
             if (!bm.bridge.send(p.getUniqueId(), cb.build())) {
                 Sched.entityLater(plugin, p, 1, () -> plugin.openBedrock(p, menu));
             }
+        }
+
+        static boolean openCustomInputForm(BedrockMenus bm, Player p, String titleRaw, String initial,
+                                           java.util.function.Consumer<String> onSubmit) {
+            KaizerCorePlugin plugin = bm.plugin;
+            String title = Texts.section(plugin.resolveText(p, titleRaw == null || titleRaw.isBlank() ? "Input" : titleRaw));
+            org.geysermc.cumulus.form.CustomForm.Builder cb = org.geysermc.cumulus.form.CustomForm.builder()
+                    .title(title)
+                    .input("", "", initial == null ? "" : initial);
+            cb.validResultHandler(res -> Sched.entity(plugin, p, () -> {
+                String val = res.asInput(0);
+                try { onSubmit.accept(val == null ? "" : val); }
+                catch (Throwable t) { plugin.getLogger().warning("openInput callback error: " + t.getMessage()); }
+                if (plugin.bedrockHud() != null && plugin.bedrockHud().isOpen(p)) {
+                    Sched.entityLater(plugin, p, 1, () -> plugin.bedrockHud().rearm(p));
+                }
+            }));
+            cb.closedOrInvalidResultHandler(() -> Sched.entity(plugin, p, () -> {
+                if (plugin.bedrockHud() != null && plugin.bedrockHud().isOpen(p)) {
+                    Sched.entityLater(plugin, p, 1, () -> plugin.bedrockHud().rearm(p));
+                }
+            }));
+            return bm.bridge.send(p.getUniqueId(), cb.build());
         }
 
         static void openControlForm(BedrockMenus bm, Player p, MenuDef menu, MenuDef.Element el) {

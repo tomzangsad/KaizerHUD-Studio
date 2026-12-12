@@ -2,7 +2,7 @@
 
 Visual **HUD Studio**, **GUI Studio**, **Dialogue Studio (DLG)**, and **J2B Java-to-Bedrock Pack Converter** for **Minecraft Bedrock Edition** (via GeyserMC) and **Minecraft Java Edition** — 100% free and open source under **GPL-3.0**.
 
-> **[Download Latest Release](https://github.com/tomzangsad/KaizerHUD-Studio/releases/latest)** (Windows Installer `.exe` / Linux `.AppImage` & `.deb` + `KaizerCore`, `KaizerProxy` & `KaizerExtension` `.jar`) · **[Wiki (EN / TH)](https://github.com/tomzangsad/KaizerHUD-Studio/wiki)** · **[User Guide (EN / TH)](docs/USER_GUIDE.md)** · **[Dialogue Studio](docs/DIALOGUE_STUDIO.md)** · **[J2B Pack Converter](docs/J2B_PACK_CONVERTER.md)** · **[Plugin Setup (EN / TH)](plugins/README.md)** · **[Developer & Build Guide](docs/DEVELOPMENT.md)**
+> **[Download Latest Release](https://github.com/tomzangsad/KaizerHUD-Studio/releases/latest)** (Windows Installer `.exe` / Linux `.AppImage` & `.deb` + `KaizerCore`, `KaizerProxy` & `KaizerExtension` `.jar`) · **[Wiki (EN / TH)](https://github.com/tomzangsad/KaizerHUD-Studio/wiki)** · **[User Guide (EN / TH)](docs/USER_GUIDE.md)** · **[Dialogue Studio](docs/DIALOGUE_STUDIO.md)** · **[J2B Pack Converter](docs/J2B_PACK_CONVERTER.md)** · **[Plugin Setup (EN / TH)](plugins/README.md)** · **[Addons & Skript (v1.2.2 Preview)](docs/ADDONS_AND_SKRIPT.md)** · **[Developer & Build Guide](docs/DEVELOPMENT.md)**
 
 ---
 
@@ -13,7 +13,8 @@ Visual **HUD Studio**, **GUI Studio**, **Dialogue Studio (DLG)**, and **J2B Java
 | **Server Owner / Designer** *(No coding required)* | **[docs/USER_GUIDE.md](docs/USER_GUIDE.md)** | Download Windows Installer `.exe` (or Linux `.AppImage`/`.deb`), design HUDs/GUIs/NPC dialogues, convert Java packs via J2B, and install on your server |
 | **Dialogue Studio (DLG)** | **[docs/DIALOGUE_STUDIO.md](docs/DIALOGUE_STUDIO.md)** | RPG NPC dialogues for Java + Bedrock: colored text, page links (Flow), choices, and export for ItemsAdder / Nexo / Oraxen / CraftEngine |
 | **Java-to-Bedrock Pack Converter (J2B)** | **[docs/J2B_PACK_CONVERTER.md](docs/J2B_PACK_CONVERTER.md)** | Convert ItemsAdder / Nexo / Oraxen / CraftEngine / ModelEngine 4 packs to Bedrock with BedrockHex, 3D Elytra, Spears & Furniture |
-| **Server Admin (Plugins)** | **[plugins/README.md](plugins/README.md)** | Installing & configuring `KaizerCore` (`1.0.8+`) and `KaizerExtension` (`1.0.3+`) |
+| **Server Admin (Plugins)** | **[plugins/README.md](plugins/README.md)** | Installing & configuring `KaizerCore` (`1.1.1+`), `KaizerProxy` (`1.0.0+`), and `KaizerExtension` (`1.0.3+`) |
+| **Addon & Skript Creators** *(v1.2.2 Preview)* | **[docs/ADDONS_AND_SKRIPT.md](docs/ADDONS_AND_SKRIPT.md)** | Build custom Java addons (`plugins/KaizerCore/addons/*.jar`) or Skript (`.sk`) logic for Java & Bedrock menus |
 | **Developer / Contributor** *(Fork, Clone & Build)* | **[docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)** | Prerequisites, `git clone`, dev server, unit tests, and building `.exe` / installer / `.jar` from source |
 
 ---
@@ -27,10 +28,10 @@ Visual **HUD Studio**, **GUI Studio**, **Dialogue Studio (DLG)**, and **J2B Java
 - **Live Code View & Folder Sync** — Inspect generated `ui/hud_screen.json`, `manifest.json`, and `hud.yml` in real time, apply non-destructive overrides, and sync directly to a Bedrock `development_resource_packs` folder.
 
 ### 2. GUI Studio
-- **Cross-Platform Interactive Menus** — Design mouse-driven menus with 3D player doll / mannequin previews, item pickers, live **Map / World Map** (pan/zoom, explored regions, home pins), and animation timelines that export for both Java (hologram + cursor) and Bedrock (server forms).
-- **Groups, Repeat & Components** — Group elements with shared PAPI visibility conditions, repeat lists/grids with `{i}`, and reuse shared header/nav components across pages.
-- **Smart Menu Logic** — Button cooldowns (`cooldown:24h`), usage limits (`limit:3/day`), progress bars (`{bar:…}`), countdowns (`{countdown:daily 20:00}`), crate roulettes up to 60 s, and live PAPI preview.
-- **KaizerLive Sync** — Link Studio to your server (`/kcore link`) to push draft menus for testers, publish Java + Bedrock packs live, pull server edits back, and push HUD updates directly.
+- **Real Mouse Java Menus (1.21.6+) & Bedrock Dynamic HUD** — Design pixel-exact menus with real native mouse cursor (Java Dialog API), zero-flicker Bedrock Dynamic HUD overlays (Windows & Mobile touch), inline controls (slider, stepper, segmented, dropdown, switch, checkbox), UI Presets (Ore UI style), and automatic Hologram fallback for older clients.
+- **Ready-to-Use Templates** — Includes **Kaizer Market (`/market`)** with live **zAuctionHouse v4** integration & 3D purchase confirmation (`market_confirm`), plus **Kaizer Shop (`/kshop`)** with Vault Buy/Sell and Settings (`/ksettings`).
+- **3D Custom & Vanilla Icons (`CustomIconIndex`)** — Auto-builds crisp `18×18` / `38×38` Java icon fonts for **CraftEngine, ItemsAdder, Nexo, and Oraxen** items plus 3D vanilla blocks/items, alongside 3D player doll / mannequin previews, live **Map / World Map**, and animation timelines.
+- **Groups, Repeat, Smart Logic & Live Sync** — Shared PAPI visibility conditions, cooldowns (`cooldown:24h`), usage limits (`limit:3/day`), progress bars (`{bar:…}`), countdowns, crate roulettes, and **KaizerLive Sync** (`/kcore link`).
 
 ### 3. Dialogue Studio (DLG)
 - **RPG NPC Dialogues for Java + Bedrock** — Dialogue box with portrait, name plate, typewriter text and clickable choices; Java ActionBar HUD and Bedrock HUD + bottom choice form via **KaizerCore** (`/kcore dlg start <id>`).
@@ -66,7 +67,8 @@ Visual **HUD Studio**, **GUI Studio**, **Dialogue Studio (DLG)**, and **J2B Java
 
 | Plugin | Version | Purpose | Guide |
 |---|---|---|---|
-| **KaizerCore** | `1.0.8+` | All-in-one server plugin for Paper / Purpur / Folia `1.21.x–26.x`: GUI Studio menus, Bedrock HUD, **RPG Dialogues (Dialogue Studio)**, Java/Bedrock Minimap & World Map, **BedrockHex RGB**, **Universal `ITEM_DISPLAY` / `BLOCK_DISPLAY` / `TEXT_DISPLAY` & FancyHolograms Bridge**, **Native 1-Entity ModelEngine 4**, **Custom Elytra Sync**, **Built-in MoreRows**, and **Thrown Trident Fix**. | [plugins/KaizerCore/README.md](plugins/KaizerCore/README.md) · [plugins/README.md](plugins/README.md) · [Java API](plugins/KaizerCore/API.md) |
+| **KaizerCore** | `1.1.1+` | All-in-one server plugin for Paper / Purpur / Folia `1.21.x–26.x`: **Real Mouse Java Dialogs + Bedrock Dynamic HUD menus**, **zAuctionHouse v4 Market (`/market`)**, **Custom & Vanilla 3D Icon Fonts**, Bedrock HUD, **RPG Dialogues**, Java/Bedrock Minimap & World Map, **BedrockHex RGB**, **Universal Display & FancyHolograms Bridge**, **Native 1-Entity ModelEngine 4**, **Custom Elytra Sync**, **Built-in MoreRows**, and **Thrown Trident Fix**. | [plugins/KaizerCore/README.md](plugins/KaizerCore/README.md) · [plugins/README.md](plugins/README.md) · [Java API](plugins/KaizerCore/API.md) |
+| **KaizerProxy** | `1.0.0+` | Companion **Velocity Proxy Bridge** *(only when Geyser runs on Velocity)*: forwards entity properties and Live Sync Bedrock packs from backend `KaizerCore` servers to `Geyser-Velocity`. | [plugins/README.md](plugins/README.md) |
 | **KaizerExtension** | `1.0.3+` | Companion **Geyser 2.12+ Extension** (zero `GeyserUtils` required): registers `kaizer:item_display` (with 60fps MoLang billboard `kaizer:bb`, vanilla/custom calibration `kaizer:mode`, and `kaizer:tint`), `kaizer_meg:*` ModelEngine 4 entities, and `kaizer:elytra` on `minecraft:player`. | [plugins/KaizerExtension/README.md](plugins/KaizerExtension/README.md) · [plugins/README.md](plugins/README.md) |
 
 ## Local MCP Server (AI Assistant Integration)

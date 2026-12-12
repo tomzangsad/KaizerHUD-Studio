@@ -72,9 +72,14 @@
 
     function isSlot(id) { return /^slot:/i.test(String(id || '').trim()); }
 
+    const STATIC_ITEM_PREFIXES = new Set(['minecraft', 'itemsadder', 'ia', 'nexo', 'oraxen', 'craftengine', 'ce', 'custom', 'model']);
     function isDynamic(id) {
         const s = String(id || '').trim();
-        return isSlot(s) || s.toLowerCase().startsWith('ah:') || s.includes('{') || s.includes('%');
+        if (!s) return false;
+        const lo = s.toLowerCase();
+        if (isSlot(s) || lo.startsWith('ah:') || s.includes('{') || s.includes('%')) return true;
+        const col = lo.indexOf(':');
+        return col > 0 && !STATIC_ITEM_PREFIXES.has(lo.slice(0, col));
     }
 
     function vanillaPackPath(id) {

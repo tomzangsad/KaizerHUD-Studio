@@ -79,6 +79,10 @@ final class JavaDialogs implements Listener {
         }
     }
 
+    private record CustomInputPending(String nonce, java.util.function.Consumer<String> onSubmit) {}
+
+    private final Map<UUID, CustomInputPending> customInputs = new ConcurrentHashMap<>();
+
     private enum TestSize {
         SMALL("small", 388, 162),
         MEDIUM("medium", 388, 243),
@@ -378,7 +382,7 @@ final class JavaDialogs implements Listener {
                 drawPlayerHead(p, canvas, e, dlgFont);
             }
 
-            if (e.type == MenuDef.Type.ITEM && Items.dynamic(e.item)) {
+            if (e.type == MenuDef.Type.ITEM && (Items.dynamic(plugin, e.item) || plugin.dynamicItem(p, e.id) != null)) {
                 drawDynamicItem(p, canvas, e, md.width(), md.lines());
             }
 
@@ -613,7 +617,10 @@ final class JavaDialogs implements Listener {
     );
 
     private void drawDynamicItem(Player p, DialogCanvas canvas, MenuDef.Element e, int menuW, int menuLines) {
-        org.bukkit.inventory.ItemStack stack = Items.resolve(plugin, p, e.item, e.glint);
+        org.bukkit.inventory.ItemStack stack = plugin.dynamicItem(p, e.id);
+        if (stack == null || stack.getType().isAir()) {
+            stack = Items.resolve(plugin, p, e.item, e.glint);
+        }
         if (stack == null || stack.getType().isAir()) return;
 
         // 0. Full-size bitmap icon glyph from kaizer_icons (custom 2D/3D) or kaizer_vicons (all 1,536 3D/2D vanilla items & blocks)
@@ -677,14 +684,41 @@ final class JavaDialogs implements Listener {
     }
 
     private Component tooltipOf(Player p, MenuDef.Element e) {
-        if (e == null || e.tooltip == null || e.tooltip.isBlank()) return null;
+        if (e == null) return null;
+        Component dynTip = plugin.dynamicTooltip(p, e.id);
+        if (dynTip != null) return dynTip;
+        if (e.tooltip == null || e.tooltip.isBlank()) return null;
         String raw = e.tooltip.trim();
         if (raw.toLowerCase(Locale.ROOT).startsWith("ah:") && plugin.auctions() != null) {
             return plugin.auctions().richTooltip(p, raw.substring(3));
         }
+        if (plugin.addons() != null) {
+            Component addonTip = plugin.addons().resolveTooltip(p, raw);
+            if (addonTip != null) return addonTip;
+        }
         String resolved = plugin.resolveText(p, raw);
         if (resolved.isBlank()) return null;
         return Texts.component(resolved);
+    }
+
+    /** Native Java dialog text prompt for KaizerCore API / Addons / Skript. */
+    void openCustomInputDialog(Player p, String titleRaw, String initial, java.util.function.Consumer<String> onSubmit) {
+        if (p == null || !p.isOnline() || onSubmit == null) return;
+        String nonce = newNonce();
+        customInputs.put(p.getUniqueId(), new CustomInputPending(nonce, onSubmit));
+        Component title = Texts.component(plugin.resolveText(p, titleRaw == null || titleRaw.isBlank() ? "Input" : titleRaw));
+        DialogInput input = DialogInput.text("v", Component.text("Value:", NamedTextColor.WHITE))
+                .width(200).initial(initial == null ? "" : initial).maxLength(160).build();
+        ActionButton ok = ActionButton.builder(Component.text("OK")).width(100)
+                .action(DialogAction.customClick(CLICK, tag(nonce, 400000))).build();
+        ActionButton cancel = ActionButton.builder(Component.text("Cancel")).width(100)
+                .action(DialogAction.customClick(CLICK, tag(nonce, 400001))).build();
+        Dialog d = Dialog.create(f -> f.empty()
+                .base(DialogBase.builder(title).canCloseWithEscape(true).pause(false)
+                        .afterAction(DialogBase.DialogAfterAction.NONE)
+                        .inputs(List.of(input)).build())
+                .type(DialogType.confirmation(ok, cancel)));
+        p.showDialog(d);
     }
 
     /** Native Java dialog prompt for listing the held item on zAuctionHouse (+ SELL). */
@@ -793,7 +827,7 @@ final class JavaDialogs implements Listener {
         // Read dialog input response inside the event BEFORE crossing threads
         String inputText = null;
         Float inputFloat = null;
-        if ((index >= 100000 && index < 200000) || index == 300000) {
+        if ((index >= 100000 && index < 200000) || index == 300000 || index == 400000) {
             DialogResponseView view = e.getDialogResponseView();
             if (view != null) {
                 inputText = view.getText("v");
@@ -811,6 +845,23 @@ final class JavaDialogs implements Listener {
         TestSession ts = testSessions.get(p.getUniqueId());
         if (ts != null && ts.nonce.equals(nonce)) {
             clickedTest(p, ts, index);
+            return;
+        }
+
+        CustomInputPending ci = customInputs.get(p.getUniqueId());
+        if (ci != null && ci.nonce().equals(nonce)) {
+            customInputs.remove(p.getUniqueId(), ci);
+            if (index == 400000) {
+                try { ci.onSubmit().accept(inputText != null ? inputText : ""); }
+                catch (Throwable t) { plugin.getLogger().warning("openInput callback error: " + t.getMessage()); }
+            }
+            Open openBack = sessions.get(p.getUniqueId());
+            if (openBack != null && openBack.alive && p.isOnline()) {
+                openBack.last = null;
+                send(p, openBack, true);
+            } else {
+                try { p.closeDialog(); } catch (Throwable ignored) {}
+            }
             return;
         }
 

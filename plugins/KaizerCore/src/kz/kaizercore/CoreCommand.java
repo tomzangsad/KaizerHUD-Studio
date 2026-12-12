@@ -327,6 +327,74 @@ final class CoreCommand implements TabExecutor {
                 }
                 dlg.openTest(p, args.length >= 2 ? args[1] : "small");
             }
+            case "addons", "addon" -> {
+                if (!admin) { sender.sendMessage(plugin.msg("no-permission")); return true; }
+                AddonManager am = plugin.addonManager();
+                if (am == null) {
+                    sender.sendMessage(Texts.component("&cAddon manager is not initialized."));
+                    return true;
+                }
+                String op = args.length >= 2 ? args[1].toLowerCase(Locale.ROOT) : "list";
+                switch (op) {
+                    case "list" -> {
+                        var list = am.list();
+                        String sk = plugin.skriptHooked() ? "&aon" : "&7off";
+                        if (list.isEmpty()) {
+                            sender.sendMessage(Texts.component("&bKaizerCore Addons &7(0) &8| &7Skript: " + sk
+                                    + "\n&7Drop addon &f.jar&7 files into &fplugins/KaizerCore/addons/&7 then run &f/" + label + " addons reload&7."));
+                        } else {
+                            StringBuilder sb = new StringBuilder("&bKaizerCore Addons &7(" + list.size() + ") &8| &7Skript: " + sk);
+                            for (AddonManager.LoadedAddon la : list) {
+                                sb.append("\n&7 - &a").append(la.desc.name())
+                                        .append(" &fv").append(la.desc.version())
+                                        .append(" &8[").append(la.desc.id()).append("]");
+                                if (!la.desc.author().isEmpty()) sb.append(" &7by &f").append(la.desc.author());
+                            }
+                            sender.sendMessage(Texts.component(sb.toString()));
+                        }
+                    }
+                    case "reload" -> {
+                        if (args.length >= 3) {
+                            String id = args[2];
+                            boolean ok = am.reloadOne(id);
+                            if (ok) {
+                                plugin.reloadMenusOnly();
+                                sender.sendMessage(Texts.component("&aHot-reloaded addon &f" + id + "&a."));
+                            } else {
+                                sender.sendMessage(Texts.component("&cCould not reload addon &f" + id + "&c (check console & plugins/KaizerCore/addons/)."));
+                            }
+                        } else {
+                            int count = am.reloadAll();
+                            plugin.reloadMenusOnly();
+                            sender.sendMessage(Texts.component("&aReloaded &f" + count + "&a addon(s) from &fplugins/KaizerCore/addons/&a."));
+                        }
+                    }
+                    case "info" -> {
+                        if (args.length < 3) {
+                            sender.sendMessage(Texts.component("&7Usage: &f/" + label + " addons info <id>"));
+                            return true;
+                        }
+                        AddonManager.LoadedAddon la = am.get(args[2]);
+                        if (la == null) {
+                            sender.sendMessage(Texts.component("&cAddon not loaded: &f" + args[2]));
+                            return true;
+                        }
+                        var reg = plugin.addons();
+                        StringBuilder sb = new StringBuilder("&bAddon: &f").append(la.desc.name())
+                                .append(" &7v").append(la.desc.version())
+                                .append(" &8[").append(la.desc.id()).append("]");
+                        if (!la.desc.author().isEmpty()) sb.append("\n&7Author: &f").append(la.desc.author());
+                        if (!la.desc.description().isEmpty()) sb.append("\n&7Desc: &f").append(la.desc.description());
+                        sb.append("\n&7JAR: &f").append(la.sourceJar.getFileName());
+                        if (reg != null) {
+                            var hooks = reg.prefixesForOwner(la.desc.id());
+                            sb.append("\n&7Registered hooks: &f").append(hooks.isEmpty() ? "(none)" : String.join(", ", hooks));
+                        }
+                        sender.sendMessage(Texts.component(sb.toString()));
+                    }
+                    default -> sender.sendMessage(Texts.component("&b/" + label + " addons &7<list|reload [id]|info <id>>"));
+                }
+            }
             default -> usage(sender, label);
         }
         return true;
@@ -395,6 +463,7 @@ final class CoreCommand implements TabExecutor {
                 + "&b/" + label + " minimap [on|off|status] &7— the map on the Bedrock HUD\n"
                 + "&b/" + label + " hex [test|status|mode|material|preview|reload] &7— Bedrock Hex RGB gradients\n"
                 + "&b/" + label + " dlg <start|stop|list|reload> &7— Interactive RPG Dialogues (Java + Bedrock)\n"
+                + "&b/" + label + " addons <list|reload|info> &7— KaizerCore Addons (plugins/KaizerCore/addons/)\n"
                 + "&b/" + label + " list &7| &b/" + label + " reload\n"
                 + "&b/" + label + " link &7| &b/" + label + " unlink &7| &b/" + label + " live &7— KaizerHUD Studio Live Sync"));
     }
@@ -403,7 +472,13 @@ final class CoreCommand implements TabExecutor {
     public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
         List<String> out = new ArrayList<>();
         if (args.length == 1 && !command.getName().equalsIgnoreCase("kzbos")) {
-            for (String s : List.of("open", "close", "mousetest", "dlg", "dialogue", "fov", "speed", "hud", "minimap", "trident", "hex", "list", "reload", "link", "unlink", "live")) if (s.startsWith(args[0].toLowerCase(Locale.ROOT))) out.add(s);
+            for (String s : List.of("open", "close", "addons", "mousetest", "dlg", "dialogue", "fov", "speed", "hud", "minimap", "trident", "hex", "list", "reload", "link", "unlink", "live")) if (s.startsWith(args[0].toLowerCase(Locale.ROOT))) out.add(s);
+        } else if (args.length == 2 && (args[0].equalsIgnoreCase("addons") || args[0].equalsIgnoreCase("addon"))) {
+            for (String s : List.of("list", "reload", "info")) if (s.startsWith(args[1].toLowerCase(Locale.ROOT))) out.add(s);
+        } else if (args.length == 3 && (args[0].equalsIgnoreCase("addons") || args[0].equalsIgnoreCase("addon"))
+                && (args[1].equalsIgnoreCase("reload") || args[1].equalsIgnoreCase("info"))) {
+            AddonManager am = plugin.addonManager();
+            if (am != null) for (AddonManager.LoadedAddon la : am.list()) if (la.desc.id().startsWith(args[2].toLowerCase(Locale.ROOT))) out.add(la.desc.id());
         } else if (args.length == 2 && args[0].equalsIgnoreCase("mousetest")) {
             for (String s : List.of("small", "medium", "large")) if (s.startsWith(args[1].toLowerCase(Locale.ROOT))) out.add(s);
         } else if (args.length == 2 && (args[0].equalsIgnoreCase("dlg") || args[0].equalsIgnoreCase("dialogue"))) {

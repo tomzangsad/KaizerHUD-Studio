@@ -23,6 +23,8 @@ Add the server to your MCP client configuration (replace `<path-to-KaizerHUD-Stu
 }
 ```
 
+**New to it?** The wiki page [MCP & AI Assistants](https://github.com/tomzangsad/KaizerHUD-Studio/wiki/MCP-AI-Assistants) has setup steps for Claude (Desktop and Code), Google Antigravity, Gemini CLI and Cursor, plus copy-paste starter prompts (EN + TH).
+
 ### Real-Time Live Mode vs Offline Fallback
 
 - **Live Mode (KaizerHUD Studio open):** The desktop app runs a localhost RPC bridge on `127.0.0.1` (`mcp_bridge.json` with a per-launch random Bearer token). Every `hud_*`, `gui_*`, `studio_*`, and `art_*` call updates the open Canvas immediately with element highlight pulses, toast feedback, and `Ctrl+Z` Undo support.
@@ -45,6 +47,14 @@ Add the server to your MCP client configuration (replace `<path-to-KaizerHUD-Stu
 - `art_generate_animation` — Multi-frame flipbook animation generator (`pulse_glow`, `shimmer_sweep`, `spin_gem`, `flicker_flame`, `scan_radar`, or custom frames)
 - `art_generate_widgets` — Custom `256×256` Bedrock `widgets.png` hotbar generator
 - `art_import_file` — Import local `.png`/`.webp`/`.jpg` into HUD or GUI
+- `art_generate_ui_kit` themes: `bedrock_ore` (the new Bedrock UI look, same as GUI Studio's UI Presets), `dark_fantasy`, `cyberpunk`, `anime_glass`, `cozy_pixel`, `esports_minimal`, `parchment_rpg`
+
+### Design brief (ask the user before building)
+- `gui_design_brief` — asks the user what they want before a menu or HUD is designed: purpose, style, mood, main colour, layout density, size, Java / Bedrock, animation and notes. It returns a **spec**: `art_generate_ui_kit` arguments, layout plan, typography, motion and next steps.
+  - **Form:** when the client supports MCP **elicitation** (`capabilities.elicitation`, protocol `2025-06-18`), the server shows the user a form (`elicitation/create`) and returns `status: "ready"`.
+  - **Chat:** otherwise (or with `ask: "chat"`), it returns `status: "needs_answers"` with the questions. The AI asks them in one message, then calls again with `answers` (free text such as `"cyber punk"`, `"#ff4499"` or `"big"` is understood).
+  - Answers already given are not asked again. `ask_all: false` asks only purpose and style, and `ask: "none"` fills in defaults.
+  - The instructions and the `build_menu` / `redesign_polish` / `build_hud_theme` prompts call it first whenever the style was not given.
 
 ### 3. HUD Studio (`hud_*`)
 - `hud_list_projects`, `hud_get_project`, `hud_create_project`, `hud_open_project`, `hud_delete_project`
@@ -74,8 +84,8 @@ Add the server to your MCP client configuration (replace `<path-to-KaizerHUD-Stu
 Dialogue projects live in `dlg_projects/` next to `gui_projects/` (env `KAIZER_DLG_PROJECTS_DIR`). Edits inside the open Dialogue Studio window apply through the same render + autosave path as manual editing, and offline edits write the same JSON files directly.
 
 ### Instructions & Prompts
-- On `initialize` the server sends **instructions** (build → `gui_review_menu` → `studio_capture_preview` → fix; groups for shared conditions, repeat for lists, cooldowns, bars and countdowns; ask before publishing).
-- **Prompts:** `build_menu` (kind, style), `review_menu` (menu_id), `vip_section` (condition).
+- On `initialize` the server sends **instructions** (ask with `gui_design_brief` first when the purpose or style is unknown → build → `gui_review_menu` → `studio_capture_preview` → fix; groups for shared conditions, repeat for lists, cooldowns, bars and countdowns; ask before publishing).
+- **Prompts:** `build_menu` (kind, style), `review_menu` (menu_id), `redesign_polish` (menu_id, theme), `build_hud_theme` (theme), `vip_section` (condition). If style / theme is left empty, they ask the user through `gui_design_brief`.
 
 ## Verification
 

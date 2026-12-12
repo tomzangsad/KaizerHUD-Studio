@@ -424,6 +424,10 @@
               <legend>Java resource pack goes into</legend>
               ${Object.entries(GS.Export.PACK_HOSTS).map(([k, h]) => `<label class="gs-check"><input type="radio" name="gs-pack-host" value="${k}" ${(p.settings.packHost || 'itemsadder') === k ? 'checked' : ''}> <span><b>${esc(h.label)}</b> <em>— ${esc(h.apply)}</em></span></label>`).join('')}
             </fieldset>
+            ${(Tabs.list.some(t => (t.project.menus || []).some(m => m.javaMode === 'mouse'))) ? `<fieldset class="gs-fieldset" id="gs-mouse-opts">
+              <legend>Real mouse (Dialog) options</legend>
+              <label class="gs-check"><input type="checkbox" id="gs-mouse-hide-warn" ${p.settings.mouseHideWarning !== false ? 'checked' : ''}> <span><b>Hide the yellow warning button [!]</b> <em>— replaces the game's dialog warning icon with a transparent pixel (applies to all dialogs on the server)</em></span></label>
+            </fieldset>` : ''}
             <div id="gs-export-issues">${issuesHtml()}</div>
             <p class="gs-muted small">The server also needs the KaizerCore plugin: <code>plugins/KaizerCore</code> (build with <code>mvn package</code> there, or get the jar from GitHub Releases).</p>`;
         const destOf = (host) => {
@@ -432,6 +436,7 @@
             return h.dir ? Array.from(new Set(nss.map(ns => h.dir(ns)))).join(' · ') : `KaizerUI_${packLabel()}_java_pack.zip`;
         };
         let host = p.settings.packHost || 'itemsadder';
+        let hideWarn = p.settings.mouseHideWarning !== false;
         const r = await modal('Export GUI', body, [['cancel', 'Cancel'], ['export', 'Export…', 'primary']], {
             onOpen: (root) => {
                 const refresh = () => {
@@ -444,6 +449,8 @@
                 };
                 refresh();
                 root.querySelectorAll('[name="gs-pack-host"]').forEach(x => x.addEventListener('change', () => { host = x.value; refresh(); }));
+                const hw = root.querySelector('#gs-mouse-hide-warn');
+                if (hw) hw.addEventListener('change', () => { hideWarn = hw.checked; });
                 root.querySelectorAll('[name="gs-export-scope"]').forEach(x => x.addEventListener('change', () => { scope = x.value; refresh(); }));
                 const slotSel = root.querySelector('#gs-form-slot');
                 if (slotSel) slotSel.addEventListener('change', () => {
@@ -468,6 +475,7 @@
         targets.forEach(t => {
             let changed = false;
             if (t.project.settings.packHost !== host) { t.project.settings.packHost = host; changed = true; }
+            if ((t.project.settings.mouseHideWarning !== false) !== hideWarn) { t.project.settings.mouseHideWarning = hideWarn; changed = true; }
             if (!Number.isInteger(t.project.settings.bedrockFormSlot)) { t.project.settings.bedrockFormSlot = X.formSlotOf(t.project); changed = true; }
             if (changed) t.dirty = true;
         });
@@ -531,9 +539,11 @@
             </ul>
             <h4>Build a menu</h4>
             <ul>
-              <li>Add pictures, buttons and texts from the left toolbar (I / B / T). Drag to move, drag the handles to resize (Shift keeps the picture's shape).</li>
-              <li>Buttons have a normal and a hover picture, a label and actions.</li>
-              <li><b>Shapes (S)</b> make pictures in 2D or pixel style (rectangle, circle, star, heart…); a button's picture can be made the same way with <b>Shape…</b>. <b>Icons (O)</b>: two pixel icon sets work offline, or search every free icon set online (the licence is shown; icons that need credit are listed in the export README).</li>
+              <li>Add panels, buttons and texts from the left toolbar (I / B / T). Drag to move. Drag a <b>corner</b> to resize in proportion (hold Shift to resize freely), or a <b>side</b> to stretch.</li>
+              <li>A <b>Panel (I)</b> is a ready-made frame: pick its style, colour and opacity in Properties. It is drawn again at every size, so its edges stay sharp. <b>Panel / Shape / Icon / Picture</b> in Properties changes what it shows; Picture uses a file of your own (Shift+I adds one directly).</li>
+              <li><b>Item / 3D Model (K)</b>: pick a Minecraft or plugin item, or a ModelEngine / BetterModel model, in one window.</li>
+              <li>A <b>Button (B)</b> comes with a ready-made look: pick its style and colour in Properties, and its hover (and off) look is made for you. It also has a label and actions.</li>
+              <li><b>Shapes (S)</b> make pictures in 2D or pixel style (rectangle, circle, star, heart…); a button's picture can be made the same way with <b>Preset…</b>. <b>Icons (O)</b>: two pixel icon sets work offline, or search every free icon set online (the licence is shown; icons that need credit are listed in the export README).</li>
               <li>Each menu page has an id. <code>open:&lt;id&gt;</code> on a button goes to another page.</li>
               <li>Press <b>P</b> to try the menu: hover and click like in game — animations play too.</li>
               <li><b>Motion</b>: a page has an <b>Opening</b> (the whole menu) and a <b>Cascade</b> (its parts appear one after another). Each element can have its own entrance, a loop (pulse, bob, spin…), and buttons a hover and click motion. Add several pictures or a GIF under <b>Animated picture</b> to make it play.</li>
@@ -598,7 +608,8 @@
         'center-v': () => E.center('v'),
         'fit-image': () => E.fitImage(),
         'deselect': () => { E.selected = null; E.propsMode = null; E.renderAll(); },
-        'add-image': () => E.add('image'),
+        'add-image': () => E.add('image'),       // Panel: a ready-made frame
+        'add-picture': () => E.add('picture'),   // a picture file
         'add-button': () => E.add('button'),
         'add-text': () => E.add('text'),
         'add-head': () => E.add('player_head'),
@@ -606,14 +617,22 @@
         'add-item': () => E.add('item'),
         'add-custom-model': () => E.add('custom_model'),
         'add-input': () => E.add('input'),
+        'add-control': () => E.addControl('slider'),
+        'add-slider': () => E.addControl('slider'),
+        'add-stepper': () => E.addControl('stepper'),
+        'add-segmented': () => E.addControl('segmented'),
+        'add-dropdown': () => E.addControl('dropdown'),
+        'add-switch': () => E.addControl('switch'),
+        'add-checkbox': () => E.addControl('checkbox'),
         'add-roulette': () => E.add('roulette'),
         'add-map': () => E.add('map'),
         'add-scroll-area': () => E.add('scroll_area'),
         'add-block': () => GS.Blocks && GS.Blocks.open(E),
         'custom-assets': () => GS.CustomAssets && GS.CustomAssets.openManagerDialog(() => E.renderAll()),
-        'mc-assets': () => GS.Items && GS.Items.downloadDialog().then(n => { if (n) E.renderAll(); }),
+        'mc-assets': () => GS.Items && GS.Items.downloadDialog(),   // the editor redraws through GS.Items.onUpdate
         'add-shape': () => E.openAssets('shapes'),
         'add-icon': () => E.openAssets('icons'),
+        'add-preset': () => E.openAssets('presets'),
         'add-menu': () => E.addMenu(),
         'templates': () => GS.TemplateDialog ? GS.TemplateDialog.open() : null,
         'dup-menu': () => E.duplicateMenu(),
@@ -624,6 +643,11 @@
         'zoom-out': () => E.zoomStep(-1),
         'zoom-fit': () => E.zoomFit(),
         'grid': () => { E.snap = !E.snap; E.renderStatus(); },
+        'mouse-fold': () => {
+            E.showMouseFold = !E.showMouseFold;
+            try { localStorage.setItem('kz_gs_mouse_fold', E.showMouseFold ? '1' : '0'); } catch (err) {}
+            E.renderCanvas(); E.renderStatus();
+        },
         'preview': () => E.togglePreview(),
         'live': () => GS.Live && GS.Live.open(),
         'ui-flow': () => E.openFlowDialog(),
@@ -635,6 +659,8 @@
         'check-updates': () => window.KZUpdater && window.KZUpdater.checkManual()
     };
     function run(cmd) {
+        const why = GS.Mouse && GS.Mouse.toolOff(cmd, E.menu());
+        if (why) { GS.toast(why, 'warn'); return; }
         const f = commands[cmd];
         if (f) { try { const r = f(); if (r && r.catch) r.catch(err => GS.toast(err.message, 'error')); } catch (err) { GS.toast(err.message, 'error'); } }
     }
@@ -746,6 +772,7 @@
             const arrows = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] };
             if (arrows[k] && E.selected) { e.preventDefault(); E.nudge(...arrows[k]); return; }
             const single = { i: 'add-image', b: 'add-button', t: 'add-text', h: 'add-head', l: 'add-model', k: 'add-item', s: 'add-shape', o: 'add-icon', g: 'grid', p: 'preview', m: 'templates' };
+            if (k.toLowerCase() === 'i' && e.shiftKey && !e.altKey) { e.preventDefault(); run('add-picture'); return; }
             if (single[k.toLowerCase()] && !e.altKey) { e.preventDefault(); run(single[k.toLowerCase()]); }
         });
     }
@@ -891,6 +918,11 @@
         }
         refreshDoc();
         window.addEventListener('resize', () => E.applyZoom());
+        // Minecraft item / block pictures: redraw when they arrive; fetch them by themselves if missing
+        if (GS.Items && GS.Items.onUpdate) {
+            GS.Items.onUpdate(() => E.renderAll());
+            setTimeout(() => GS.Items.autoStart(), 1200);
+        }
     }
 
     GS.Doc = Doc;

@@ -60,7 +60,10 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
     /** The first set's studio: used where no page is involved */
     private MenuDef.Studio studio;
     private JavaMenus javaMenus;
+    private JavaDialogs javaDialogs;
     private BedrockMenus bedrock;
+    private BedrockHudMenus bedrockHud;
+    private io.papermc.paper.threadedregions.scheduler.ScheduledTask bedrockHudTicker;
     private DialogueManager dialogueManager;
     private BedrockTridentFix tridentFix;
     private BedrockMoreRows moreRows;
@@ -71,6 +74,8 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
     private BedrockTooltipBridge tooltipBridge;
     private ProxyLink proxyLink;
     private BedrockHex bedrockHex;
+    private AuctionHook auctionHook;
+    private CustomIconIndex customIcons;
     private LiveSync liveSync;
     private Hud hud;
     private HudMap hudMap;
@@ -92,6 +97,7 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
     private UUID packId;
 
     // Cached config.yml hot-path values (refreshed in reloadAll)
+    private volatile boolean cfgJavaRealMouse = true;
     private volatile boolean cfgFlipFacing;
     private volatile boolean cfgItemFlip;
     private volatile boolean cfgModels3d = true;
@@ -109,6 +115,7 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
     private volatile boolean cfgHideBossBars = true;
     private volatile boolean cfgHideScoreboard = true;
     private volatile boolean cfgBedrockFixThrownTridents = true;
+    private volatile boolean cfgBedrockDynamicHud = true;
     private volatile boolean cfgBedrockMoreRows = true;
     private volatile boolean cfgBedrockDisplayBridge = true;
     private volatile boolean cfgBedrockAutoDetectConflicts = true;
@@ -161,6 +168,10 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
 
         javaMenus = new JavaMenus(this);
         getServer().getPluginManager().registerEvents(javaMenus, this);
+        if (DialogCanvas.available()) {
+            javaDialogs = new JavaDialogs(this);
+            javaDialogs.register();
+        }
         getServer().getPluginManager().registerEvents(this, this);
         if (CameraHook.available()) {
             CameraHook.init((uuid, yaw, pitch) -> {
@@ -175,6 +186,11 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
         if (Bukkit.getPluginManager().isPluginEnabled("floodgate") || Bukkit.getPluginManager().isPluginEnabled("Geyser-Spigot")
                 || proxyLink != null) {
             bedrock = new BedrockMenus(this);
+            bedrockHud = new BedrockHudMenus(this);
+            bedrockHud.register();
+            bedrockHudTicker = Bukkit.getGlobalRegionScheduler().runAtFixedRate(this, t -> {
+                if (bedrockHud != null) bedrockHud.refreshAll();
+            }, 20L, 20L);
             GeyserPacks.warnDuplicates(this);
             if (bedrock.available()) {
                 elytraBridge = new BedrockElytraBridge(this);
@@ -197,6 +213,14 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
         }
         bedrockHex = new BedrockHex(this);
         bedrockHex.start();
+        auctionHook = new AuctionHook(this);
+        getServer().getPluginManager().registerEvents(auctionHook, this);
+        customIcons = new CustomIconIndex(this);
+        customIcons.reload();
+        // Re-scan once after startup in case CraftEngine/ItemsAdder finishes writing its generated pack late
+        Bukkit.getGlobalRegionScheduler().runDelayed(this, t -> {
+            if (customIcons != null) customIcons.reload();
+        }, 60L);
         dialogueManager = new DialogueManager(this);
         dialogueManager.start();
         getServer().getMessenger().registerOutgoingPluginChannel(this, "BungeeCord");
@@ -259,6 +283,9 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
         KaizerCore.Holder.set(null);
         api = null;
         if (javaMenus != null) javaMenus.closeAll();
+        if (javaDialogs != null) javaDialogs.closeAll();
+        if (bedrockHudTicker != null) { bedrockHudTicker.cancel(); bedrockHudTicker = null; }
+        if (bedrockHud != null) { bedrockHud.closeAll(); bedrockHud = null; }
         if (dialogueManager != null) { dialogueManager.stop(); dialogueManager = null; }
         if (tridentFix != null) { tridentFix.stop(); tridentFix = null; }
         if (moreRows != null) { moreRows.stop(); moreRows = null; }
@@ -283,6 +310,7 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
     /** Reads config.yml, gui/studio.yml and gui/menus/*.yml. Returns the number of menus. */
     private void refreshConfigCache() {
         var c = getConfig();
+        cfgJavaRealMouse = c.getBoolean("java.real-mouse", true);
         cfgFlipFacing = c.getBoolean("java.flip-facing", false);
         cfgItemFlip = c.getBoolean("java.item-flip", false);
         cfgModels3d = c.getBoolean("java.models-3d", true);
@@ -300,6 +328,7 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
         cfgHideBossBars = c.getBoolean("java.hide-hud.boss-bars", true);
         cfgHideScoreboard = c.getBoolean("java.hide-hud.scoreboard", true);
         cfgBedrockFixThrownTridents = c.getBoolean("bedrock.fix-thrown-tridents", true);
+        cfgBedrockDynamicHud = c.getBoolean("bedrock.dynamic-hud", true);
         cfgBedrockMoreRows = c.getBoolean("bedrock.more-rows", true);
         cfgBedrockDisplayBridge = c.getBoolean("bedrock.display-bridge", true);
         cfgBedrockAutoDetectConflicts = c.getBoolean("bedrock.auto-detect-conflicts", true);
@@ -322,8 +351,11 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
         packId = url.isBlank() ? null : UUID.nameUUIDFromBytes(("kaizerui:" + url).getBytes(StandardCharsets.UTF_8));
         if (tridentFix != null) tridentFix.refreshAll();
         if (bedrockHex != null) bedrockHex.reload();
+        if (auctionHook != null) auctionHook.resetProbe();
+        if (customIcons != null) customIcons.reload();
         if (tooltipBridge != null) tooltipBridge.reload();
         if (dialogueManager != null) dialogueManager.reload();
+        if (!cfgBedrockDynamicHud && bedrockHud != null) bedrockHud.closeAll();
         return menus.size();
     }
 
@@ -451,11 +483,66 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
 
     JavaMenus java() { return javaMenus; }
 
+    JavaDialogs dialogs() { return javaDialogs; }
+
+    boolean javaRealMouse() { return cfgJavaRealMouse; }
+
+    boolean javaMenuOpen(Player p) {
+        return p != null && ((javaMenus != null && javaMenus.isOpen(p))
+                || (javaDialogs != null && javaDialogs.isOpen(p)));
+    }
+
     BedrockMenus bedrock() { return bedrock; }
+
+    BedrockHudMenus bedrockHud() { return bedrockHud; }
 
     DialogueManager dialogueManager() { return dialogueManager; }
 
     BedrockHex bedrockHex() { return bedrockHex; }
+
+    AuctionHook auctions() { return auctionHook; }
+
+    CustomIconIndex customIcons() { return customIcons; }
+
+    void refreshOpenForPlayer(Player p) {
+        if (p == null || !p.isOnline()) return;
+        if (isBedrock(p)) {
+            if (bedrockHud != null && bedrockHud.isOpen(p)) bedrockHud.refresh(p);
+        } else {
+            if (javaDialogs != null && javaDialogs.isOpen(p)) javaDialogs.refresh(p);
+            else if (javaMenus != null) {
+                JavaSession s = javaMenus.session(p);
+                if (s != null) s.refreshNow();
+            }
+        }
+    }
+
+    void openAuctionSellPrompt(Player p, MenuDef menu) {
+        if (p == null || !p.isOnline() || menu == null) return;
+        if (auctionHook == null || !auctionHook.available()) {
+            p.sendMessage(Texts.component("&cยังไม่ได้ติดตั้งปลั๊กอิน zAuctionHouse"));
+            Actions.playSound(p, "minecraft:entity.villager.no;0.9;1.0");
+            if (isBedrock(p) && bedrockHud != null && bedrockHud.isOpen(p)) bedrockHud.rearm(p);
+            else refreshOpenForPlayer(p);
+            return;
+        }
+        org.bukkit.inventory.ItemStack hand = p.getInventory().getItemInMainHand();
+        if (hand == null || hand.getType().isAir()) {
+            p.sendMessage(Texts.component("&cกรุณาถือไอเทมในมือหลักก่อนกด + SELL ครับ"));
+            Actions.playSound(p, "minecraft:entity.villager.no;0.9;1.0");
+            if (isBedrock(p) && bedrockHud != null && bedrockHud.isOpen(p)) bedrockHud.rearm(p);
+            else refreshOpenForPlayer(p);
+            return;
+        }
+        if (isBedrock(p) && bedrock != null && bedrock.canSendForms()) {
+            if (bedrockHud != null) bedrockHud.pauseForInput(p);
+            bedrock.openSellPriceForm(p, menu, hand);
+        } else if (javaDialogs != null && javaDialogs.isOpen(p)) {
+            javaDialogs.openSellPriceDialog(p, menu, hand);
+        } else {
+            p.sendMessage(Texts.component("&eพิมพ์ &f/ah sell <ราคา> &eเพื่อลงขายไอเทมในมือ"));
+        }
+    }
 
     LiveSync liveSync() { return liveSync; }
 
@@ -586,12 +673,18 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
         }
         Sched.entity(this, p, () -> {
             if (!p.isOnline()) return;
-            if (resetHistory && !javaMenus.isOpen(p)) clearHistory(p.getUniqueId());
+            if (resetHistory && !javaMenuOpen(p)) clearHistory(p.getUniqueId());
             initMenuVarDefaults(p, menu);
             if (isBedrock(p)) {
-                if (getConfig().getBoolean("bedrock.enabled", true)) bedrock.open(p, menu);
+                openBedrock(p, menu);
             } else if (getConfig().getBoolean("java.enabled", true)) {
-                javaMenus.open(p, menu);
+                if (javaDialogs != null && cfgJavaRealMouse && menu.isMouse(studioOf(menu)) && javaDialogs.supports(p)) {
+                    javaMenus.pauseForInput(p);
+                    javaDialogs.open(p, menu);
+                } else {
+                    if (javaDialogs != null) javaDialogs.forget(p);
+                    javaMenus.open(p, menu);
+                }
             }
         });
     }
@@ -599,9 +692,11 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
     void initMenuVarDefaults(Player p, MenuDef m) {
         if (p == null || m == null) return;
         Map<String, String> vars = sessionVars.computeIfAbsent(p.getUniqueId(), k -> new ConcurrentHashMap<>());
+        m.vars.forEach(vars::putIfAbsent);
         for (MenuDef.Element e : m.elements) {
-            if (e.type == MenuDef.Type.INPUT && e.varName != null && !e.varName.isEmpty()) {
-                vars.putIfAbsent(e.varName, e.defaultValue != null ? e.defaultValue : "1");
+            if ((e.type == MenuDef.Type.INPUT || e.type == MenuDef.Type.CONTROL) && e.varName != null && !e.varName.isEmpty()) {
+                String kept = e.controlRemember ? rememberedChoice(p, e.varName) : null;
+                vars.putIfAbsent(e.varName, kept != null ? kept : (e.defaultValue != null ? e.defaultValue : "1"));
             }
             if (e.type == MenuDef.Type.BUTTON && e.isToggle() && !e.toggleVar.isEmpty()) {
                 boolean on = getToggle(p, e);
@@ -650,6 +745,45 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
         return next;
     }
 
+    /* choices made with inline controls (sliders, switches…) that are kept on the player */
+
+    private NamespacedKey choiceKey(String varName) {
+        String clean = String.valueOf(varName == null ? "" : varName).trim().toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9_.-]+", "_");
+        return KaizerCorePlugin.key("cv_" + (clean.isEmpty() ? "value" : clean));
+    }
+
+    String rememberedChoice(Player p, String varName) {
+        if (p == null || varName == null || varName.isBlank()) return null;
+        return p.getPersistentDataContainer().get(choiceKey(varName), PersistentDataType.STRING);
+    }
+
+    /** The player changed an inline control: its variable, and (with "remember") the copy kept on the player. */
+    void setControlValue(Player p, MenuDef.Element e, String value) {
+        if (p == null || e == null || e.varName == null || e.varName.isEmpty()) return;
+        setSessionVar(p.getUniqueId(), e.varName, value);
+        if (e.controlRemember) p.getPersistentDataContainer().set(choiceKey(e.varName), PersistentDataType.STRING, value);
+    }
+
+    /** Kept choices marked "apply on join" run their actions again (a relog or a death undoes effects, own time and weather). */
+    private void applyRememberedSoon(Player p, long ticks) {
+        Sched.entityLater(this, p, ticks, () -> {
+            if (!p.isOnline() || p.isDead()) return;
+            Set<String> done = new java.util.HashSet<>();
+            for (MenuDef m : new ArrayList<>(menus.values())) {
+                for (MenuDef.Element e : m.elements) {
+                    if (!e.controlOnJoin || e.type != MenuDef.Type.CONTROL || done.contains(e.varName)) continue;
+                    String kept = rememberedChoice(p, e.varName);
+                    if (kept == null) continue;
+                    done.add(e.varName);
+                    boolean hadVar = getSessionVar(p.getUniqueId(), e.varName, null) != null;
+                    if (!hadVar) setSessionVar(p.getUniqueId(), e.varName, kept);
+                    Actions.reapply(this, p, m, e, kept);
+                    if (!hadVar) setSessionVar(p.getUniqueId(), e.varName, null);
+                }
+            }
+        });
+    }
+
     void setSessionVar(UUID id, String key, String value) {
         if (id == null || key == null || key.isBlank()) return;
         Map<String, String> vars = sessionVars.computeIfAbsent(id, k -> new ConcurrentHashMap<>());
@@ -659,9 +793,17 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
 
     String getSessionVar(UUID id, String key, String def) {
         if (id == null || key == null || key.isBlank()) return def;
+        String k = key.trim();
+        if (k.startsWith("ah_") && auctionHook != null) {
+            Player p = Bukkit.getPlayer(id);
+            if (p != null) {
+                String av = auctionHook.resolveVar(p, k);
+                if (av != null) return av;
+            }
+        }
         Map<String, String> vars = sessionVars.get(id);
         if (vars == null) return def;
-        return vars.getOrDefault(key.trim(), def);
+        return vars.getOrDefault(k, def);
     }
 
     void clearSessionVars(UUID id) {
@@ -680,6 +822,7 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
     void beginJavaChatInput(Player p, MenuDef menu, MenuDef.Element inputEl) {
         if (p == null || !p.isOnline() || menu == null || inputEl == null) return;
         if (javaMenus != null) javaMenus.pauseForInput(p);
+        if (javaDialogs != null) javaDialogs.forget(p);
         pendingChatInputs.put(p.getUniqueId(), new PendingChatInput(menu, inputEl));
         String title = resolveText(p, inputEl.promptTitle != null && !inputEl.promptTitle.isBlank() ? inputEl.promptTitle : ("Enter " + inputEl.varName));
         String hint = "text".equals(inputEl.inputType)
@@ -743,13 +886,19 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
                     }
                 }
             }
-            if (vars != null && !vars.isEmpty() && out.indexOf('{') >= 0) {
+            if (out.indexOf('{') >= 0 && ((vars != null && !vars.isEmpty()) || (p != null && auctionHook != null && out.contains("{ah_")))) {
                 Matcher vm = VAR_TOKEN.matcher(out);
                 if (vm.find()) {
                     StringBuilder sb = new StringBuilder(out.length() + 16);
                     do {
                         String key = vm.group(1);
-                        String val = vars.get(key);
+                        String val = null;
+                        if (p != null && auctionHook != null && key.startsWith("ah_")) {
+                            val = auctionHook.resolveVar(p, key);
+                        }
+                        if (val == null && vars != null) {
+                            val = vars.get(key);
+                        }
                         vm.appendReplacement(sb, val != null ? Matcher.quoteReplacement(val) : Matcher.quoteReplacement(vm.group(0)));
                     } while (vm.find());
                     vm.appendTail(sb);
@@ -810,6 +959,7 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
         clearHistory(id);
         clearSessionVars(id);
         clearPlayerOverrides(id);
+        if (auctionHook != null) auctionHook.clearPlayer(id);
     }
 
     void clearPlayerOverrides(UUID id) {
@@ -844,8 +994,23 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
 
     SensitivityTracker sensitivity() { return sensitivity; }
 
+    void openBedrock(Player p, MenuDef menu) {
+        if (p == null || !p.isOnline() || menu == null) return;
+        if (!getConfig().getBoolean("bedrock.enabled", true)) return;
+        if (cfgBedrockDynamicHud && bedrockHud != null && bedrockHud.supports(menu)) {
+            bedrockHud.open(p, menu);
+        } else {
+            if (bedrockHud != null) bedrockHud.close(p);
+            if (bedrock != null) bedrock.open(p, menu);
+        }
+    }
+
     void close(Player p) {
-        Sched.entity(this, p, () -> javaMenus.close(p));
+        Sched.entity(this, p, () -> {
+            javaMenus.close(p);
+            if (javaDialogs != null) javaDialogs.close(p);
+            if (bedrockHud != null) bedrockHud.close(p);
+        });
     }
 
     /* ───────────── settings ───────────── */
@@ -934,6 +1099,7 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
         if (proxyLink != null) proxyLink.onJoin(e.getPlayer());
         if (liveSync != null) liveSync.onJoin(e.getPlayer());
         if (channel != null) channel.join(e.getPlayer());
+        applyRememberedSoon(e.getPlayer(), 40);
         String url = getConfig().getString("resource-pack.url", "");
         if (url.isBlank() || packId == null) return;
         Player p = e.getPlayer();
@@ -966,12 +1132,14 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
         if (javaHudMap != null) javaHudMap.forget(id);
         if (hudMap != null) { hudMap.forgetViews(id); hudMap.forgetHomes(id); }
         if (hud != null) hud.forget(id);
+        if (auctionHook != null) auctionHook.clearPlayer(id);
     }
 
     /** the client may have rebuilt its HUD: send the HUD and the map again */
     @EventHandler
     public void onRespawn(org.bukkit.event.player.PlayerRespawnEvent e) {
         Player p = e.getPlayer();
+        applyRememberedSoon(p, 10);
         if (channel == null) return;
         channel.refresh(p);
         // a tick later, on the new body: a fresh task (the old one can end with the death)
@@ -1004,27 +1172,39 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
                 return;
             }
             MenuDef.Element el = cur.element();
-            String finalVal = msg;
-            if (!"text".equals(el.inputType)) {
-                try {
-                    double n = Double.parseDouble(msg.replace(",", ""));
-                    n = Math.max(el.inputMin, Math.min(el.inputMax, n));
-                    finalVal = formatNumber(n);
-                } catch (NumberFormatException ex) {
-                    p.sendMessage(Texts.component("&cPlease enter a valid number (" + formatNumber(el.inputMin) + " - " + formatNumber(el.inputMax) + "), or type &fcancel&c."));
-                    return;
-                }
-            }
+            if (!applyJavaInputValue(p, cur.menu(), el, msg, false)) return;
             pendingChatInputs.remove(p.getUniqueId());
-            setSessionVar(p.getUniqueId(), el.varName, finalVal);
-            Actions.playSound(p, studio != null ? studio.clickSound : "");
-            if (el.actions != null && !el.actions.isEmpty()) {
-                Actions.After after = Actions.run(this, p, cur.menu(), el, false);
-                if (after == Actions.After.STAY) open(p, cur.menu(), false);
-            } else {
-                open(p, cur.menu(), false);
-            }
         });
+    }
+
+    /**
+     * Shared Java input validator & applier used by both chat input prompts and native Real mouse dialog inputs.
+     * Returns false only if validation failed (chat mode asks the player to re-type; dialog mode reopens the page).
+     */
+    boolean applyJavaInputValue(Player p, MenuDef menu, MenuDef.Element el, String rawInput, boolean fromDialog) {
+        String msg = rawInput == null ? "" : rawInput.trim();
+        String finalVal = msg;
+        if (!"text".equals(el.inputType)) {
+            try {
+                double n = Double.parseDouble(msg.replace(",", ""));
+                n = Math.max(el.inputMin, Math.min(el.inputMax, n));
+                finalVal = formatNumber(n);
+            } catch (NumberFormatException ex) {
+                p.sendMessage(Texts.component("&cPlease enter a valid number (" + formatNumber(el.inputMin) + " - " + formatNumber(el.inputMax) + ")" + (fromDialog ? "." : ", or type &fcancel&c.")));
+                if (fromDialog) open(p, menu, false);
+                return false;
+            }
+        }
+        setSessionVar(p.getUniqueId(), el.varName, finalVal);
+        Actions.playSound(p, studioOf(menu) != null ? studioOf(menu).clickSound : "");
+        if (el.actions != null && !el.actions.isEmpty()) {
+            Actions.After after = Actions.run(this, p, menu, el, false);
+            if (after == Actions.After.STAY) open(p, menu, false);
+            else if (after == Actions.After.CLOSE && fromDialog && javaDialogs != null) javaDialogs.close(p, MenuCloseEvent.Reason.BUTTON_CLOSE);
+        } else {
+            open(p, menu, false);
+        }
+        return true;
     }
 
     private final class ApiImpl implements KaizerCore {
@@ -1050,7 +1230,7 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
         @Override
         public boolean isOpen(Player player) {
             if (player == null) return false;
-            return javaMenus.isOpen(player) || bedrockOpenMenu.containsKey(player.getUniqueId());
+            return javaMenuOpen(player) || bedrockOpenMenu.containsKey(player.getUniqueId());
         }
 
         @Override
@@ -1058,6 +1238,10 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
             if (player == null) return null;
             JavaSession s = javaMenus.session(player);
             if (s != null && !s.closed) return s.menu.id;
+            if (javaDialogs != null) {
+                String dm = javaDialogs.currentMenuId(player);
+                if (dm != null) return dm;
+            }
             return bedrockOpenMenu.get(player.getUniqueId());
         }
 
@@ -1082,9 +1266,17 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
                     s.refreshNow();
                     return;
                 }
+                if (javaDialogs != null && javaDialogs.isOpen(player)) {
+                    javaDialogs.refresh(player);
+                    return;
+                }
+                if (bedrockHud != null && bedrockHud.isOpen(player)) {
+                    bedrockHud.refresh(player);
+                    return;
+                }
                 String bm = bedrockOpenMenu.get(player.getUniqueId());
                 MenuDef m = menu(bm);
-                if (m != null && isBedrock(player)) bedrock.open(player, m);
+                if (m != null && isBedrock(player)) openBedrock(player, m);
             });
         }
 
@@ -1128,6 +1320,7 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
         public int reload() {
             for (Player p : Bukkit.getOnlinePlayers()) {
                 if (javaMenus.isOpen(p)) javaMenus.close(p, MenuCloseEvent.Reason.RELOAD);
+                if (javaDialogs != null && javaDialogs.isOpen(p)) javaDialogs.close(p, MenuCloseEvent.Reason.RELOAD);
             }
             return reloadAll();
         }

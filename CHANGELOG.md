@@ -2,6 +2,112 @@
 
 > เริ่มไฟล์นี้ 2026-11-23 (ก่อนหน้านี้บันทึกอยู่ใน `HANDOFF.md` และ `docs/*.md`)
 
+## v1.2.1 (2026-12-12)
+
+### English
+- **Update `KaizerCore-1.1.1.jar`** (`KaizerProxy-1.0.0.jar` and `KaizerExtension-1.0.3.jar` unchanged).
+- **Bedrock Dynamic HUD menus (`bedrock.dynamic-hud: true`)**: Real mouse pages now render on Bedrock (Windows and Mobile touch) as zero-flicker, pixel-exact HUD overlays with in-place tab/page switching, true RGB hex gradients (`BedrockHex.convertForHud`), hover tooltips, auto-hidden KaizerHUD/minimap while open, and mobile touch stability (cancel-only exit, chat-close grace delay + auto-retry, zero hand-swing).
+- **Live Kaizer Market (`/market`) + Purchase Confirm page (`market_confirm`)**: complete zAuctionHouse v4 integration (`AuctionHook`) with live listings, search, categories, sorting, pagination, native sell dialog/form (`+ SELL`), dedicated 3D item confirmation page (`market_confirm`), and vanilla chest suppression so players stay inside Kaizer Market on both Java and Bedrock.
+- **Full-size (`18×18` & `38×38`) Java Custom 2D/3D + Vanilla 3D Icons (`CustomIconIndex`)**: automatically builds anchored bitmap icon fonts (`kaizer_icons` for 2D/3D custom items and `kaizer_vicons` for 3D vanilla blocks/items when `KaizerVanillaIcons.mcpack` is installed) and syncs them automatically to **CraftEngine, ItemsAdder, Nexo, and Oraxen**.
+- **Fixes**:
+  - **Fixed: Bedrock Mobile vertical pink/black stripe on non-custom item tooltips** (`j2b/tooltip.rs` dedicated global-scope tooltip controls).
+  - **Fixed: Bedrock Creative-mode `BedrockHex` NBT corruption** on item lore/names, plus an automatic reverse decoder (`BedrockHexEngine`) that heals previously garbled item text on Java.
+  - **Fixed: Bedrock HUD labels starting with a digit or `-`** (e.g. `1 / 1`, `64`, `-`) being hidden by JSON UI numeric coercion, and **Java Dialog line-wrap row alignment & bare `#RRGGBB` hex colors**.
+- **Real mouse Java menus (Minecraft 1.21.6+ Dialog window)**: pick **Hologram** (default) or **Real mouse** per menu page in GUI Studio Properties.
+  - Opens in Minecraft's native window with a real cursor and blurred background, while keeping the exact same page working on Bedrock and falling back to Hologram automatically for older Java players (< 1.21.6) or servers (`java.real-mouse: true` in `config.yml`).
+  - Unsupported tools and properties on a Real mouse page are greyed out with a clear reason (Bedrock-only properties are tagged `Bedrock only`); includes **Fit to 388 wide**, 9 px click-row snapping & green click-zone overlay, toggleable **Fold** screen-scroll guide (`1080p · Auto ▾` monitor / GUI scale simulator), and **Hide the yellow warning button `[!]`** in Export.
+  - Supports flattened 4× static layers (crisp English & Thai text), ON/OFF toggles, visibility conditions, live ASCII/Thai text with overflow ellipsis, multi-line tooltips, **8×8 Player Heads**, and **native Dialog Input Boxes** (text field or number slider, no chat typing needed).
+  - New **Real mouse Smart Blocks** (**Product Grid**, **Settings Card**, **Sidebar / Tabs**, **Header Bar**) and a 2-page 388×243 **Real Mouse Market + Settings** template set.
+  - **New template Kaizer Shop + Settings** that works right away: 6 categories, 120 items, amount, Buy and Sell with Vault money (`/kshop`), and a settings page (`/ksettings`). Open **M** → Complete Sets.
+  - **Inline controls have a Pixel look** like the game's own new screens, can **remember each player's choice** (and do it again when they join or respawn), and switches have their own On / Off actions. Choices can read one thing and mean another: `Night=midnight`.
+  - **New control: Item picture**, which shows the item a variable names (for example, the item picked in a shop).
+  - **Starting values** for a page's own `{variables}`, and two new actions: `playertime:day|noon|sunset|night|midnight|reset` and `playerweather:clear|rain|reset` (only that player sees it).
+- **Fixed: a Buy or Sell price that was never filled in counted as 0**, so the item was free. It is refused now.
+- **GUI Studio: the Image tool is now Panel (I)**: one click adds a ready-made empty frame, so you no longer need a picture file.
+  - Pick its style, colour and opacity in Properties. It is drawn again whenever you resize it, so its edges stay sharp.
+  - The Shape, Icon and UI Preset buttons are now part of it: **Panel / Shape / Icon / Picture** in Properties changes what it shows. **Picture** uses your own file (Shift+I adds one directly).
+- **Buttons are styled like panels**: a new button already has a look, and Properties shows styles and colours to click. Hover and switched-off looks are made for you, and the label turns dark on light colours. **None** makes it see-through.
+- **Item and 3D Model are now one tool (K)**: pick an item or a ModelEngine / BetterModel model in the same window.
+- **Smart Block window now has a live preview**, with a short note on what each block is for and what it adds.
+  - **New Confirm Page block** replaces Qty Stepper: either the shop's Buy / Sell page with an amount and total, or a Yes / No question for any button.
+  - Choosing another item in Shop Item Card now changes its name too, unless you typed your own.
+- **Resizing in GUI Studio: corners keep the proportions, sides stretch.** Hold Shift on a corner to resize freely.
+- **Fixed: 3D models looked stretched on the canvas when made large** (in game they were right).
+- **Fixed: Plugin Packs → Scan Path froze the app.** Scanning now runs in the background and shows "Scanning…".
+- **Plugin Packs: import a server's whole `plugins` folder.** ItemsAdder, Nexo, Oraxen, CraftEngine, ModelEngine and BetterModel are each read on their own. Before, if the folder had any 3D model, only the models were imported. The item picker's plugin tabs now have one **Import plugins folder…** button for this.
+- **Fixed: some plugin items (bows, crossbows, shields, fishing rods) showed their texture sheet instead of the item.** GUI Studio now reads plugin models the way the J2B converter does, and draws them with J2B's icon renderer. Import or Rescan your packs once to update them.
+- **Fixed: 3D plugin items were drawn outside their selection frame** on the canvas.
+- **Fixed: fields in Properties ran past the edge of the panel** (for example the value of a Session Variable action).
+- **GUI Studio → new UI Presets** (Insert → Shape, Icon or Preset…, or **Preset…** next to a button's pictures): ready-made pieces in the style of the new Bedrock UI:
+  - **Buttons**: button, outlined, icon, close (X) and tab.
+  - **Panels**: panel, flat panel, inset well, title bar, dialog (title + body), card, tooltip box and divider.
+  - **Controls**: checkbox, radio, switch, slider, progress bar, dropdown, text field, scroll handle and track, and item slot.
+  - **Icons**: 18 pixel symbols.
+- **Every preset in any colour**: 15 colours plus your own, in normal / hover / pressed / disabled and on / off, at any size. Presets are drawn at the element's exact size, so edges never blur. **Preset…** on a button also makes its hover picture, and on a switch it makes the off pictures. **Edit preset…** redraws a preset with new settings.
+- **Import your own 9-slice textures** (Imported → Import folder…): PNGs with Bedrock-style `.json` files (`nineslice_size`, `base_size`), for example the JSON-UI-Maker preset folders. Corners stay sharp and the middle stretches like in game. Imported textures stay on your computer, and the export README names their source.
+- All built-in presets are drawn by our own code (GPL-3.0), so they are free to use in your packs. Credits are in README.md.
+- **MCP: the AI now asks what you want before it builds a menu or HUD** (`gui_design_brief`, MCP server 2.2.0):
+  - It asks about purpose, style, mood, main colour, layout density, size, Java / Bedrock, animation and notes, then follows your answers: kit theme and colours, sizes, layout plan, text sizes and motion.
+  - If your AI app supports MCP forms (elicitation, protocol `2025-06-18`), you get a form to click through. Otherwise the AI asks the same questions in one chat message.
+  - Things you already said are not asked again. Say "just build it" to skip the questions.
+- **New art kit theme `bedrock_ore`** (the new Bedrock UI look, matching GUI Studio's UI Presets) for `art_generate_ui_kit`.
+- **GUI Studio gets the Minecraft assets by itself**: you no longer need to know about Insert → Download Minecraft assets….
+  - The first time GUI Studio opens without item pictures, a small card in the corner asks "Download them from Mojang now? about 41 MB, once" with **Download / Not now / Don't ask again**. Your answer is remembered: after **Download**, missing or outdated pictures (an older drawing version, or a new Minecraft release) download on their own in the background.
+  - The download runs behind a small progress card (Hide keeps it going), and the editor never waits for it. Items on the canvas, the item picker and the template window update as soon as the pictures arrive.
+  - Offline, or Mojang unreachable: one clear message with **Retry**. It tries once per app start, so it never retries in a loop. The menu item and the picker button still work, and if you start the download twice, both share the same one.
+
+### ภาษาไทย
+- **อัปเดตปลั๊กอิน `KaizerCore-1.1.1.jar`** (`KaizerProxy-1.0.0.jar` และ `KaizerExtension-1.0.3.jar` ไม่มีการเปลี่ยนแปลง)
+- **เมนู Bedrock แบบ Dynamic HUD (`bedrock.dynamic-hud: true`)**: เมนูโหมด Real mouse แสดงผลบน Bedrock (ทั้ง Windows และมือถือ) แบบไม่กระพริบ สลับแท็บ/หน้าได้ทันที รองรับสี RGB Hex ไล่เฉด (`BedrockHex.convertForHud`), Tooltip, ซ่อน HUD/Minimap อัตโนมัติตอนเปิดเมนู และปรับเสถียรภาพสำหรับมือถือ (ไม่ค้างตอนเปิด ไม่ตีลม ไม่หลุดง่าย)
+- **เทมเพลตตลาดผู้เล่นจริง Kaizer Market (`/market`) พร้อมหน้ายืนยันการซื้อ (`market_confirm`)**: เชื่อมต่อ zAuctionHouse v4 จริงครบทุกระบบ (ค้นหา แยกหมวด เรียงลำดับ แบ่งหน้า ลงขาย `+ SELL` ด้วยหน้าต่างพิมพ์/Dialog หน้ายืนยันการซื้อพร้อมไอเท็ม 3D และไม่เด้งกลับหน้ากล่องเดิมทั้ง Java และ Bedrock)
+- **ไอคอนขนาดใหญ่ (`18×18` และ `38×38`) ฝั่ง Java สำหรับไอเท็ม Custom 2D/3D และ Vanilla 3D (`CustomIconIndex`)**: สร้างชีตฟอนต์ไอคอนอัตโนมัติ (รองรับทั้ง **CraftEngine, ItemsAdder, Nexo และ Oraxen**) รวมถึงรองรับแพ็คไอคอน Vanilla 3D (`KaizerVanillaIcons.mcpack`) ให้บล็อกและไอเท็มขึ้นเป็น 3D เหมือนกันทั้ง Java และ Bedrock
+- **แก้บั๊ก**:
+  - **แก้แถบม่วงดำแนวตั้งบน Tooltip ของ Bedrock มือถือ** (`j2b/tooltip.rs`)
+  - **แก้ `BedrockHex` ทำให้ชื่อ/คำอธิบายไอเท็มเพี้ยนเมื่ออยู่โหมด Creative** พร้อมระบบถอดรหัสย้อนกลับอัตโนมัติให้แสดงผลปกติบน Java
+  - **แก้ข้อความบน Bedrock HUD ที่ขึ้นต้นด้วยตัวเลขหรือขีด `-` หายไป** (เช่น เลขหน้า `1 / 1`, จำนวน `64`, เวลาลงขาย) และแก้การจัดแถว/สี `#RRGGBB` บน Java Dialog
+- **เมนู Java แบบ "เมาส์จริง" (หน้าต่าง Dialog ใน Minecraft 1.21.6+)**: เลือกได้ต่อหน้าเมนูใน Properties ของ GUI Studio ระหว่าง **Hologram** (ค่าเริ่มต้น) กับ **Real mouse**
+  - เปิดเป็นหน้าต่างของเกมพร้อมเมาส์จริงและฉากหลังเบลอ หน้าเดียวกันยังใช้บน Bedrock ได้ตามปกติ และผู้เล่น/เซิร์ฟเวอร์รุ่นเก่ากว่า 1.21.6 จะตกกลับไปเป็นโฮโลแกรมอัตโนมัติ (เปิด/ปิดทั้งเซิร์ฟได้ด้วย `java.real-mouse: true` ใน `config.yml`)
+  - เครื่องมือและช่องที่ใช้ไม่ได้ในโหมดเมาส์จริงจะขึ้นสีทึบพร้อมบอกเหตุผล (ช่องที่ Bedrock ยังใช้ติดป้าย `Bedrock only`) มีปุ่ม **Fit to 388 wide**, เส้นแถวคลิก 9 px + กรอบเขียวพื้นที่คลิก, ปุ่มเปิด/ปิดเส้นบอกระยะเลื่อน **Fold** + ตัวจำลองขนาดจอ/GUI Scale, และตัวเลือก **ซ่อนปุ่มเตือนสีเหลือง `[!]`** ตอน Export
+  - รองรับการรวมภาพนิ่งความละเอียด 4× (ภาษาไทยและอังกฤษคมชัด), ปุ่ม Toggle ON/OFF, เงื่อนไข Visibility, ข้อความสดทั้งไทยและอังกฤษพร้อมตัดข้อความยาวด้วย `...`, Tooltip หลายบรรทัด, **หัวผู้เล่น (Player Head 8×8)**, และ **ช่องป้อนค่า Input Box แบบหน้าต่างพิมพ์/สไลเดอร์ของเกมจริง**
+  - เพิ่ม Smart Block ใหม่ (**Product Grid**, **Settings Card**, **Sidebar / Tabs**, **Header Bar**) และเทมเพลต **Real Mouse Market + Settings** ขนาด 388×243 (2 หน้า)
+  - **เทมเพลตใหม่ Kaizer Shop + Settings** ใช้งานได้ทันที: 6 หมวด 120 ไอเทม เลือกจำนวน ซื้อและขายด้วยเงิน Vault (`/kshop`) พร้อมหน้าตั้งค่า (`/ksettings`) เปิดได้ที่ **M** → Complete Sets
+  - **ตัวควบคุมในหน้าเมนูมีหน้าตาแบบพิกเซล** เหมือนหน้าจอใหม่ของเกม **จำค่าที่ผู้เล่นแต่ละคนเลือกได้** (และทำซ้ำให้ตอนเข้าเกมหรือเกิดใหม่) สวิตช์มี action แยกตอนเปิดและปิด ตัวเลือกแสดงคำหนึ่งแต่ใช้ค่าอีกคำได้ เช่น `กลางคืน=night`
+  - **ตัวควบคุมใหม่ Item picture** แสดงรูปไอเทมตามตัวแปร เช่น ของที่เลือกอยู่ในร้าน
+  - **ค่าเริ่มต้นของตัวแปร** ในแต่ละหน้า และ action ใหม่ 2 ตัว: `playertime:day|noon|sunset|night|midnight|reset` กับ `playerweather:clear|rain|reset` (เห็นเฉพาะผู้เล่นคนนั้น)
+- **แก้ราคาซื้อหรือขายที่ไม่ได้ใส่ค่าถูกนับเป็น 0** ทำให้ได้ของฟรี ตอนนี้จะไม่ยอมให้ซื้อ
+- **GUI Studio: เครื่องมือ Image เปลี่ยนเป็น Panel (I)**: กดครั้งเดียวได้กรอบเปล่าสำเร็จรูปทันที ไม่ต้องเตรียมไฟล์รูปเองแล้ว
+  - เลือกแบบ สี และความโปร่งใสได้ใน Properties ตอนปรับขนาดจะวาดใหม่ให้เสมอ ขอบจึงคม
+  - ปุ่ม Shape, Icon และ UI Preset ยุบรวมมาอยู่ที่นี่: เลือก **Panel / Shape / Icon / Picture** ใน Properties ได้เลย ส่วน **Picture** คือใส่ไฟล์รูปของตัวเอง (กด Shift+I เพิ่มได้ทันที)
+- **ปุ่มเลือกหน้าตาได้แบบเดียวกับ Panel**: ปุ่มใหม่มีหน้าตาพร้อมใช้ทันที คลิกเลือกแบบและสีได้ใน Properties รูปตอนชี้และตอนปิดสวิตช์ทำให้อัตโนมัติ ตัวหนังสือเปลี่ยนเป็นสีเข้มเองบนสีอ่อน ส่วน **None** คือโปร่งใส
+- **Item กับ 3D Model รวมเป็นเครื่องมือเดียว (K)**: เลือกไอเทมหรือโมเดล ModelEngine / BetterModel ได้จากหน้าต่างเดียวกัน
+- **หน้าต่าง Smart Block มีพรีวิวสด** พร้อมคำอธิบายสั้น ๆ ว่าแต่ละบล็อกใช้ทำอะไรและจะเพิ่มอะไรให้บ้าง
+  - **บล็อกใหม่ Confirm Page** มาแทน Qty Stepper: เลือกได้ว่าจะเป็นหน้ายืนยันซื้อ/ขายที่เลือกจำนวนและเห็นราคารวม หรือคำถาม Yes / No สำหรับปุ่มอะไรก็ได้
+  - เปลี่ยนไอเทมใน Shop Item Card แล้วชื่อเปลี่ยนตามให้ด้วย ยกเว้นพิมพ์ชื่อเองไว้แล้ว
+- **ปรับขนาดใน GUI Studio: ลากมุมจะคงสัดส่วนเดิม ลากขอบจะยืด** กด Shift ค้างตอนลากมุมเพื่อปรับอิสระ
+- **แก้โมเดล 3D ดูยืดบน canvas เมื่อขยายใหญ่** (ในเกมถูกต้องอยู่แล้ว)
+- **แก้ Plugin Packs → Scan Path ทำให้แอปค้าง** ตอนนี้สแกนเบื้องหลัง และขึ้นว่า "Scanning…"
+- **Plugin Packs: นำเข้าทั้งโฟลเดอร์ `plugins` ของเซิร์ฟได้แล้ว** อ่าน ItemsAdder, Nexo, Oraxen, CraftEngine, ModelEngine และ BetterModel แยกทีละปลั๊กอิน เดิมถ้าในโฟลเดอร์มีโมเดล 3D จะได้แค่โมเดล ไอเทมไม่เข้า แท็บปลั๊กอินในหน้าต่างเลือกไอเทมมีปุ่ม **Import plugins folder…** ให้กดปุ่มเดียวจบ
+- **แก้ไอเทมปลั๊กอินบางชิ้น (ธนู หน้าไม้ โล่ คันเบ็ด) ขึ้นเป็นแผ่น texture แทนรูปไอเทม** ตอนนี้ GUI Studio อ่านโมเดลแบบเดียวกับ J2B และวาดด้วยตัวเรนเดอร์ของ J2B ให้กด Import หรือ Rescan แพ็กใหม่หนึ่งครั้ง
+- **แก้ไอเทมปลั๊กอิน 3D วาดออกนอกกรอบเลือก** บน canvas
+- **แก้ช่องใน Properties ล้นออกนอกแผง** เช่น ช่องตัวเลขของ Session Variable
+- **GUI Studio → UI Presets ใหม่** (Insert → Shape, Icon or Preset… หรือปุ่ม **Preset…** ข้างรูปของปุ่ม): ชิ้นส่วนสำเร็จรูปสไตล์ UI ใหม่ของ Bedrock
+  - **ปุ่ม**: ปุ่มปกติ, ปุ่มขอบสี, ปุ่มไอคอน, ปุ่มปิด (X) และแท็บ
+  - **แผง**: panel, แผงเรียบ, ช่องเว้าลง, แถบหัวเรื่อง, dialog (หัว + ตัว), การ์ด, กล่อง tooltip และเส้นคั่น
+  - **ตัวควบคุม**: checkbox, radio, สวิตช์, slider, แถบความคืบหน้า, dropdown, ช่องพิมพ์, scroll handle/track และช่องไอเทม
+  - **ไอคอน**: สัญลักษณ์พิกเซล 18 แบบ
+- **ทุกชิ้นเลือกสีได้**: 15 สี และกำหนดสีเองได้ มีสถานะปกติ / hover / กด / ปิดใช้งาน และเปิด / ปิด ปรับขนาดได้ทุกขนาด ภาพจะวาดพอดีกับขนาดของ element ขอบจึงไม่เบลอ กด **Preset…** ที่ปุ่มจะได้รูป hover ด้วย ส่วนสวิตช์จะได้รูปสถานะปิดด้วย และ **Edit preset…** ใช้แก้ค่าแล้ววาดใหม่ได้
+- **นำเข้า texture แบบ 9-slice ของคุณเอง** (Imported → Import folder…): PNG ที่มีไฟล์ `.json` แบบ Bedrock (`nineslice_size`, `base_size`) เช่นโฟลเดอร์ preset ของ JSON-UI-Maker มุมจะคมเหมือนเดิมและตรงกลางยืดได้เหมือนในเกม texture ที่นำเข้าเก็บไว้ในเครื่องของคุณเท่านั้น และ README ของไฟล์ export จะระบุที่มาให้
+- preset ในตัวทุกชิ้นวาดด้วยโค้ดของเราเอง (GPL-3.0) จึงนำไปใช้ใน pack ได้ฟรี รายละเอียดเครดิตอยู่ใน README.md
+- **MCP: AI จะถามความต้องการก่อนสร้างเมนูหรือ HUD** (`gui_design_brief`, MCP server 2.2.0):
+  - ถามว่าทำหน้าอะไร สไตล์ไหน อารมณ์แบบไหน สีหลัก ความแน่นของ layout ขนาด เน้น Java หรือ Bedrock อนิเมชัน และหมายเหตุอื่น ๆ จากนั้นสร้างตามคำตอบ ทั้งธีมและสีของ kit ขนาด แผน layout ขนาดตัวอักษร และการเคลื่อนไหว
+  - ถ้าแอป AI รองรับฟอร์มของ MCP (elicitation โปรโตคอล `2025-06-18`) จะมีฟอร์มให้กดเลือก ถ้าไม่รองรับ AI จะถามคำถามเดียวกันในข้อความเดียว
+  - สิ่งที่บอกไว้แล้วจะไม่ถามซ้ำ ถ้าพิมพ์ว่า "สร้างเลย" ก็ข้ามคำถามได้
+- **ธีม art kit ใหม่ `bedrock_ore`** (หน้าตาแบบ UI ใหม่ของ Bedrock ตรงกับ UI Presets ใน GUI Studio) สำหรับ `art_generate_ui_kit`
+- **GUI Studio โหลด Minecraft assets ให้เอง**: ไม่ต้องรู้แล้วว่าต้องกด Insert → Download Minecraft assets…
+  - ครั้งแรกที่เปิด GUI Studio แล้วยังไม่มีรูปไอเทม จะมีการ์ดเล็ก ๆ ที่มุมจอถามว่า "ดาวน์โหลดจาก Mojang ตอนนี้ไหม ประมาณ 41 MB ครั้งเดียว" พร้อมปุ่ม **Download / Not now / Don't ask again** ระบบจะจำคำตอบไว้ ถ้ากด **Download** ครั้งต่อไปเมื่อรูปหายไปหรือเก่า (วาดด้วยเวอร์ชันเก่า หรือ Minecraft ออกเวอร์ชันใหม่) จะโหลดเองเบื้องหลัง
+  - ระหว่างโหลดจะมีการ์ดแสดงความคืบหน้า (กด Hide แล้วยังโหลดต่อ) โดยไม่บล็อกการใช้งาน ไอเทมบน canvas หน้าต่างเลือกไอเทม และหน้าต่าง template จะแสดงรูปทันทีเมื่อโหลดเสร็จ
+  - ถ้าไม่มีเน็ตหรือติดต่อ Mojang ไม่ได้ จะขึ้นข้อความเดียวที่ชัดเจนพร้อมปุ่ม **Retry** ลองแค่ครั้งเดียวต่อการเปิดแอป จึงไม่วนลองซ้ำไปเรื่อย ๆ เมนูเดิมและปุ่มในหน้าต่างเลือกไอเทมยังใช้ได้ และถ้ากดโหลดซ้ำระหว่างที่กำลังโหลด จะใช้การดาวน์โหลดเดียวกัน
+
 ## v1.2.0 (2026-12-10)
 
 ### English

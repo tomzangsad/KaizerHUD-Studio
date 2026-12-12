@@ -59,8 +59,32 @@ import {
   DLG_THEMES,
 } from './dlg_bridge.mjs';
 
-const SERVER_INFO = { name: 'kaizer-studio-mcp', version: '2.1.0' };
-const SUPPORTED_PROTOCOLS = ['2025-03-26', '2024-11-05'];
+import { briefQuestions, missingQuestions, elicitationSchema, chatQuestions, buildDesignSpec } from './design_brief.mjs';
+
+const SERVER_INFO = { name: 'kaizer-studio-mcp', version: '2.2.0' };
+const SUPPORTED_PROTOCOLS = ['2025-06-18', '2025-03-26', '2024-11-05'];
+
+// What the connected client said it can do (initialize), e.g. { elicitation: {} }
+const clientState = { capabilities: {}, protocolVersion: '2024-11-05', name: '' };
+const canElicit = () => !!(clientState.capabilities && clientState.capabilities.elicitation);
+
+// Requests this server sends to the client (elicitation/create) and are waiting for an answer
+let serverReqSeq = 0;
+const serverPending = new Map();
+function sendServerRequest(method, params, timeoutMs = 10 * 60 * 1000) {
+  const id = `kz-srv-${++serverReqSeq}`;
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      serverPending.delete(id);
+      reject(new Error(`No answer to ${method} in ${Math.round(timeoutMs / 1000)} s`));
+    }, timeoutMs);
+    serverPending.set(id, {
+      resolve: (v) => { clearTimeout(timer); resolve(v); },
+      reject: (e) => { clearTimeout(timer); reject(e); },
+    });
+    process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n');
+  });
+}
 
 const guiStorage = new ProjectStorage(resolveProjectsDir());
 const hudStorage = new ProjectStorage(resolveHudProjectsDir());
@@ -304,8 +328,8 @@ const TOOLS = [
       properties: {
         theme: {
           type: 'string',
-          enum: ['dark_fantasy', 'cyberpunk', 'anime_glass', 'cozy_pixel', 'esports_minimal', 'parchment_rpg'],
-          description: 'Curated art-direction preset (default "dark_fantasy")',
+          enum: ['bedrock_ore', 'dark_fantasy', 'cyberpunk', 'anime_glass', 'cozy_pixel', 'esports_minimal', 'parchment_rpg'],
+          description: 'Curated art-direction preset (default "dark_fantasy"). bedrock_ore = the new Bedrock UI look (flat, 1 px dark outline, green primary). Take it from gui_design_brief when the user has not picked one.',
         },
         name_prefix: { type: 'string', description: 'Optional filename prefix for attached images (default = theme)' },
         bg_color: { type: 'string', description: 'Optional panel background hex override' },
@@ -321,6 +345,23 @@ const TOOLS = [
         detail: { type: 'number', enum: [1, 2, 4], description: 'Texture crispness multiplier (default 2)' },
         attach_to_project: { type: 'boolean', description: 'If true, add all 8 textures into the active (or project_id) GUI project and return image_ids' },
         project_id: { type: 'string', description: 'GUI project_id when offline (or targeting a specific saved project)' },
+      },
+    },
+  },
+  {
+    name: 'gui_design_brief',
+    description: 'Ask the user what they want BEFORE designing a GUI menu or HUD: purpose, style (bedrock_ore, dark_fantasy, cyberpunk, anime_glass, cozy_pixel, esports_minimal, parchment_rpg), mood, main colour, layout density, size, Java/Bedrock, animation, notes. Call it first whenever the user did not already say both the purpose and the style. If the client supports MCP elicitation, the user gets a form and the result is status "ready" with a spec. Otherwise the result is status "needs_answers" with questions: ask the user ALL of them in ONE chat message, wait for the reply, then call again with answers. The "ready" spec holds art_generate_ui_kit arguments, layout plan, typography, motion and next steps.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        workspace: { type: 'string', enum: ['gui', 'hud'], description: 'gui (menu page, default) or hud' },
+        request: { type: 'string', description: "The user's own words about what they want (shown in the form, used for nothing else)" },
+        answers: {
+          type: 'object',
+          description: 'Answers already known (from the request or the user\'s chat reply): { purpose, style, mood, accent, density, size, platform, motion, notes }. Free text is fine ("cyber punk", "#ff4499", "big").',
+        },
+        ask: { type: 'string', enum: ['auto', 'form', 'chat', 'none'], description: 'auto (default): form if the client supports it, else chat questions. chat: always return questions. none: skip asking and fill defaults.' },
+        ask_all: { type: 'boolean', description: 'Ask the optional questions too (default true). false = only purpose and style.' },
       },
     },
   },
@@ -594,6 +635,9 @@ const TOOLS = [
         width: { type: 'number' },
         height: { type: 'number' },
         fullscreen: { type: 'boolean' },
+        javaMode: { type: 'string', enum: ['hologram', 'mouse'], description: 'Java display mode: hologram (default) or mouse (Minecraft Dialog window, 1.21.6+)' },
+        mouseClose: { type: 'string', description: 'Close button text on Real mouse pages (default "Close")' },
+        mouseTitle: { type: 'boolean', description: 'Show the page title bar on Real mouse pages (default false)' },
         backdrop: { type: 'string' },
         backdrop_alpha: { type: 'number' },
         refresh_ticks: { type: 'number' },
@@ -999,8 +1043,9 @@ const TOOLS = [
 const SERVER_INSTRUCTIONS = `KaizerHUD Studio MCP v2.1: build professional Minecraft menus (GUI Studio: Java 3D hologram + Bedrock form from one design) and HUDs.
 
 Standard Workflow (GUI Menu):
+0. Ask first: unless the user already told you BOTH what the page is for AND the style, call gui_design_brief before designing anything (also for HUDs: workspace "hud"). It shows the user a form when the client supports it; if it returns status "needs_answers", ask the user its questions in ONE chat message, wait for the reply, and call it again with answers. Then follow the returned spec (theme, accent, sizes, layout plan, motion). Skip this only for small edits to an existing page, or when the user says to just build it (then use ask "none").
 1. studio_status first. When Studio is open, every edit shows live on canvas (with Undo).
-2. Establish ONE cohesive art direction before placing elements: call art_generate_ui_kit (attach_to_project: true) for a matching panel/header/card/normal+hover button kit + color tokens, or author custom SVGs with art_render_svg. Never ship plain untextured fallback button boxes.
+2. Establish ONE cohesive art direction before placing elements: call art_generate_ui_kit (with the arguments from the design brief spec) (attach_to_project: true) for a matching panel/header/card/normal+hover button kit + color tokens, or author custom SVGs with art_render_svg. Never ship plain untextured fallback button boxes.
 3. Build pages with upsert_menu + gui_batch_elements. Every batch response includes an automatic inline designAudit (score 0..100 + topIssues) — iterate until score >= 85 and zero errors.
 4. Call gui_review_menu, fix all issues, then ALWAYS call studio_capture_preview (try overlay: "hitboxes" or "safezones" on first pass, then overlay: "none" for final look) before finishing.
 5. Call validate_project before export_plugin_yaml (checks both Java YAML and Bedrock server_form.json).
@@ -1020,7 +1065,7 @@ const PROMPTS = [
     description: 'Build a complete, cohesive GUI menu page (shop, warps, kits, main hub, leaderboard…) with matching art kit, polish, and visual review',
     arguments: [
       { name: 'kind', description: 'What the page is for, e.g. "shop with 8 items", "warps", "daily rewards", "top 10 kills"', required: true },
-      { name: 'style', description: 'Look and feel, e.g. "dark_fantasy", "cyberpunk", "anime_glass", "cozy_pixel", "esports_minimal", "parchment_rpg"', required: false },
+      { name: 'style', description: 'Look and feel, e.g. "bedrock_ore", "dark_fantasy", "cyberpunk", "anime_glass", "cozy_pixel", "esports_minimal", "parchment_rpg" (empty = ask me)', required: false },
     ],
   },
   {
@@ -1033,14 +1078,14 @@ const PROMPTS = [
     description: 'Upgrade an existing GUI menu to AAA / pro polish: generate matching UI kit, hover states, typography hierarchy, grid alignment, motion, and verify visually',
     arguments: [
       { name: 'menu_id', description: 'The page id to polish (empty = the open page)', required: false },
-      { name: 'theme', description: 'Target theme: dark_fantasy, cyberpunk, anime_glass, cozy_pixel, esports_minimal, parchment_rpg', required: false },
+      { name: 'theme', description: 'Target theme: bedrock_ore, dark_fantasy, cyberpunk, anime_glass, cozy_pixel, esports_minimal, parchment_rpg (empty = ask me)', required: false },
     ],
   },
   {
     name: 'build_hud_theme',
     description: 'Design a complete bespoke Minecraft HUD (480x270) with matching panel, custom 16-step status bars, widgets hotbar, safe-zone check, and visual inspection',
     arguments: [
-      { name: 'theme', description: 'Visual theme, e.g. "cyberpunk holo", "dark gothic rpg", "cozy pixel"', required: true },
+      { name: 'theme', description: 'Visual theme, e.g. "cyberpunk holo", "dark gothic rpg", "cozy pixel", "bedrock ore" (empty = ask me)', required: false },
     ],
   },
   {
@@ -1055,8 +1100,9 @@ function promptMessages(name, args) {
   if (name === 'build_menu') {
     return `Build a pro-quality GUI Studio menu page: ${a.kind || 'a main hub'}${a.style ? `, style: ${a.style}` : ''}.
 Steps:
+0. Call gui_design_brief with answers { purpose: ${JSON.stringify(a.kind || '')}${a.style ? `, style: ${JSON.stringify(a.style)}` : ''} } and request set to my words. If it returns "needs_answers", ask me its questions in ONE message and wait for my reply, then call it again with my answers. Use the returned spec for everything below.
 1. studio_status -> read kaizer://docs/design_system.
-2. Call art_generate_ui_kit (attach_to_project: true, theme matching the requested style) — or art_render_svg for bespoke ornaments — so panels, cards, and normal+hover buttons share ONE cohesive visual language and token palette.
+2. Call art_generate_ui_kit with the spec's art_generate_ui_kit arguments (attach_to_project: true) — or art_render_svg for bespoke ornaments — so panels, cards, and normal+hover buttons share ONE cohesive visual language and token palette.
 3. Create/update the page (upsert_menu) and build the layout (gui_batch_elements) using an 8px grid, clear title/body typography hierarchy, real actions (open:, back, close, buy:/sell:, console:, cooldown:/limit:), and group + repeat with {i} for any repeated list or grid. Add subtle menu motion with gui_set_animation.
 4. Check the inline designAudit and run gui_review_menu -> fix every issue until designAudit.score >= 88.
 5. Call studio_capture_preview (first with overlay: "hitboxes" to verify zero collisions/margins, then overlay: "none" to inspect final contrast & aesthetics). Summarize what you built and the final design score.`;
@@ -1070,14 +1116,14 @@ Steps:
   }
   if (name === 'redesign_polish') {
     return `Elevate the GUI menu ${a.menu_id ? `"${a.menu_id}"` : '(currently open)'} to pro game-UI polish${a.theme ? ` in "${a.theme}" theme` : ''}:
-1. studio_status -> inspect the current menu (get_menu) and run gui_review_menu + studio_capture_preview (overlay: "hitboxes") to see its baseline.
+${a.theme ? '' : '0. No theme given: call gui_design_brief (ask_all: false is fine, purpose = what the page is for) and ask me its questions before changing the look.\n'}1. studio_status -> inspect the current menu (get_menu) and run gui_review_menu + studio_capture_preview (overlay: "hitboxes") to see its baseline.
 2. Generate a cohesive texture kit via art_generate_ui_kit (attach_to_project: true) and/or custom icons via art_render_svg.
 3. Upgrade every button with matching image + hoverImage + hoverScale/hoverSound, establish clear Title (1.6x) / Subtitle (1.0x) / Accent typography hierarchy using the kit tokens, align all grids cleanly via studio_layout_helper, and add entrance motion via gui_set_animation.
 4. Verify with gui_review_menu (target score >= 90) and studio_capture_preview (overlay: "none"), then report the before/after score.`;
   }
   if (name === 'build_hud_theme') {
-    return `Design a bespoke Minecraft HUD (480x270) in "${a.theme || 'dark gothic rpg'}" style:
-1. studio_status -> read kaizer://docs/design_system.
+    return `Design a bespoke Minecraft HUD (480x270)${a.theme ? ` in "${a.theme}" style` : ''}:
+${a.theme ? '' : '0. No theme given: call gui_design_brief with workspace "hud", ask me its questions in ONE message, wait for my reply, then follow the spec.\n'}1. studio_status -> read kaizer://docs/design_system.
 2. Craft matching HUD graphics: custom backing panel (art_render_svg or art_compose_layers), custom 16-step HP/Food/Mana bars (art_generate_bar_set), and matching hotbar (art_generate_widgets).
 3. Assemble HUD elements with clean layering (panel=100, head/bars=101, shadowed text=102+), keeping hotbar (x=140..340, y=220..270) and mobile top-center (y=0..24) clear.
 4. Run hud_inspect_budget and hud_validate (target designAudit.score >= 90), then studio_capture_preview with overlay: "safezones" followed by overlay: "none" to visually verify.`;
@@ -1160,6 +1206,8 @@ Start every multi-page GUI project with \`art_generate_ui_kit\` (\`attach_to_pro
 - Verify with \`studio_capture_preview(overlay: "safezones")\` and \`hud_validate\`.
 
 ## 3. Curated Theme Directions (\`art_generate_ui_kit\`)
+Do not guess the theme: \`gui_design_brief\` asks the user (form or chat) and returns it.
+0. **\`bedrock_ore\`:** The new Bedrock UI look: flat charcoal \`#313233\` / \`#48494a\`, 1 px dark outline \`#1e1e1f\`, square corners, green primary \`#3c8527\`, white text. Matches GUI Studio's own panels and UI Presets.
 1. **\`dark_fantasy\`:** Obsidian purple \`#0f0b1a\`, ornate gold trim \`#e2b959\`, corner gems, warm ivory text \`#f7f3e8\`.
 2. **\`cyberpunk\`:** Deep navy \`#09101d\`, chamfered corners + \`cyber_brackets\`, scanlines, electric cyan \`#22d3ee\` + rose danger \`#fb7185\`.
 3. **\`anime_glass\`:** Translucent slate frost \`#162038d9\`, soft sky border \`#93c5fd\`, pastel pink accent \`#f472b6\`, generous \`10-14px\` spacing.
@@ -1413,6 +1461,54 @@ async function attachArtwork(art, attach, extra = {}) {
 async function handleToolCall(name, args = {}) {
   switch (name) {
     // ───────── 1. Studio Live & Vision ─────────
+    case 'gui_design_brief': {
+      const ws = args.workspace === 'hud' ? 'hud' : 'gui';
+      const answers = { ...(args.answers && typeof args.answers === 'object' ? args.answers : {}) };
+      const askAll = args.ask_all !== false;
+      const mode = ['form', 'chat', 'none'].includes(args.ask) ? args.ask : 'auto';
+      const ready = (via, extra = {}) => ({ status: 'ready', via, spec: buildDesignSpec(answers, ws), ...extra });
+      let missing = missingQuestions(answers, ws, askAll);
+      if (!missing.length || mode === 'none') return ready(missing.length ? 'defaults' : 'answers');
+
+      let formNote = null;
+      if ((mode === 'auto' || mode === 'form') && canElicit()) {
+        try {
+          const intro = ws === 'hud' ? 'A few choices for your HUD' : 'A few choices for your menu';
+          const res = await sendServerRequest('elicitation/create', {
+            message: `${intro}${args.request ? ` ("${String(args.request).slice(0, 200)}")` : ''}. Pick what you like; anything left empty uses a sensible default.`,
+            requestedSchema: elicitationSchema(missing),
+          });
+          if (res && res.action === 'accept') {
+            Object.assign(answers, res.content || {});
+            return ready('form');
+          }
+          if (res && (res.action === 'decline' || res.action === 'cancel')) {
+            return {
+              status: res.action === 'decline' ? 'declined' : 'cancelled',
+              note: 'The user closed the form. Ask in chat only if they still want help choosing; otherwise call again with ask "none" to use defaults.',
+              questions: missing,
+              askInChat: chatQuestions(missing),
+            };
+          }
+          formNote = 'The form gave no answer, so ask in chat.';
+        } catch (err) {
+          formNote = `Form not shown (${err.message}), so ask in chat.`;
+        }
+      } else if (mode === 'form') {
+        formNote = 'This client cannot show forms (no elicitation support), so ask in chat.';
+      }
+      missing = missingQuestions(answers, ws, askAll);
+      return {
+        status: 'needs_answers',
+        via: 'chat',
+        ...(formNote ? { note: formNote } : {}),
+        instruction: 'Ask the user ALL of these in ONE message (keep the option lists short, in the user\'s language), wait for the reply, then call gui_design_brief again with answers. Do not build anything before that.',
+        askInChat: chatQuestions(missing),
+        questions: missing,
+        known: answers,
+      };
+    }
+
     case 'studio_status': {
       const st = await getLiveStatus();
       if (!st.live) {
@@ -1988,6 +2084,9 @@ async function handleToolCall(name, args = {}) {
       if (args.width !== undefined) m.width = Number(args.width);
       if (args.height !== undefined) m.height = Number(args.height);
       if (args.fullscreen !== undefined) m.fullscreen = !!args.fullscreen;
+      if (args.javaMode !== undefined) m.javaMode = args.javaMode === 'mouse' ? 'mouse' : 'hologram';
+      if (args.mouseClose !== undefined) m.mouseClose = String(args.mouseClose || 'Close');
+      if (args.mouseTitle !== undefined) m.mouseTitle = !!args.mouseTitle;
       if (args.backdrop !== undefined) m.backdrop = String(args.backdrop);
       if (args.backdrop_alpha !== undefined) m.backdropAlpha = Number(args.backdrop_alpha);
       if (args.refresh_ticks !== undefined) m.refreshTicks = Number(args.refresh_ticks);
@@ -2716,6 +2815,15 @@ async function handleMessage(msg) {
   const { id, method, params } = msg;
   const hasId = id !== undefined && id !== null;
 
+  // the client answering a request of ours (elicitation/create)
+  if (!method && hasId && serverPending.has(id)) {
+    const p = serverPending.get(id);
+    serverPending.delete(id);
+    if (msg.error) p.reject(new Error(msg.error.message || 'client error'));
+    else p.resolve(msg.result);
+    return;
+  }
+
   if (method === 'notifications/initialized' || method === 'notifications/cancelled') {
     return;
   }
@@ -2725,6 +2833,9 @@ async function handleMessage(msg) {
     if (method === 'initialize') {
       const reqVer = params?.protocolVersion;
       const protocolVersion = SUPPORTED_PROTOCOLS.includes(reqVer) ? reqVer : '2024-11-05';
+      clientState.capabilities = params?.capabilities || {};
+      clientState.protocolVersion = protocolVersion;
+      clientState.name = params?.clientInfo?.name || '';
       return sendResult(id, {
         protocolVersion,
         capabilities: {

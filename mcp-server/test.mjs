@@ -22,7 +22,7 @@ fs.writeFileSync(path.join(assetsDir, 'catalog.json'), JSON.stringify({
   items: [{ id: 'itemsadder:myshop:fire_sword', sourceId: 's1', provider: 'itemsadder', kind: 'item', name: 'Fire Sword', namespace: 'myshop', animations: [], hasModel: true }],
 }));
 
-function startClient(extraEnv = {}) {
+function startClient(extraEnv = {}, onServerRequest = null) {
   const proc = spawn(process.execPath, [path.join(HERE, 'index.mjs')], {
     env: {
       ...process.env,
@@ -47,6 +47,14 @@ function startClient(extraEnv = {}) {
       buf = buf.slice(nl + 1);
       if (!line) continue;
       const msg = JSON.parse(line);
+      if (msg.method && msg.id != null) {
+        // a request from the server to us (elicitation/create)
+        Promise.resolve(onServerRequest ? onServerRequest(msg) : null).then((result) => {
+          const reply = result && result.error ? { jsonrpc: '2.0', id: msg.id, error: result.error } : { jsonrpc: '2.0', id: msg.id, result: result || { action: 'cancel' } };
+          proc.stdin.write(JSON.stringify(reply) + '\n');
+        });
+        continue;
+      }
       const p = pending.get(msg.id);
       if (p) {
         pending.delete(msg.id);
@@ -302,6 +310,48 @@ async function runOfflineTests(client) {
   assert.ok(contrastRatio('#ffffff', '#0f0b1a') > 15, 'white on dark obsidian should have > 15:1 contrast');
   assert.ok(contrastRatio('#2a2a36', '#141720') < 2, 'dark gray on dark canvas should fail contrast');
 
+  // 4a. Design brief (this client has no elicitation -> questions for the chat)
+  const briefAsk = await client.callTool('gui_design_brief', { request: 'make me a shop' });
+  assert.equal(briefAsk.status, 'needs_answers');
+  assert.equal(briefAsk.via, 'chat');
+  assert.ok(briefAsk.questions.some((x) => x.key === 'purpose') && briefAsk.questions.some((x) => x.key === 'style'));
+  assert.match(briefAsk.askInChat, /bedrock_ore/);
+  const briefFormOnly = await client.callTool('gui_design_brief', { ask: 'form' });
+  assert.equal(briefFormOnly.status, 'needs_answers');
+  assert.match(briefFormOnly.note, /cannot show forms/);
+  const briefMin = await client.callTool('gui_design_brief', { answers: { purpose: 'shop' }, ask_all: false });
+  assert.deepEqual(briefMin.questions.map((x) => x.key), ['style']);
+  const briefReady = await client.callTool('gui_design_brief', {
+    answers: { purpose: 'shop', style: 'Cyber Punk', mood: 'techy', accent: '#ff4499', density: 'compact', size: 'big', platform: 'bedrock', motion: 'lively', notes: 'ores and gems' },
+  });
+  assert.equal(briefReady.status, 'ready');
+  assert.equal(briefReady.spec.theme, 'cyberpunk');
+  assert.equal(briefReady.spec.art_generate_ui_kit.accent_color, '#ff4499');
+  assert.equal(briefReady.spec.art_generate_ui_kit.panel_width, 400);
+  assert.equal(briefReady.spec.layout.columns, 6);
+  assert.equal(briefReady.spec.motion.menu.open, 'pop');
+  assert.match(briefReady.spec.layout.plan, /item cards/);
+  const briefMouse = await client.callTool('gui_design_brief', {
+    answers: { purpose: 'shop', style: 'bedrock_ore', mood: 'clean', accent: 'theme', density: 'balanced', size: 'medium', platform: 'java', javaMode: 'mouse', motion: 'none', notes: '' },
+    ask_all: false,
+  });
+  assert.equal(briefMouse.status, 'ready');
+  assert.equal(briefMouse.spec.answers.javaMode, 'mouse');
+  assert.deepEqual(briefMouse.spec.layout.menuSize, [388, 243]);
+  assert.match(briefMouse.spec.realMouseNotes, /javaMode="mouse"/);
+  const briefDefaults = await client.callTool('gui_design_brief', { ask: 'none', workspace: 'hud' });
+  assert.equal(briefDefaults.status, 'ready');
+  assert.equal(briefDefaults.spec.theme, 'bedrock_ore');
+  assert.deepEqual(briefDefaults.spec.layout.menuSize, [480, 270]);
+  const prompt = await client.rpc('prompts/get', { name: 'build_menu', arguments: { kind: 'warps' } });
+  assert.match(prompt.result.messages[0].content.text, /gui_design_brief/);
+
+  const oreProj = await client.callTool('create_project', { name: 'OreKitTest', namespace: 'orekit' });
+  const oreKit = await client.callTool('art_generate_ui_kit', { ...briefDefaults.spec.art_generate_ui_kit, project_id: oreProj._id });
+  assert.equal(oreKit.theme, 'bedrock_ore');
+  assert.ok(oreKit.availableThemes.includes('bedrock_ore'));
+  assert.ok(oreKit.pieces.button_normal.image_id);
+
   const kitProj = await client.callTool('create_project', { name: 'ProKitTest', namespace: 'prokit' });
   const kitRes = await client.callTool('art_generate_ui_kit', {
     theme: 'dark_fantasy',
@@ -465,6 +515,60 @@ async function runLiveBridgeMockTests() {
   }
 }
 
+/** A client that supports MCP elicitation: the brief is asked with a form */
+async function runElicitationTests() {
+  const seen = [];
+  let reply = { action: 'accept', content: { purpose: 'warps', style: 'bedrock_ore', accent: 'gold', density: 'spacious' } };
+  const client = startClient({}, (msg) => {
+    seen.push(msg);
+    return reply;
+  });
+  try {
+    const init = await client.rpc('initialize', {
+      protocolVersion: '2025-06-18',
+      capabilities: { elicitation: {} },
+      clientInfo: { name: 'form-client', version: '1.0.0' },
+    });
+    assert.equal(init.result.protocolVersion, '2025-06-18');
+    client.notify('notifications/initialized', {});
+
+    const ok = await client.callTool('gui_design_brief', { request: 'warp menu please' });
+    assert.equal(seen.length, 1);
+    assert.equal(seen[0].method, 'elicitation/create');
+    const schema = seen[0].params.requestedSchema;
+    assert.equal(schema.type, 'object');
+    assert.ok(schema.properties.style.enum.includes('bedrock_ore'));
+    assert.equal(schema.properties.style.enumNames.length, schema.properties.style.enum.length);
+    assert.ok(schema.required.includes('purpose'));
+    assert.match(seen[0].params.message, /warp menu please/);
+    assert.equal(ok.status, 'ready');
+    assert.equal(ok.via, 'form');
+    assert.equal(ok.spec.theme, 'bedrock_ore');
+    assert.equal(ok.spec.art_generate_ui_kit.accent_color, '#e8b52c');
+    assert.equal(ok.spec.layout.columns, 3);
+
+    // known answers are not asked again
+    await client.callTool('gui_design_brief', { answers: { purpose: 'shop', style: 'cozy_pixel' }, ask_all: false });
+    assert.equal(seen.length, 1, 'nothing missing -> no form');
+
+    reply = { action: 'decline' };
+    const no = await client.callTool('gui_design_brief', {});
+    assert.equal(no.status, 'declined');
+    assert.ok(no.askInChat.length > 0);
+
+    reply = { error: { code: -32601, message: 'not supported' } };
+    const broken = await client.callTool('gui_design_brief', {});
+    assert.equal(broken.status, 'needs_answers');
+    assert.match(broken.note, /not supported/);
+
+    const chatOnly = await client.callTool('gui_design_brief', { ask: 'chat' });
+    assert.equal(chatOnly.status, 'needs_answers');
+    assert.equal(seen.length, 3, 'ask "chat" never shows a form');
+  } finally {
+    client.proc.kill();
+  }
+}
+
 async function main() {
   const client = startClient();
   try {
@@ -472,6 +576,7 @@ async function main() {
   } finally {
     client.proc.kill();
   }
+  await runElicitationTests();
   await runLiveBridgeMockTests();
   fs.rmSync(tmpRoot, { recursive: true, force: true });
   console.log('MCP Server test passed: Unified HUD + GUI + Creative Art Engine + Live Bridge E2E verified.');

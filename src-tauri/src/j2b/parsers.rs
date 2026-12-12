@@ -100,6 +100,16 @@ pub fn discover_all(vfs: &mut PackVfs) -> DiscoveryOutput {
     }
 }
 
+/// Only the items the plugin configs declare (ItemsAdder / Nexo / Oraxen / CraftEngine), with their model,
+/// plus the sprite aliases needed to resolve it. Used by GUI Studio's plugin packs.
+pub fn discover_plugin_items(vfs: &PackVfs) -> (Vec<DiscoveredItem>, HashMap<String, String>) {
+    let mut ecosystems = BTreeSet::new();
+    let aliases = build_sprite_aliases(vfs, &mut ecosystems);
+    let mut items = Vec::new();
+    discover_plugin_yamls(vfs, &mut items, &mut BTreeMap::new(), &mut ecosystems, &mut Vec::new());
+    (items, aliases)
+}
+
 /* ───────────────────────── 1. Atlas Sprite Remapping ───────────────────────── */
 
 fn build_sprite_aliases(vfs: &PackVfs, ecosystems: &mut BTreeSet<String>) -> HashMap<String, String> {

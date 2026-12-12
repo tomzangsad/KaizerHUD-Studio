@@ -71,7 +71,7 @@ Visual **HUD Studio**, **GUI Studio**, **Dialogue Studio (DLG)**, and **J2B Java
 
 ## Local MCP Server (AI Assistant Integration)
 
-Use [mcp-server/README.md](mcp-server/README.md) to connect Antigravity, Claude Desktop, or Cursor directly to GUI Studio projects via MCP (`stdio` JSON-RPC 2.0, zero external npm dependencies).
+Use [mcp-server/README.md](mcp-server/README.md) to connect Claude (Desktop / Code), Google Antigravity, Gemini CLI or Cursor directly to GUI Studio projects via MCP (`stdio` JSON-RPC 2.0, zero external npm dependencies).
 
 ---
 
@@ -89,3 +89,10 @@ Use [mcp-server/README.md](mcp-server/README.md) to connect Antigravity, Claude 
 
 - **Source Code:** Licensed under the [GNU General Public License v3.0 (GPL-3.0)](LICENSE). If you modify and distribute this software or its plugins, you must release your modified source code under GPL-3.0 as well.
 - **Trademarks:** The names **KaizerHUD Studio**, **KaizerCore**, **KaizerExtension**, and **KaizerMC** refer to this official project. Forks should use a distinct name for modified distributions.
+
+## Credits
+
+- **GUI Studio → UI Presets** (buttons, panels, switches, sliders, icons): every picture is drawn by KaizerHUD Studio's own code (`ui/js/guistudio/gs_presets.js`, GPL-3.0). No image is copied from Minecraft or from other tools, and pictures you make with it are free to use in your packs. Their look follows the new Bedrock UI ("Ore UI") by Mojang Studios. The idea of a ready-made Ore UI preset list comes from [JSON-UI-Maker](https://github.com/SebTheSigma/JSON-UI-Maker) by SebTheSigma; thanks! None of its files are included, because that repository has no licence. You can still use its textures, or any other 9-slice PNG + `.json` textures you own, with **UI Presets → Imported → Import folder…**. Imported textures stay on your computer and keep their own licence.
+- **Icons:** Pixelarticons (MIT) and Pixel Icon Library by HackerNoon (CC BY 4.0) are built in. Online icons come from [Iconify](https://iconify.design) open-source sets, and their licence is shown when you pick one.
+- **Real mouse Java menus (Minecraft Dialog):** built from scratch in KaizerStudio and KaizerCore (GPL-3.0). The approach of drawing font-based menus with invisible click zones, click nonces, and screen-scale previews was inspired by [dialog-engine](https://github.com/resourcepack-ai/dialog-engine) (GPL-3.0); no code or artwork was copied.
+- KaizerHUD Studio is not affiliated with or endorsed by Mojang Studios or Microsoft. "Minecraft" is a trademark of Mojang Synergies AB.

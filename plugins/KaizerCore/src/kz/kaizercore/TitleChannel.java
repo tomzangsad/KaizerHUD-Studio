@@ -59,6 +59,7 @@ final class TitleChannel {
         boolean wantHudCached;
         boolean wantMapCached;
         boolean forceCheck = true;
+        volatile boolean menuHidden;
         // map (player thread only)
         String mapLast;
         long lastMapSig = Long.MIN_VALUE;
@@ -138,6 +139,32 @@ final class TitleChannel {
         }
     }
 
+    /** Temporarily hides KaizerHUD & minimap while a Bedrock fullscreen/Dynamic HUD menu is open. */
+    void setMenuHidden(Player p, boolean hidden) {
+        if (p == null) return;
+        State s = states.get(p.getUniqueId());
+        if (s == null) return;
+        if (s.menuHidden == hidden) return;
+        s.menuHidden = hidden;
+        if (hidden) {
+            s.queue.clear();
+            if (s.hudOn) {
+                for (String o : hud.offPayloads()) sendTitle(p, o);
+                s.hudOn = false;
+                s.sent.clear();
+                s.sentAt.clear();
+            }
+            if (s.mapLast != null && !HudMap.OFF.equals(s.mapLast)) {
+                sendSubtitle(p, HudMap.OFF);
+                s.mapLast = HudMap.OFF;
+            }
+        } else {
+            s.resend = true;
+            s.forceCheck = true;
+            s.lastMapSig = Long.MIN_VALUE;
+        }
+    }
+
     /** /kzbos: send the change at once */
     void hudChanged(Player p) { refresh(p); }
 
@@ -169,7 +196,7 @@ final class TitleChannel {
         if (stopped || !p.isOnline()) return;
         long t = ++s.tick;
         long now = System.currentTimeMillis();
-        boolean paused = now < s.pausedUntil;
+        boolean paused = s.menuHidden || now < s.pausedUntil;
         if (paused) {
             s.wasPaused = true;
             return;

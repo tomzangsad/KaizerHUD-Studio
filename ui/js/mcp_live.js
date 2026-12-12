@@ -164,7 +164,7 @@
             </div>
           </div>
           <div>
-            <div class="kz-upd-label" style="margin-bottom:6px">Client Configuration (<code>mcp_config.json</code> / Claude Desktop / Cursor):</div>
+            <div class="kz-upd-label" style="margin-bottom:6px">Client Configuration (Claude Desktop / Claude Code / Antigravity <code>mcp_config.json</code> / Gemini CLI <code>settings.json</code>):</div>
             <pre class="kz-mcp-pre" id="kz-mcp-snippet">${escHtml(snippet)}</pre>
             <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:6px;flex-wrap:wrap">
               <span class="kz-upd-msg muted" style="margin:0">Bundled automatically on this PC. Requires Node.js 18+ in PATH.</span>

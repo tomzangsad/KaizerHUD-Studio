@@ -17,7 +17,7 @@ The all-in-one server plugin for **KaizerHUD Studio** (Paper / Purpur / Folia `1
 | `plugins/KaizerCore/bedrockhex.json` | J2B Pack Converter (BedrockHex V2 manifest) |
 
 ## Commands
-- `/kcore open <menu> [player]`, `close`, `list`, `reload`, `fov`, `speed`, `link` · `unlink` · `live` (KaizerLive Sync) — `/kui` works too
+- `/kcore open <menu> [player]`, `close`, `list`, `reload`, `fov`, `speed`, `mousetest [small|medium|large]`, `link` · `unlink` · `live` (KaizerLive Sync) — `/kui` works too
 - `/kcore hud [toggle|reload|status]` — same as `/kzbos`
 - `/kcore minimap [on|off|status]`
 - `/kcore dlg start <id> [page] [player]` · `stop [player]` · `list` · `reload` — RPG dialogues from Dialogue Studio

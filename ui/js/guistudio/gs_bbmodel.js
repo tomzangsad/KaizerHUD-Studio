@@ -261,8 +261,10 @@
         const st = ensureGl();
         if (!st) return false;
         const { gl, cv } = st;
-        const W = Math.max(16, Math.min(512, Math.round(width)));
-        const H = Math.max(16, Math.min(512, Math.round(height)));
+        // at most 512 px, both sides made smaller by the same amount (or the model looks stretched)
+        const fit = Math.min(1, 512 / Math.max(width, height));
+        const W = Math.max(1, Math.round(width * fit));
+        const H = Math.max(1, Math.round(height * fit));
         if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
 
         const yaw = ((opts && opts.yaw != null) ? Number(opts.yaw) : 0) * DEG;
@@ -462,12 +464,33 @@
         return p;
     }
 
+    /** Item models read like the J2B converter does are drawn by its icon renderer (pose, light, rotated parts); once per model */
+    const j2bIcons = new WeakMap();
+    function j2bIcon(model) {
+        if (!j2bIcons.has(model)) {
+            const payload = { is2d: false, elements: model.elements, textures: model.textures, guiLight: model.guiLight, displayGui: model.gui || null };
+            j2bIcons.set(model, window.J2BRenderer.renderIconDataUrl(payload, 256).then(url => (url ? loadImg(url) : null)).catch(() => null));
+        }
+        return j2bIcons.get(model);
+    }
+
     async function drawModelToCanvas(model, canvas, opts) {
         if (!model || !canvas) return false;
         const ctx = canvas.getContext('2d');
         const W = canvas.width || 64, H = canvas.height || 64;
         const o = opts || {};
 
+        if (model.kind === 'mc_json' && model.guiLight && window.J2BRenderer && o.useGui !== false && !Number(o.angle)) {
+            const icon = await j2bIcon(model);
+            if (icon) {
+                const s = Math.min(W, H);
+                ctx.clearRect(0, 0, W, H);
+                ctx.imageSmoothingEnabled = s < icon.width;
+                ctx.imageSmoothingQuality = 'high';
+                ctx.drawImage(icon, (W - s) / 2, (H - s) / 2, s, s);
+                return true;
+            }
+        }
         if (model.kind === 'mc_json') {
             if ((!Array.isArray(model.elements) || !model.elements.length) && model.flatBytesB64) {
                 const img = await loadImg('data:image/png;base64,' + model.flatBytesB64);

@@ -49,7 +49,7 @@ final class CoreCommand implements TabExecutor {
             }
             case "reload" -> {
                 if (!admin) { sender.sendMessage(plugin.msg("no-permission")); return true; }
-                for (Player p : Bukkit.getOnlinePlayers()) if (plugin.java().isOpen(p)) plugin.close(p);
+                for (Player p : Bukkit.getOnlinePlayers()) if (plugin.javaMenuOpen(p)) plugin.close(p);
                 int n = plugin.reloadAll();
                 if (plugin.liveSync() != null) plugin.liveSync().start();
                 plugin.reloadHud();
@@ -82,6 +82,20 @@ final class CoreCommand implements TabExecutor {
                 double v = Math.max(0.2, Math.min(5, parse(args[1], 1)));
                 plugin.setSpeed(p, v);
                 sender.sendMessage(plugin.msg("speed-set", "%speed%", String.valueOf(v)));
+            }
+            case "bhudtest" -> {
+                if (!admin) { sender.sendMessage(plugin.msg("no-permission")); return true; }
+                Player target = target(sender, args, 1, admin);
+                if (target == null) return true;
+                if (plugin.bedrockHud() == null) {
+                    sender.sendMessage(Texts.component("&cBedrock HUD menus are not enabled (no Floodgate / Geyser)."));
+                    return true;
+                }
+                if (!plugin.isBedrock(target)) {
+                    sender.sendMessage(Texts.component("&eNote: &f" + target.getName() + " &7is not detected as a Bedrock player."));
+                }
+                plugin.bedrockHud().openPoc(target);
+                sender.sendMessage(Texts.component("&aOpened Bedrock Dynamic HUD POC for &f" + target.getName()));
             }
             case "hud" -> { return hud(sender, label, args, 1); }
             case "minimap", "map" -> {
@@ -303,6 +317,16 @@ final class CoreCommand implements TabExecutor {
                     default -> sender.sendMessage(Texts.component("&b/" + label + " dlg start <id> [page] [player] &8| &bstop [player] &8| &blist &8| &breload"));
                 }
             }
+            case "mousetest" -> {
+                if (!admin) { sender.sendMessage(plugin.msg("no-permission")); return true; }
+                if (!(sender instanceof Player p)) { sender.sendMessage(plugin.msg("players-only")); return true; }
+                JavaDialogs dlg = plugin.dialogs();
+                if (dlg == null) {
+                    sender.sendMessage(Texts.component("&cReal mouse menus need Paper 1.21.6+ (Dialog API not available on this server)."));
+                    return true;
+                }
+                dlg.openTest(p, args.length >= 2 ? args[1] : "small");
+            }
             default -> usage(sender, label);
         }
         return true;
@@ -379,7 +403,9 @@ final class CoreCommand implements TabExecutor {
     public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
         List<String> out = new ArrayList<>();
         if (args.length == 1 && !command.getName().equalsIgnoreCase("kzbos")) {
-            for (String s : List.of("open", "close", "dlg", "dialogue", "fov", "speed", "hud", "minimap", "trident", "hex", "list", "reload", "link", "unlink", "live")) if (s.startsWith(args[0].toLowerCase(Locale.ROOT))) out.add(s);
+            for (String s : List.of("open", "close", "mousetest", "dlg", "dialogue", "fov", "speed", "hud", "minimap", "trident", "hex", "list", "reload", "link", "unlink", "live")) if (s.startsWith(args[0].toLowerCase(Locale.ROOT))) out.add(s);
+        } else if (args.length == 2 && args[0].equalsIgnoreCase("mousetest")) {
+            for (String s : List.of("small", "medium", "large")) if (s.startsWith(args[1].toLowerCase(Locale.ROOT))) out.add(s);
         } else if (args.length == 2 && (args[0].equalsIgnoreCase("dlg") || args[0].equalsIgnoreCase("dialogue"))) {
             for (String s : List.of("start", "stop", "list", "reload")) if (s.startsWith(args[1].toLowerCase(Locale.ROOT))) out.add(s);
         } else if (args.length == 3 && (args[0].equalsIgnoreCase("dlg") || args[0].equalsIgnoreCase("dialogue")) && args[1].equalsIgnoreCase("start")) {

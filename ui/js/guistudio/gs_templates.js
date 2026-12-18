@@ -1236,9 +1236,32 @@
         g.imageSmoothingEnabled = false;
         const imgs = page.images || {};
         const imgOf = (id) => (id && imgs[id] && imgs[id].data) || null;
+        const byId = Object.create(null);
+        for (const el of (page.elements || [])) if (el && el.id) byId[el.id] = el;
         let bi = -1;
         for (const e of (page.elements || [])) {
             if (e.hidden) continue;
+            const par = e.parent && byId[e.parent] ? byId[e.parent] : null;
+            const pRot = par && Number(par.rotation) ? Number(par.rotation) : 0;
+            const eRot = Number(e.rotation) ? Number(e.rotation) : 0;
+            const alpha = (e.opacity != null && Number.isFinite(Number(e.opacity))) ? Math.max(0, Math.min(1, Number(e.opacity))) : 1;
+            const needSave = !!(pRot || eRot || alpha < 1);
+            if (needSave) {
+                g.save();
+                if (alpha < 1) g.globalAlpha = alpha;
+                if (pRot) {
+                    const pcx = (par.x + par.w / 2) * scale, pcy = (par.y + par.h / 2) * scale;
+                    g.translate(pcx, pcy);
+                    g.rotate((pRot * Math.PI) / 180);
+                    g.translate(-pcx, -pcy);
+                }
+                if (eRot) {
+                    const ecx = (e.x + e.w / 2) * scale, ecy = (e.y + e.h / 2) * scale;
+                    g.translate(ecx, ecy);
+                    g.rotate((eRot * Math.PI) / 180);
+                    g.translate(-ecx, -ecy);
+                }
+            }
             if (e.type === 'image' || e.type === 'button') {
                 if (e.type === 'button') bi++;
                 const isHov = e.type === 'button' && bi === hoverIndex;
@@ -1252,6 +1275,20 @@
                         g.drawImage(img, e.x * scale, e.y * scale, e.w * scale, e.h * scale);
                         g.imageSmoothingEnabled = false;
                     }
+                } else if (e.boxBg) {
+                    g.save();
+                    g.globalAlpha *= (e.boxBgAlpha != null ? Number(e.boxBgAlpha) : 0.92);
+                    g.fillStyle = e.boxBg;
+                    g.fillRect(e.x * scale, e.y * scale, e.w * scale, e.h * scale);
+                    g.restore();
+                    const bCol = (isHov && e.hoverBorder) ? e.hoverBorder : e.boxBorder;
+                    if (bCol) {
+                        const bw = Math.max(1, (e.boxBorderWidth || 1) * scale);
+                        g.strokeStyle = bCol;
+                        g.lineWidth = bw;
+                        g.strokeRect(e.x * scale + bw * 0.5, e.y * scale + bw * 0.5, e.w * scale - bw, e.h * scale - bw);
+                        g.lineWidth = 1;
+                    }
                 } else if (e.type === 'button') {
                     g.fillStyle = isHov ? 'rgba(255,255,255,.22)' : 'rgba(255,255,255,.08)';
                     g.fillRect(e.x * scale, e.y * scale, e.w * scale, e.h * scale);
@@ -1260,13 +1297,16 @@
                 }
                 if (e.type === 'button' && e.label) drawText(g, e.label, e.labelColor, e.x, e.y, e.w, e.h, 'center', scale, e.labelScale || 1);
             } else if (e.type === 'item') {
-                const src = GS.Items && GS.Items.url(e.item);
-                if (src) {
-                    const img = await new Promise(res => { const im = new Image(); im.onload = () => res(im); im.onerror = () => res(null); im.src = src; });
-                    if (img) g.drawImage(img, e.x * scale, e.y * scale, e.w * scale, e.h * scale);
-                } else {
-                    g.strokeStyle = 'rgba(120,200,255,.6)'; g.setLineDash([2, 2]);
-                    g.strokeRect(e.x * scale + 0.5, e.y * scale + 0.5, e.w * scale - 1, e.h * scale - 1); g.setLineDash([]);
+                if (String(e.item || '').trim().toLowerCase() === 'air') { /* empty slot */ }
+                else {
+                    const src = GS.Items && GS.Items.url(e.item);
+                    if (src) {
+                        const img = await new Promise(res => { const im = new Image(); im.onload = () => res(im); im.onerror = () => res(null); im.src = src; });
+                        if (img) g.drawImage(img, e.x * scale, e.y * scale, e.w * scale, e.h * scale);
+                    } else {
+                        g.strokeStyle = 'rgba(120,200,255,.6)'; g.setLineDash([2, 2]);
+                        g.strokeRect(e.x * scale + 0.5, e.y * scale + 0.5, e.w * scale - 1, e.h * scale - 1); g.setLineDash([]);
+                    }
                 }
             } else if (e.type === 'custom_model') {
                 const src = GS.CustomAssets && GS.CustomAssets.iconUrl(e.modelId);
@@ -1335,6 +1375,7 @@
             } else if (e.type === 'text') {
                 drawText(g, e.text, e.color, e.x, e.y, e.w, e.h, e.align, scale, e.scale || 1);
             }
+            if (needSave) g.restore();
         }
         return c;
     }

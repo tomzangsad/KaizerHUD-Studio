@@ -880,6 +880,13 @@
                 d.dataset.id = e._copyOf && !this.previewMode ? '' : e.id;
                 const eff = this.effectivePos(e);
                 Object.assign(d.style, { left: eff.x + 'px', top: eff.y + 'px', width: e.w + 'px', height: e.h + 'px', zIndex: i + 1 });
+                if (Math.abs(e.rotation || 0) > 1e-4) {
+                    d.style.transformOrigin = '50% 50%';
+                    d.style.transform = `rotate(${e.rotation}deg)`;
+                }
+                if (e.opacity != null && e.opacity < 0.999) {
+                    d.style.opacity = String(M.clamp(M.num(e.opacity, 1), 0, 1));
+                }
                 if (eff.area) {
                     const topC = Math.max(0, eff.area.y - eff.y);
                     const leftC = Math.max(0, eff.area.x - eff.x);
@@ -921,7 +928,18 @@
                     const hovId = tgOn ? e.hoverImage : (e.offHoverImage || e.offImage || e.hoverImage);
                     const url = (tgOn ? this.liveArt(e) : null) || this.imageUrl(normId);
                     if (url) d.style.backgroundImage = `url("${url}")`;
-                    else d.classList.add('no-image');
+                    else if (e.boxBg) {
+                        const hx = String(e.boxBg).replace('#', '').trim();
+                        const ba = M.clamp(M.num(e.boxBgAlpha, 0.94), 0, 1);
+                        if (/^[0-9a-f]{6}$/i.test(hx)) {
+                            const rv = parseInt(hx.slice(0, 2), 16), gv = parseInt(hx.slice(2, 4), 16), bv = parseInt(hx.slice(4, 6), 16);
+                            d.style.backgroundColor = `rgba(${rv},${gv},${bv},${ba})`;
+                        } else {
+                            d.style.backgroundColor = e.boxBg;
+                        }
+                        if (e.boxBorder) d.style.border = `${Math.max(1, M.num(e.boxBorderWidth, 1.5))}px solid ${e.boxBorder}`;
+                        d.style.boxSizing = 'border-box';
+                    } else d.classList.add('no-image');
                     const hov = mouseJava ? null : this.imageUrl(hovId);
                     if (hov) d.style.setProperty('--hover', `url("${hov}")`);
                     else d.classList.add('no-hover');
@@ -1343,17 +1361,12 @@
             Object.assign(c.style, { width: w + 'px', height: h + 'px', backgroundImage: `url("${url}")`, marginLeft: -M.int(p.cursor.hotX, 0) + 'px', marginTop: -M.int(p.cursor.hotY, 0) + 'px' });
         },
 
-        /** Pages whose Full screen differs from most of the others */
-        fullscreenOdd(m) {
-            const ms = this.project.menus;
-            const on = ms.filter(x => x.fullscreen).length;
-            return on > 0 && on < ms.length && !m.fullscreen;
+        /** Each page can use its own Full screen / Windowed / FOV setting independently */
+        fullscreenOdd() {
+            return false;
         },
-        fullscreenNotice(m) {
-            if (!this.fullscreenOdd(m)) return '';
-            const on = this.project.menus.filter(x => x.fullscreen).length;
-            return `<div class="gs-warnbox">⚠ The other ${on > 1 ? `${on} pages are` : 'page is'} full screen, this one is not — players would see the size jump when they switch pages.
-                <div class="gs-row-actions"><button class="ghost-btn small" data-action="fs-this">Make this page full screen</button><button class="ghost-btn small" data-action="fs-all">All pages full screen</button></div></div>`;
+        fullscreenNotice() {
+            return '';
         },
 
         renderPages() {
@@ -1836,6 +1849,7 @@
                 h += `<div class="gs-section">`;
                 h += this.field('Name', 'name', e.name, { wide: true });
                 h += `<div class="gs-grid4">${this.field('X', 'x', e.x, { type: 'number' })}${this.field('Y', 'y', e.y, { type: 'number' })}${this.field('W', 'w', e.w, { type: 'number', min: 1 })}${this.field('H', 'h', e.h, { type: 'number', min: 1 })}</div>`;
+                h += `<div class="gs-grid3">${this.field('Rotation (°)', 'rotation', e.rotation || 0, { type: 'number', step: 1, min: -180, max: 180 })}${this.field('Opacity', 'opacity', e.opacity == null ? 1 : e.opacity, { type: 'number', step: 0.05, min: 0, max: 1 })}${this.field('Parent ID', 'parent', e.parent || '', { placeholder: 'card_id' })}</div>`;
                 h += this.field('Lock on canvas (prevent accidental drag)', 'locked', !!e.locked, { type: 'checkbox' });
                 h += `</div>`;
                 if (e.type === 'image' || e.type === 'button') h += this.panelPropsHtml(e);
@@ -2002,6 +2016,11 @@
                 h += `<div class="gs-section"><div class="gs-sec-head">Click / Submit Actions</div>
                       ${GS.ActionBuilder ? GS.ActionBuilder.renderHtml(e, this) : this.field('Actions', 'actions', (e.actions || []).join('\n'), { type: 'textarea', rows: 4 })}
                       ${e.type === 'button' ? this.field('Close the menu after clicking', 'closeOnClick', !!e.closeOnClick, { type: 'checkbox' }) : ''}</div>`;
+                if (e.type === 'button') {
+                    h += `<div class="gs-section"><div class="gs-sec-head">Hover Preview Actions (Java Hologram)</div>
+                          ${this.field('On Hover (one per line)', 'hoverActions', (e.hoverActions || []).join('\n'), { type: 'textarea', rows: 2, placeholder: 'set:hover_bonus=+10% AREA' })}
+                          ${this.field('On Unhover (one per line)', 'unhoverActions', (e.unhoverActions || []).join('\n'), { type: 'textarea', rows: 2, placeholder: 'set:hover_bonus=' })}</div>`;
+                }
             } else if (tab === 'effects') {
                 const scrollAreas = e.type !== 'scroll_area' ? this.menu().elements.filter(x => x.type === 'scroll_area') : [];
                 if (scrollAreas.length) {
@@ -2154,12 +2173,14 @@
                   </div>
                   <div class="gs-hint">${isMouse ? 'On Real mouse pages the mouse wheel scrolls the window itself — use buttons with <code>next</code> / <code>prev</code> / <code>open:&lt;id&gt;</code>.' : 'Java players can scroll the mouse wheel to turn pages, or use buttons with <code>next</code> / <code>prev</code> / <code>open:&lt;id&gt;</code>.'}</div>
                 </div>
-                <div class="gs-section"><div class="gs-sec-head">Full screen</div>
-                  ${isMouse ? '' : this.fullscreenNotice(m)}
-                  ${this.field('Full screen on Java (as big as the screen allows)', 'menu.fullscreen', !!m.fullscreen, { type: 'checkbox', off: isMouse ? 'Real mouse pages always open in a game window.' : '' })}
-                  <div class="gs-hint">Java: the menu fills about 94% of the screen height (16:9 menus fill the width too) and everything around it is dimmed. Bedrock is sized on its own: pages bigger than 480 × 270 are shrunk to fit Bedrock screens.</div>
+                <div class="gs-section"><div class="gs-sec-head">Display, FOV &amp; Keybinds (this page only)</div>
+                  ${this.field('Full screen on Java (this page only)', 'menu.fullscreen', !!m.fullscreen, { type: 'checkbox', off: isMouse ? 'Real mouse pages always open in a game window.' : '' })}
+                  ${this.field('Lock FOV / Fixed size (ignore player FOV 30–110)', 'menu.fovLock', !!m.fovLock, { type: 'checkbox', off: isMouse ? 'Real mouse uses native GUI scale.' : '' })}
+                  ${this.field('Hide Vanilla HUD on Java (Hotbar / Hearts / Crosshair)', 'menu.hideVanillaHud', !!m.hideVanillaHud, { type: 'checkbox', off: isMouse ? 'Real mouse already dims screen.' : '' })}
+                  <div class="gs-hint">Each page keeps its own Full screen / Windowed, FOV Lock, and HUD settings independently. Locking FOV includes Core Shaders in the exported Java pack.</div>
                   <div class="gs-grid2">${this.field('Backdrop colour', 'menu.backdrop', m.backdrop || '#000000', { type: 'color', off: bdOff, tag: bdTag })}${this.field('Backdrop opacity', 'menu.backdropAlpha', m.backdropAlpha, { type: 'number', step: 0.05, min: 0, max: 1, off: bdOff, tag: bdTag })}</div>
                   ${this.field('Dim the screen on Bedrock too', 'menu.bedrockBackdrop', !!m.bedrockBackdrop, { type: 'checkbox' })}
+                  ${!isMouse ? this.field('Keyboard bindings (one per line: key = action)', 'menu.keybinds', Object.entries(m.keybinds || {}).flatMap(([kb, arr]) => (Array.isArray(arr) ? arr : [arr]).map(v => kb + ' = ' + v)).join('\n'), { type: 'textarea', rows: 3, placeholder: 'a = prev\nd = next\nspace = close' }) : ''}
                 </div>
                 <div class="gs-section"><div class="gs-sec-head gs-head-row"><span>Opening${isMouse ? '<span class="gs-tag">Bedrock only</span>' : ''}</span><button class="ghost-btn small" data-action="play-motion" title="Play in preview (P)"><svg><use href="#g-play"/></svg><span>Play</span></button></div>
                   ${this.field('Whole menu', 'menu.motion.open', mo.open, { type: 'select', options: GS.Motion.options(GS.Motion.OPEN) })}
@@ -2280,6 +2301,19 @@
                         if (dx || dy) GS.toast('Content moved to stay in the middle');
                     }
                 } else if (k === 'fullscreen') m.fullscreen = !!val;
+                else if (k === 'fovLock') m.fovLock = !!val;
+                else if (k === 'hideVanillaHud') m.hideVanillaHud = !!val;
+                else if (k === 'keybinds') {
+                    m.keybinds = {};
+                    String(val || '').split(/\r?\n/).forEach(line => {
+                        const eq = line.indexOf('=');
+                        const kb = eq > 0 ? line.slice(0, eq).trim().toLowerCase() : '';
+                        const act = eq > 0 ? line.slice(eq + 1).trim() : '';
+                        if (/^[a-z0-9_]{1,16}$/.test(kb) && act) {
+                            (m.keybinds[kb] = m.keybinds[kb] || []).push(act);
+                        }
+                    });
+                }
                 else if (k === 'bedrockBackdrop') m.bedrockBackdrop = !!val;
                 else if (k === 'backdropAlpha') m.backdropAlpha = M.clamp(M.num(val, 0.6), 0, 1);
                 else if (k === 'refreshTicks') m[k] = Math.max(0, M.int(val, 20));
@@ -2503,7 +2537,13 @@
             else if (key === 'toggleVar' || key === 'togglePapi') { e[key] = String(val || '').trim(); this.changed(); this.renderProps(); return; }
             else if (key === 'toggleOnValue') { e.toggleOnValue = String(val || '').trim(); }
             else if (key === 'toggleDefault') { e.toggleDefault = !!val; }
-            else if (key === 'actions' || key === 'onActions' || key === 'offActions') e[key] = String(val).split('\n').map(s => s.trim()).filter(Boolean);
+            else if (key === 'rotation') { e.rotation = M.clamp(M.num(val, 0), -180, 180); }
+            else if (key === 'opacity') { e.opacity = M.clamp(M.num(val, 1), 0, 1); }
+            else if (key === 'parent') { e.parent = String(val || '').trim(); }
+            else if (key === 'boxBgAlpha') { e.boxBgAlpha = M.clamp(M.num(val, 0.94), 0, 1); }
+            else if (key === 'boxBorderWidth') { e.boxBorderWidth = M.clamp(M.num(val, 1.5), 0.5, 8); }
+            else if (key === 'boxBg' || key === 'boxBorder' || key === 'hoverBorder') { e[key] = String(val || '').trim(); }
+            else if (key === 'actions' || key === 'onActions' || key === 'offActions' || key === 'hoverActions' || key === 'unhoverActions') e[key] = String(val).split('\n').map(s => s.trim()).filter(Boolean);
             else e[key] = val;
             this.changed();
         },
@@ -2714,10 +2754,14 @@
             const btn = e.type === 'button';
             const seg = `<div class="gs-seg gs-lookseg${btn ? ' five' : ''}">${[['panel', btn ? 'Button' : 'Panel'], ['shape', 'Shape'], ['icon', 'Icon'], ['picture', 'Picture']].concat(btn ? [['none', 'None']] : []).map(([v, l]) => `<button type="button" class="${is === v ? 'active' : ''}" data-look="${v}">${l}</button>`).join('')}</div>`;
             const px = window.KzPixelStudio ? '<button type="button" class="ghost-btn block" data-action="pixel-edit" title="Redraw it pixel by pixel in Pixel Studio">Edit pixels…</button>' : '';
-            if (is === 'shape' || is === 'icon') return `<div class="gs-section"><div class="gs-sec-head">Look</div>${seg}<button type="button" class="ghost-btn block" data-action="edit-gen">Edit ${is}…</button>${px}</div>`;
-            if (is === 'none' && Pr) return `<div class="gs-section"><div class="gs-sec-head">Look</div>${seg}<div class="gs-hint">See-through: only the label shows. Good for a click area over a picture.</div></div>`;
+            const boxSection = `<div class="gs-section"><div class="gs-sec-head">Box Fill &amp; Border (zero-RP card / optional)</div>
+                  <div class="gs-grid3">${this.field('Fill (hex)', 'boxBg', e.boxBg || '', { placeholder: '#121826' })}${this.field('Border (hex)', 'boxBorder', e.boxBorder || '', { placeholder: '#38bdf8' })}${btn ? this.field('Hover border', 'hoverBorder', e.hoverBorder || '', { placeholder: '#fde047' }) : '<div></div>'}</div>
+                  <div class="gs-grid2">${this.field('Fill alpha', 'boxBgAlpha', e.boxBgAlpha == null ? 0.94 : e.boxBgAlpha, { type: 'number', step: 0.05, min: 0, max: 1 })}${this.field('Border width', 'boxBorderWidth', e.boxBorderWidth == null ? 1.5 : e.boxBorderWidth, { type: 'number', step: 0.25, min: 0.5, max: 8 })}</div>
+                </div>`;
+            if (is === 'shape' || is === 'icon') return `<div class="gs-section"><div class="gs-sec-head">Look</div>${seg}<button type="button" class="ghost-btn block" data-action="edit-gen">Edit ${is}…</button>${px}</div>${boxSection}`;
+            if (is === 'none' && Pr) return `<div class="gs-section"><div class="gs-sec-head">Look</div>${seg}<div class="gs-hint">See-through: only the label shows (unless Box Fill is set below).</div></div>${boxSection}`;
             if (!Pr || is !== 'panel') return `<div class="gs-section"><div class="gs-sec-head">Look</div>${Pr ? seg : ''}${this.imagePicker('Picture', 'image', e.image)}${btn ? this.imagePicker('Hover picture', 'hoverImage', e.hoverImage, GS.Mouse && GS.Mouse.isMouse(this.menu()) ? { tag: 'Bedrock only' } : null) : ''}
-                  <button class="ghost-btn block" data-action="fit-image">Size to picture</button>${e.image ? px : ''}</div>`;
+                  <button class="ghost-btn block" data-action="fit-image">Size to picture</button>${e.image ? px : ''}</div>${boxSection}`;
             const o = e.gen.opts, K = Pr.KINDS[o.kind];
             let h = '<div class="gs-section"><div class="gs-sec-head">Look</div>' + seg;
             if (o.kind !== 'icon') {
@@ -3324,7 +3368,9 @@
             const cur = this.menu();
             const m = M.newMenu(id, 'New Menu');
             m.width = cur.width; m.height = cur.height;
-            m.fullscreen = !!cur.fullscreen;
+            m.fullscreen = false;
+            m.fovLock = false;
+            m.hideVanillaHud = false;
             m.javaMode = cur.javaMode === 'mouse' ? 'mouse' : 'hologram';
             m.mouseClose = cur.mouseClose || 'Close';
             m.mouseTitle = !!cur.mouseTitle;
@@ -4478,7 +4524,7 @@
                 const d = mo.els.get(e.id);
                 if (!d) return;
                 const c = mo.clips.elements[e.id] || {};
-                let st = Mo.rest();
+                let st = Object.assign(Mo.rest(), { rot: e.rotation || 0, alpha: (e.opacity == null ? 1 : e.opacity) * 100 });
                 if (c.intro) st = Mo.combine(st, Mo.sample(c.intro, t));
                 if (c.loop && t >= c.loop.delay) st = Mo.combine(st, Mo.sample(c.loop, t));
                 if (c.hover) {
@@ -4551,7 +4597,7 @@
             const cur = this.menu();
             const id = this.uniqueMenuId(title.trim());
             const m = M.newMenu(id, title.trim());
-            m.width = cur.width; m.height = cur.height; m.fullscreen = !!cur.fullscreen;
+            m.width = cur.width; m.height = cur.height; m.fullscreen = false; m.fovLock = false; m.hideVanillaHud = false;
             m.javaMode = cur.javaMode === 'mouse' ? 'mouse' : 'hologram';
             m.mouseClose = cur.mouseClose || 'Close';
             m.mouseTitle = !!cur.mouseTitle;

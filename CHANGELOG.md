@@ -2,6 +2,58 @@
 
 > เริ่มไฟล์นี้ 2026-11-23 (ก่อนหน้านี้บันทึกอยู่ใน `HANDOFF.md` และ `docs/*.md`)
 
+## v1.2.7 (2026-12-18)
+
+### English
+
+#### Plugins Updated
+- **Updated `KaizerConverter-1.0.4.jar`**, **`KaizerCore-1.1.6.jar`**, **`KaizerExtension-1.0.5.jar`**, and **`KaizerProxy-1.0.2.jar`**
+- **Upgrade note:** update `KaizerConverter 1.0.4`, `KaizerCore 1.1.6`, and `KaizerExtension 1.0.5` together, then run `/kconvert force` and restart so furniture `ItemDisplayTransform.FIXED` (`kaizer:mode = 4`) and 2D bow animations take effect.
+
+#### Desktop Studio & macOS Universal Support
+- **macOS Universal Binary (`Apple Silicon + Intel`)**: configured `tauri.conf.json` (`dmg`, `app`, ad-hoc `signingIdentity: "-"`, `minimumSystemVersion: "10.15"`), added `build-desktop-macos` (`universal-apple-darwin`) to the GitHub Release workflow, and added `darwin-aarch64` / `darwin-x86_64` to the auto-updater manifest (`latest.json`).
+- **GUI Studio — Skill Card Deck & Fan-Group Reflow**: added `skill_card_deck` template set, curved fan-group reflow, fullscreen solid dark backdrop, rotation baking, and `0.48` tiny-text kinds (`l`/`x`/`y`) in `ui/kz_bhud.json`.
+
+#### KaizerCore 1.1.6 & KaizerExtension 1.0.5 & KaizerProxy 1.0.2
+- **Fixed — Bedrock Dynamic HUD (`BedrockHudMenus`) freeze/lockup after repeated clicks**: replaced 0ms Netty `fastRearm` with single-flight 2-tick `scheduleClickForm`, added `GeyserFormBridge` (executes `sendForm` / `closeForm` on Geyser's own event loop for thread-safe `FormCache`), added `USER_BUSY` retry based on `lastFormSentAtMs`, orphan HUD watchdog (`hasFormOpen()` + 2s timeout), exception/nav guards, and Shift emergency escape.
+- **Fixed — Missing tiny labels in Bedrock Dynamic HUD when mixing old packs**: `BedrockHudMenus` detects outdated `ui/kz_bhud.json` packs lacking `l`/`x`/`y` at startup, warns with filenames, and automatically falls back to `t`/`c`/`r` small text.
+- **Fixed — Bedrock `item_display` furniture sinking 0.5 blocks**: `KaizerExtension` extends `kaizer:mode` to `0..4`, and `KaizerCore` (`BedrockDisplayBridge`) reads Java metadata index `24` (`ItemDisplayTransform.FIXED`) and sends `kaizer:mode = 4`.
+- **Fixed — Bedrock ModelEngine mount riding & ground shadow, plus mob head GUI icons**: updated `BedrockDisplayBridge` / `BedrockModelBridge` and added `dragon_head` / skull fallbacks in `Items.java`.
+- **Removed Java off-hand Minimap (`JavaMinimap.java`)**: HUD Minimap and GUI World Map continue working normally.
+- **Updated API targets**: bumped PacketEvents (`2.15.1`) and Geyser API (`2.12.2-SNAPSHOT`) across `KaizerCore`, `KaizerExtension`, and `KaizerProxy`.
+
+#### KaizerConverter 1.0.4
+- **Fixed — `item_display` FIXED pose (`tp_d`)**: `AttachableBuilder` & `J2BPackBuilder` map `display.fixed` to `thirdperson_display_fixed` when `q.property('kaizer:mode') == 4`.
+- **Fixed — Missing `.bbmodel` hidden-group bones (e.g. `krokmou` head)**: `BbModelConverter` preserves cubes inside Blockbench hidden groups while still skipping individually hidden cubes inside visible groups.
+- **Fixed — 3D Elytra rendering as 2D on pedestals/in hand**: generates 3D item attachables for 3D Elytras alongside chest-worn `ew_*.geo.json`.
+- **Fixed — ItemsAdder v2/v3 armor sets (`armors_rendering`)**: `IaArmorIndex` now resolves `textures/`, `resourcepack/<ns>/textures/`, and `resourcepack/assets/<ns>/textures/` in both modern and legacy loops.
+- **Fixed — 2D handheld weapons & 2D bow pull animations**: auto-enables `display_handheld` for weapon/tool base materials, adds standard-cube `geometry.kaizer.bow_2d` + `controller.render.kaizer_j2b_bow_2d` pull frames, and auto-increments `manifest.json` patch version on `/kconvert` so Bedrock never caches stale packs.
+
+### ภาษาไทย
+
+#### ปลั๊กอินที่อัปเดตในเวอร์ชันนี้
+- **อัปเดต `KaizerConverter-1.0.4.jar`**, **`KaizerCore-1.1.6.jar`**, **`KaizerExtension-1.0.5.jar`** และ **`KaizerProxy-1.0.2.jar`**
+- **หมายเหตุการอัปเดต:** กรุณาอัปเดต `KaizerConverter 1.0.4`, `KaizerCore 1.1.6` และ `KaizerExtension 1.0.5` คู่กัน แล้วสั่ง `/kconvert force` + รีสตาร์ทเซิร์ฟ เพื่อให้แก้เฟอร์นิเจอร์จมดิน (`kaizer:mode = 4`) และแอนิเมชันธนู 2D ทำงานครบ
+
+#### Desktop Studio & รองรับ macOS Universal
+- **รองรับ macOS Universal (`Apple Silicon + Intel`)**: ตั้งค่า `tauri.conf.json` (`dmg`, `app`, ad-hoc `signingIdentity: "-"`, `minimumSystemVersion: "10.15"`), เพิ่ม job `build-desktop-macos` (`universal-apple-darwin`) ใน GitHub Release workflow และเพิ่ม `darwin-aarch64` / `darwin-x86_64` ใน `latest.json`
+- **GUI Studio — Skill Card Deck & Fan-Group Reflow**: เพิ่มเทมเพลต `skill_card_deck`, ระบบเรียงการ์ดโค้ง (fan-group), พื้นหลังมืดเต็มจอ, การหมุนภาพตอน bake และตัวอักษรขนาดเล็ก `0.48` (`l`/`x`/`y`) ใน `ui/kz_bhud.json`
+
+#### KaizerCore 1.1.6, KaizerExtension 1.0.5 และ KaizerProxy 1.0.2
+- **แก้ — GUI BossBar (`BedrockHudMenus`) ค้าง/กดออกไม่ได้หลังคลิกไปมาสักพัก**: ยกเลิก `fastRearm` 0ms บน Netty thread เปลี่ยนเป็น `scheduleClickForm` แบบ single-flight หน่วง 2 tick, เพิ่ม `GeyserFormBridge` รัน `sendForm`/`closeForm` บน Geyser event loop โดยตรง (กัน `FormCache` ชน thread), เพิ่ม retry `USER_BUSY` ตามเวลาส่งฟอร์มล่าสุด, Watchdog ตรวจฟอร์มค้างทุก 1 วิ (`hasFormOpen()`), `try/catch` และกด Shift เคลียร์ฉุกเฉิน
+- **แก้ — ข้อความขนาดเล็กหายใน Bedrock Dynamic HUD เมื่อมีแพ็กเก่าทับ**: `BedrockHudMenus` ตรวจจับแพ็กที่มี `ui/kz_bhud.json` รุ่นเก่าตอนเปิดเซิร์ฟ แจ้ง `WARN` และ fallback ไปใช้ขนาด `t`/`c`/`r` อัตโนมัติ
+- **แก้ — เฟอร์นิเจอร์ `item_display` จมดิน 0.5 บล็อกบน Bedrock**: `KaizerExtension` ขยาย `kaizer:mode` เป็น `0..4` และ `KaizerCore` อ่าน metadata index `24` (`ItemDisplayTransform.FIXED`) ส่ง `kaizer:mode = 4`
+- **แก้ — การขี่สัตว์/มังกร ModelEngine, เงาโมเดลจมดินดำ และไอคอนหัวม็อบใน GUI**: อัปเดต `BedrockDisplayBridge` / `BedrockModelBridge` และเพิ่ม fallback `dragon_head`/หัวม็อบใน `Items.java`
+- **ลบแผนที่ถือมือซ้ายฝั่ง Java (`JavaMinimap.java`)**: Minimap ใน HUD และ World Map ใน GUI ยังทำงานต่อได้ตามปกติ
+- **อัปเดต API**: รองรับ PacketEvents `2.15.1` และ Geyser API `2.12.2-SNAPSHOT`
+
+#### KaizerConverter 1.0.4
+- **แก้ — เฟอร์นิเจอร์ `item_display` โหมด FIXED (`tp_d`)**: `AttachableBuilder` & `J2BPackBuilder` นำ `display.fixed` มาใช้ใน `thirdperson_display_fixed` เมื่อ `q.property('kaizer:mode') == 4`
+- **แก้ — โมเดล `.bbmodel` หัวหายเมื่อซ่อน Group ใน Blockbench (เช่น `krokmou`)**: `BbModelConverter` คง cube ใน hidden group ไว้ แต่ยังข้าม cube เดี่ยวที่ซ่อนใน group ปกติ
+- **แก้ — 3D Elytra ขึ้นเป็น 2D บนแท่นโชว์/ในมือ**: สร้าง 3D item attachable ให้ 3D Elytra คู่กับ `ew_*.geo.json` ตอนสวมหลัง
+- **แก้ — ชุดเกราะ ItemsAdder รุ่นเก่า (`armors_rendering`) แปลงไม่ครบ**: ขยาย `IaArmorIndex` รองรับครบทั้งโครงสร้าง IA v2/v3/v4 ทั้งลูป modern และ legacy
+- **แก้ — อาวุธ 2D ถือตะแคง & ธนู 2D ไม่มีแอนิเมชันง้าง**: ตั้ง `display_handheld` อัตโนมัติสำหรับอาวุธ/เครื่องมือ 2D, เพิ่ม `geometry.kaizer.bow_2d` + `controller.render.kaizer_j2b_bow_2d` สำหรับเฟรมง้างธนู และ auto-bump patch version ใน `manifest.json` ทุกครั้งที่ `/kconvert`
+
 ## v1.2.6 (2026-12-16)
 
 ### English

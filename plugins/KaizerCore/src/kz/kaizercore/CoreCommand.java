@@ -97,6 +97,16 @@ final class CoreCommand implements TabExecutor {
                 plugin.bedrockHud().openPoc(target);
                 sender.sendMessage(Texts.component("&aOpened Bedrock Dynamic HUD POC for &f" + target.getName()));
             }
+            case "cardtest" -> {
+                if (!admin) { sender.sendMessage(plugin.msg("no-permission")); return true; }
+                if (!(sender instanceof Player p)) { sender.sendMessage(plugin.msg("players-only")); return true; }
+                String mode = args.length >= 2 ? args[1].toLowerCase(Locale.ROOT) : "";
+                boolean cleanHud = "clean".equals(mode);
+                boolean windowed = "window".equals(mode);
+                plugin.cardDeckPoc().open(p, cleanHud, windowed);
+                String tag = cleanHud ? " &e(clean HUD + FOV-lock)" : windowed ? " &b(floating window + FOV-lock)" : " &a(fullscreen + FOV-lock)";
+                sender.sendMessage(Texts.component("&aOpened Card-Deck GUI POC" + tag + "&7. Hold Sneak to close."));
+            }
             case "hud" -> { return hud(sender, label, args, 1); }
             case "minimap", "map" -> {
                 HudMap mm = plugin.hudMap();
@@ -125,7 +135,7 @@ final class CoreCommand implements TabExecutor {
                 boolean on = args.length >= 2 ? !args[1].equalsIgnoreCase("off") : !mm.isOn(p);
                 mm.setOn(p, on);
                 sender.sendMessage(Texts.component(on
-                        ? "&aMinimap on." + (plugin.isBedrock(p) ? "" : " &7(It shows for Bedrock players.)")
+                        ? "&aMinimap on." + (plugin.isBedrock(p) || JavaHudMap.drawing(p) ? "" : " &7(Shown when a Minimap element is added to your HUD or GUI.)")
                         : "&7Minimap off. &f/" + label + " minimap&7 turns it back on."));
             }
             case "link" -> {
@@ -472,7 +482,9 @@ final class CoreCommand implements TabExecutor {
     public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
         List<String> out = new ArrayList<>();
         if (args.length == 1 && !command.getName().equalsIgnoreCase("kzbos")) {
-            for (String s : List.of("open", "close", "addons", "mousetest", "dlg", "dialogue", "fov", "speed", "hud", "minimap", "trident", "hex", "list", "reload", "link", "unlink", "live")) if (s.startsWith(args[0].toLowerCase(Locale.ROOT))) out.add(s);
+            for (String s : List.of("open", "close", "addons", "mousetest", "cardtest", "dlg", "dialogue", "fov", "speed", "hud", "minimap", "trident", "hex", "list", "reload", "link", "unlink", "live")) if (s.startsWith(args[0].toLowerCase(Locale.ROOT))) out.add(s);
+        } else if (args.length == 2 && args[0].equalsIgnoreCase("cardtest")) {
+            for (String s : List.of("clean", "window")) if (s.startsWith(args[1].toLowerCase(Locale.ROOT))) out.add(s);
         } else if (args.length == 2 && (args[0].equalsIgnoreCase("addons") || args[0].equalsIgnoreCase("addon"))) {
             for (String s : List.of("list", "reload", "info")) if (s.startsWith(args[1].toLowerCase(Locale.ROOT))) out.add(s);
         } else if (args.length == 3 && (args[0].equalsIgnoreCase("addons") || args[0].equalsIgnoreCase("addon"))

@@ -24,7 +24,6 @@ import java.util.concurrent.ConcurrentHashMap;
  * </ul>
  * BetterHud may ask from any thread and every tick: the rows are worked out on the main thread every
  * {@code minimap.java.hud-interval-ticks} for the players it asked about, and the answer is the last result.
- * A player BetterHud asked about in the last few seconds gets no off-hand map (JavaMinimap).
  */
 final class JavaHudMap {
 
@@ -76,7 +75,7 @@ final class JavaHudMap {
 
     void forget(UUID id) { views.remove(id); }
 
-    /** BetterHud asked for this player's map lately: it draws the map, so no off-hand map */
+    /** BetterHud asked for this player's map lately */
     static boolean drawing(Player p) {
         JavaHudMap m = current;
         if (m == null) return false;

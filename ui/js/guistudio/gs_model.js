@@ -72,6 +72,21 @@
         return out;
     }
 
+    /** { key: [action, ...] } for keyboard bindings on Java hologram pages */
+    function cleanKeybinds(v) {
+        const out = {};
+        if (v && typeof v === 'object' && !Array.isArray(v)) {
+            Object.entries(v).forEach(([k, x]) => {
+                const nk = String(k || '').trim().toLowerCase();
+                if (!/^[a-z0-9_]{1,16}$/.test(nk)) return;
+                const list = Array.isArray(x) ? x : [x];
+                const cleaned = list.map(s => String(s == null ? '' : s).trim()).filter(Boolean);
+                if (cleaned.length) out[nk] = cleaned;
+            });
+        }
+        return out;
+    }
+
     function newMenu(id, title) {
         return {
             id: id || 'main',
@@ -83,6 +98,9 @@
             openSound: '',
             // Java: size the menu to (almost) the whole screen and dim everything around it
             fullscreen: true,
+            fovLock: false,
+            hideVanillaHud: false,
+            keybinds: {},
             // Java display mode: 'hologram' (default) or 'mouse' (Minecraft Dialog window, 1.21.6+)
             javaMode: 'hologram',
             mouseClose: 'Close',
@@ -137,15 +155,16 @@
     }
 
     function newElement(type, menu) {
-        const base = { id: uid(type[0]), type, name: '', x: 0, y: 0, w: 32, h: 16, hidden: false, locked: false, scrollGroup: '', visibility: [], motion: GS.Motion.elementDefaults(type) };
+        const base = { id: uid(type[0]), type, name: '', x: 0, y: 0, w: 32, h: 16, rotation: 0, opacity: 1, parent: '', fanGroup: '', hidden: false, locked: false, scrollGroup: '', visibility: [], motion: GS.Motion.elementDefaults(type) };
         if (type === 'image') {
             // frames: more pictures after `image` that play as an animation, fps frames a second
-            Object.assign(base, { w: 64, h: 64, image: null, frames: [], fps: 8 });
+            Object.assign(base, { w: 64, h: 64, image: null, frames: [], fps: 8, boxBg: '', boxBgAlpha: 0.94, boxBorder: '', boxBorderWidth: 1.5 });
         } else if (type === 'button') {
             Object.assign(base, {
                 w: 80, h: 20, image: null, hoverImage: null, frames: [], fps: 8,
+                boxBg: '', boxBgAlpha: 0.94, boxBorder: '', hoverBorder: '', boxBorderWidth: 1.5,
                 label: 'Button', labelColor: '#ffffff', labelScale: 1, labelShadow: true, live: false,
-                actions: ['message:&aYou clicked a button!'],
+                actions: ['message:&aYou clicked a button!'], hoverActions: [], unhoverActions: [],
                 closeOnClick: false, hoverSound: '', tooltip: '',
                 toggleVar: '', togglePapi: '', toggleOnValue: '', toggleDefault: true,
                 offImage: null, offHoverImage: null, onActions: [], offActions: []
@@ -257,7 +276,11 @@
             const mm = Object.assign(newMenu(), m);
             mm.id = slug(mm.id, 'menu');
             mm.javaMode = mm.javaMode === 'mouse' ? 'mouse' : 'hologram';
+            mm.fullscreen = !!mm.fullscreen;
+            mm.fovLock = !!mm.fovLock;
+            mm.hideVanillaHud = !!mm.hideVanillaHud;
             mm.vars = cleanVars(mm.vars);
+            mm.keybinds = cleanKeybinds(mm.keybinds);
             mm.mouseClose = String(mm.mouseClose == null || mm.mouseClose === '' ? 'Close' : mm.mouseClose);
             mm.mouseTitle = !!mm.mouseTitle;
             mm.width = clamp(int(mm.width, DEFAULT_W), 16, MAX_SIDE);
@@ -269,8 +292,21 @@
                 .map(e => {
                     const ee = Object.assign(newElement(e.type), e);
                     ee.id = ee.id || uid(e.type[0]);
+                    ee.rotation = num(ee.rotation, 0);
+                    ee.opacity = clamp(num(ee.opacity, 1), 0, 1);
+                    ee.parent = String(ee.parent || '').trim();
+                    ee.fanGroup = String(ee.fanGroup || '').trim();
+                    if (ee.type === 'image' || ee.type === 'button') {
+                        ee.boxBg = String(ee.boxBg || '').trim();
+                        ee.boxBgAlpha = clamp(num(ee.boxBgAlpha, 0.94), 0, 1);
+                        ee.boxBorder = String(ee.boxBorder || '').trim();
+                        ee.hoverBorder = String(ee.hoverBorder || '').trim();
+                        ee.boxBorderWidth = clamp(num(ee.boxBorderWidth, 1.5), 0.5, 8);
+                    }
                     if (ee.type === 'button') {
                         if (!Array.isArray(ee.actions)) ee.actions = [];
+                        if (!Array.isArray(ee.hoverActions)) ee.hoverActions = [];
+                        if (!Array.isArray(ee.unhoverActions)) ee.unhoverActions = [];
                         ee.live = !!ee.live;
                         ee.toggleVar = String(ee.toggleVar || '').trim();
                         ee.togglePapi = String(ee.togglePapi || '').trim();
@@ -804,12 +840,6 @@
         const out = [];
         if (!ID_RE.test(p.namespace)) out.push({ level: 'error', msg: 'Namespace must use a-z, 0-9 and _ only' });
         const ids = new Set();
-        // pages that open from each other should look the same: full screen on all, or on none
-        const holoMenus = p.menus.filter(m => m.javaMode !== 'mouse');
-        const fsOn = holoMenus.filter(m => m.fullscreen).length;
-        if (fsOn && fsOn < holoMenus.length) {
-            holoMenus.filter(m => !m.fullscreen).forEach(m => out.push({ level: 'warn', menu: m.id, msg: `Menu "${m.title || m.id}" is not full screen but ${fsOn} other page${fsOn > 1 ? 's are' : ' is'} — tick Full screen on it so they all match` }));
-        }
         // Bedrock builds every page of the pack whenever a form opens: each Map adds ~1100 pictures to every form
         const mapPages = p.menus.filter(m => m.elements.some(e => e.type === 'map' && !e.hidden));
         if (mapPages.length > 2) {

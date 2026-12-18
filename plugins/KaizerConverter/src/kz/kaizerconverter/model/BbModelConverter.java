@@ -141,16 +141,13 @@ public final class BbModelConverter {
             }
         }
 
-        // Pre-scan visible cubes to find which texture indices are actually referenced
+        // Pre-scan all cube elements to find which texture indices are referenced
+        // (ModelEngine exports cubes even when Blockbench editor `visibility` is false — e.g. krokmou's head or VFX bones)
         Set<Integer> usedTexIndices = new HashSet<>();
         if (bb.has("elements") && bb.get("elements").isJsonArray()) {
             for (JsonElement el : bb.getAsJsonArray("elements")) {
                 if (!el.isJsonObject()) continue;
                 JsonObject o = el.getAsJsonObject();
-                if (o.has("visibility") && o.get("visibility").isJsonPrimitive()
-                        && !o.get("visibility").getAsBoolean()) {
-                    continue;
-                }
                 String type = getStr(o, "type", "cube");
                 if (!"cube".equalsIgnoreCase(type)) continue;
                 if (o.has("faces") && o.get("faces").isJsonObject()) {
@@ -266,7 +263,7 @@ public final class BbModelConverter {
 
         if (bb.has("outliner") && bb.get("outliner").isJsonArray()) {
             walkOutliner(
-                    bb.getAsJsonArray("outliner"), null, false,
+                    bb.getAsJsonArray("outliner"), null, false, false,
                     cubesByUuid, groupsByUuid, bonesArr, boneNames, boneOrder, headBones,
                     groupUuidToBoneName, assignedElems, texRects, resW, resH,
                     bboxMin, bboxMax, hasUvRotation, looseCubes
@@ -277,7 +274,7 @@ public final class BbModelConverter {
         for (JsonObject el : allElements) {
             String u = getStr(el, "uuid", "");
             if (!u.isEmpty() && assignedElems.contains(u)) continue;
-            JsonObject c = convertCube(el, texRects, resW, resH, bboxMin, bboxMax, hasUvRotation);
+            JsonObject c = convertCube(el, false, texRects, resW, resH, bboxMin, bboxMax, hasUvRotation);
             if (c != null) looseCubes.add(c);
         }
 
@@ -433,6 +430,9 @@ public final class BbModelConverter {
         JsonObject rcs = new JsonObject();
         JsonObject rc = new JsonObject();
         rc.addProperty("geometry", "Geometry.default");
+        if ("entity_alphablend".equals(defaultMaterial) || isFullbrightModelId(modelId)) {
+            rc.addProperty("ignore_lighting", true);
+        }
         JsonArray mats = new JsonArray();
         JsonObject matStar = new JsonObject();
         matStar.addProperty("*", "Material.default");
@@ -618,6 +618,7 @@ public final class BbModelConverter {
             JsonArray nodes,
             String parentBone,
             boolean parentIsHead,
+            boolean parentHidden,
             Map<String, JsonObject> cubesByUuid,
             Map<String, JsonObject> groupsByUuid,
             JsonArray bonesArr,
@@ -640,7 +641,7 @@ public final class BbModelConverter {
                 assignedElems.add(u);
                 JsonObject cubeObj = cubesByUuid.get(u);
                 if (cubeObj != null) {
-                    JsonObject c = convertCube(cubeObj, texRects, resW, resH, bboxMin, bboxMax, hasUvRotation);
+                    JsonObject c = convertCube(cubeObj, parentHidden, texRects, resW, resH, bboxMin, bboxMax, hasUvRotation);
                     if (c != null) looseCubes.add(c);
                 }
             } else if (el.isJsonObject()) {
@@ -653,6 +654,16 @@ public final class BbModelConverter {
                     markDescendantElements(grp, assignedElems);
                     continue;
                 }
+
+                // In Blockbench, toggling the eye icon on a bone group sets `visibility: false` on both the group
+                // and its child cubes (e.g. krokmou's neck/head or VFX bones). ModelEngine still exports & renders
+                // those bones (controlling visibility dynamically), so preserve cubes inside hidden groups while
+                // still skipping stray individual hidden cubes inside visible groups.
+                boolean thisGroupHidden = (meta.has("visibility") && meta.get("visibility").isJsonPrimitive()
+                        && !meta.get("visibility").getAsBoolean())
+                        || (grp.has("visibility") && grp.get("visibility").isJsonPrimitive()
+                        && !grp.get("visibility").getAsBoolean());
+                boolean groupHidden = parentHidden || thisGroupHidden;
 
                 String bName = uniqueBoneName(sanitizeId(rawName), boneNames);
                 if (!uuid.isEmpty()) groupUuidToBoneName.put(uuid, bName);
@@ -677,7 +688,7 @@ public final class BbModelConverter {
                             assignedElems.add(cu);
                             JsonObject cubeObj = cubesByUuid.get(cu);
                             if (cubeObj != null) {
-                                JsonObject c = convertCube(cubeObj, texRects, resW, resH, bboxMin, bboxMax, hasUvRotation);
+                                JsonObject c = convertCube(cubeObj, groupHidden, texRects, resW, resH, bboxMin, bboxMax, hasUvRotation);
                                 if (c != null) myCubes.add(c);
                             }
                         } else if (ch.isJsonObject()) {
@@ -701,7 +712,7 @@ public final class BbModelConverter {
 
                 if (!childGroups.isEmpty()) {
                     walkOutliner(
-                            childGroups, bName, parentIsHead || thisIsHead,
+                            childGroups, bName, parentIsHead || thisIsHead, groupHidden,
                             cubesByUuid, groupsByUuid, bonesArr, boneNames, boneOrder, headBones,
                             groupUuidToBoneName, assignedElems, texRects, resW, resH,
                             bboxMin, bboxMax, hasUvRotation, new JsonArray()
@@ -739,6 +750,7 @@ public final class BbModelConverter {
 
     private static JsonObject convertCube(
             JsonObject cubeObj,
+            boolean allowHiddenCube,
             List<AtlasTexRect> texRects,
             double resW,
             double resH,
@@ -746,7 +758,7 @@ public final class BbModelConverter {
             double[] bboxMax,
             boolean[] hasUvRotation
     ) {
-        if (cubeObj.has("visibility") && cubeObj.get("visibility").isJsonPrimitive()
+        if (!allowHiddenCube && cubeObj.has("visibility") && cubeObj.get("visibility").isJsonPrimitive()
                 && !cubeObj.get("visibility").getAsBoolean()) {
             return null;
         }
@@ -1253,6 +1265,19 @@ public final class BbModelConverter {
     private static double round4(double v) {
         double r = Math.round(v * 10000.0) / 10000.0;
         return r == 0.0 ? 0.0 : r;
+    }
+
+    private static boolean isFullbrightModelId(String modelId) {
+        if (modelId == null) return false;
+        String m = modelId.toLowerCase(Locale.ROOT);
+        return m.contains("vfx") || m.contains("_fx") || m.startsWith("fx_")
+                || m.contains("spear") || m.contains("slash") || m.contains("aura")
+                || m.contains("spirit") || m.contains("flame") || m.contains("lava")
+                || m.contains("meteor") || m.contains("explosion") || m.contains("pulse")
+                || m.contains("tornado") || m.contains("circle") || m.contains("buff")
+                || m.contains("debuff") || m.contains("beam") || m.contains("magic")
+                || m.contains("glow") || m.contains("rupture") || m.contains("telegraph")
+                || m.contains("ice_cage") || m.contains("lightning");
     }
 
     private static String getStr(JsonObject o, String key, String def) {

@@ -310,7 +310,7 @@ public final class KaizerConverterPlugin extends JavaPlugin {
                         try (PackAssetSource source = new PackAssetSource()) {
                             source.addDetected(scan.resourcePacks());
                             J2BPackBuilder builder = new J2BPackBuilder(source, iconSize, j2bOpts);
-                            int ver = packVersionCounter.getAndIncrement();
+                            int ver = nextPackVersion(pluginsDir, "kaizerj2b.mcpack");
                             Path kcDir = pluginsDir.resolve("KaizerCore");
                             j2bSum = builder.build(
                                     stagingDir, ver, liveItems, modelDirs, pluginsDir, kcDir, report);
@@ -333,7 +333,7 @@ public final class KaizerConverterPlugin extends JavaPlugin {
                         try (PackAssetSource source = new PackAssetSource()) {
                             source.addDetected(scan.resourcePacks());
                             IconPackBuilder builder = new IconPackBuilder(source, iconSize);
-                            int ver = packVersionCounter.getAndIncrement();
+                            int ver = nextPackVersion(pluginsDir, "KaizerConverter_icons.mcpack");
                             Path stIcons = stagingDir.resolve("KaizerConverter_icons.mcpack");
                             iconsSum = builder.build(stIcons, ver, report);
                             stagedIconsPack = stIcons;
@@ -347,7 +347,7 @@ public final class KaizerConverterPlugin extends JavaPlugin {
                         msg(sender, "  [SKIP] LuxDialogues unchanged (SHA-256 cached).", NamedTextColor.GRAY);
                     } else {
                         msg(sender, "  [RUN] Converting LuxDialogues -> KaizerCore & Bedrock...", NamedTextColor.YELLOW);
-                        int ver = packVersionCounter.getAndIncrement();
+                        int ver = nextPackVersion(pluginsDir, "KaizerDialogue_kzdlg.mcpack");
                         dlgSum = LuxDialogueConverter.convert(
                                 scan.luxDialoguesDir(), stagedDlgKcDir, stagingDir, ver, report);
                         if (dlgSum.dialoguesConverted() > 0 && dlgSum.mcpackPath() != null) {
@@ -363,7 +363,7 @@ public final class KaizerConverterPlugin extends JavaPlugin {
                         msg(sender, "  [SKIP] " + hudName + " unchanged (SHA-256 cached).", NamedTextColor.GRAY);
                     } else {
                         msg(sender, "  [RUN] Converting " + hudName + " -> KaizerCore HUD & Bedrock...", NamedTextColor.YELLOW);
-                        int ver = packVersionCounter.getAndIncrement();
+                        int ver = nextPackVersion(pluginsDir, "custom_hud.mcpack");
                         try (PackAssetSource hudPackSrc = new PackAssetSource()) {
                             if (scan.hasResourcePacks()) hudPackSrc.addDetected(scan.resourcePacks());
                             hudSum = BetterHudConverter.convert(
@@ -653,6 +653,37 @@ public final class KaizerConverterPlugin extends JavaPlugin {
                 try { Files.deleteIfExists(p); } catch (Exception ignored) {}
             });
         } catch (Exception ignored) {}
+    }
+
+    /**
+     * Reads the current patch version from an existing deployed {@code .mcpack}'s {@code manifest.json}
+     * and returns {@code existing + 1} so Bedrock clients never stay stuck on a stale cached pack version across restarts.
+     */
+    private int nextPackVersion(Path pluginsDir, String mcpackFileName) {
+        int existing = 0;
+        Path[] candidates = {
+                getDataFolder().toPath().resolve("output").resolve(mcpackFileName),
+                pluginsDir.resolve("Geyser-Spigot").resolve("packs").resolve(mcpackFileName),
+                pluginsDir.resolve("KaizerCore").resolve("packs").resolve(mcpackFileName)
+        };
+        for (Path p : candidates) {
+            if (!Files.isRegularFile(p)) continue;
+            try (java.util.zip.ZipFile zf = new java.util.zip.ZipFile(p.toFile())) {
+                java.util.zip.ZipEntry me = zf.getEntry("manifest.json");
+                if (me == null) continue;
+                String raw = new String(zf.getInputStream(me).readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+                com.google.gson.JsonObject m = com.google.gson.JsonParser.parseString(raw).getAsJsonObject();
+                if (m.has("header") && m.get("header").isJsonObject()) {
+                    com.google.gson.JsonArray v = m.getAsJsonObject("header").getAsJsonArray("version");
+                    if (v != null && v.size() >= 3) {
+                        existing = Math.max(existing, v.get(2).getAsInt());
+                    }
+                }
+            } catch (Throwable ignored) {}
+        }
+        int next = Math.max(existing + 1, packVersionCounter.getAndIncrement());
+        packVersionCounter.set(next + 1);
+        return next;
     }
 
     private void msg(CommandSender sender, String text, NamedTextColor color) {

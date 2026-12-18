@@ -173,6 +173,10 @@ public final class MenuDef {
         /** Motion (null = none): entrance, repeating loop, hover state and click */
         public final Motion.Clip intro, loop, press;
         public final Motion.Hover hover;
+        /** Rotation (deg clockwise), opacity (0..1), optional parent/fan-group ID, zero-RP box styling, hover/unhover actions */
+        public final double rotation, opacity, boxBgAlpha, boxBorderWidth;
+        public final String parent, fanGroup, boxBgColor, boxBorderColor, hoverBorderColor;
+        public final List<String> hoverActions, unhoverActions;
         /** "Real mouse" (Dialog) glyphs and live text placement (empty/null for static elements or hologram pages) */
         public final List<DlgGlyph> dlg;
         public final List<DlgGlyph> dlgOff;
@@ -491,6 +495,21 @@ public final class MenuDef {
             }
             this.bedrockBaked = bool(m.get("bedrock-baked"), false);
             this.bedrockBakedBg = bool(m.get("bedrock-baked-bg"), false);
+            this.rotation = dbl(m.get("rotation"), 0.0);
+            this.opacity = Math.max(0.0, Math.min(1.0, dbl(m.get("opacity"), 1.0)));
+            this.parent = str(m.get("parent"), "").trim();
+            this.fanGroup = str(m.get("fan-group"), "").trim();
+            this.boxBgColor = str(m.get("box-bg"), "").trim();
+            this.boxBgAlpha = Math.max(0.0, Math.min(1.0, dbl(m.get("box-bg-alpha"), 0.92)));
+            this.boxBorderColor = str(m.get("box-border"), "").trim();
+            this.hoverBorderColor = str(m.get("hover-border"), "").trim();
+            this.boxBorderWidth = Math.max(0.5, Math.min(8.0, dbl(m.get("box-border-width"), 1.5)));
+            List<String> hActs = new ArrayList<>();
+            if (m.get("hover-actions") instanceof List<?> list) for (Object o : list) if (o != null && !o.toString().isBlank()) hActs.add(o.toString().trim());
+            this.hoverActions = Collections.unmodifiableList(hActs);
+            List<String> uhActs = new ArrayList<>();
+            if (m.get("unhover-actions") instanceof List<?> list) for (Object o : list) if (o != null && !o.toString().isBlank()) uhActs.add(o.toString().trim());
+            this.unhoverActions = Collections.unmodifiableList(uhActs);
         }
 
         public String choiceLabel(String value) { return choiceLabels.getOrDefault(value, value); }
@@ -505,10 +524,28 @@ public final class MenuDef {
 
         public boolean hasOffHover() { return !offHoverTiles.isEmpty(); }
 
-        public boolean animated() { return intro != null || loop != null || press != null || hover != null || !frames.isEmpty(); }
+        public boolean animated() {
+            return intro != null || loop != null || press != null || hover != null
+                    || !frames.isEmpty() || Math.abs(rotation) > 1e-4 || opacity < 0.999;
+        }
 
         public boolean contains(double px, double py) {
-            return px >= x && py >= y && px < x + w && py < y + h;
+            return containsAt(px, py, 0.0, 0.0, rotation);
+        }
+
+        /** Oriented bounding-box hit test with an optional live reflow offset and rotation (deg clockwise). */
+        public boolean containsAt(double px, double py, double offX, double offY, double rotDeg) {
+            double rx = x + offX, ry = y + offY;
+            if (Math.abs(rotDeg) < 1e-4) {
+                return px >= rx && py >= ry && px < rx + w && py < ry + h;
+            }
+            double cx = rx + w / 2.0, cy = ry + h / 2.0;
+            double dx = px - cx, dy = py - cy;
+            double rad = Math.toRadians(rotDeg);
+            double c = Math.cos(rad), s = Math.sin(rad);
+            double lx = dx * c + dy * s;
+            double ly = -dx * s + dy * c;
+            return Math.abs(lx) <= w / 2.0 && Math.abs(ly) <= h / 2.0;
         }
     }
 
@@ -522,10 +559,15 @@ public final class MenuDef {
     public final int bedrockSlots;
     /** Optional single baked static PNG sheet for Bedrock Dynamic HUD (textures/<ns>_gui/bhud_<menu>). */
     public final String bedrockSheet;
+    /** True when Bedrock should render this page with zero-blink Dynamic HUD even if Java uses hologram mode. */
+    public final boolean bedrockDynamic;
     /** Java: size the menu to (almost) the whole screen and dim everything around it */
     public final boolean fullscreen;
+    public final boolean fovLock;
+    public final boolean hideVanillaHud;
     public final String backdrop;
     public final double backdropAlpha;
+    public final Map<String, List<String>> keybinds;
     public final String nextPage, prevPage;
     /** Opening animation of the whole page (null = appears at once) */
     public final Motion.Clip open;
@@ -579,9 +621,28 @@ public final class MenuDef {
         this.bedrockTitle = y.getString("bedrock-title", "kz::" + id + "|" + title);
         this.bedrockSlots = y.getInt("bedrock-slots", 0);
         this.bedrockSheet = y.getString("bedrock-sheet", "").trim();
+        this.bedrockDynamic = y.getBoolean("bedrock-dynamic", false);
         this.fullscreen = y.getBoolean("fullscreen", false);
+        this.fovLock = y.getBoolean("fov-lock", false);
+        this.hideVanillaHud = y.getBoolean("hide-vanilla-hud", false);
         this.backdrop = y.getString("backdrop", "#000000");
         this.backdropAlpha = Math.max(0, Math.min(1, y.getDouble("backdrop-alpha", 0.6)));
+        Map<String, List<String>> kbMap = new java.util.LinkedHashMap<>();
+        ConfigurationSection kbSec = y.getConfigurationSection("keybinds");
+        if (kbSec != null) {
+            for (String k : kbSec.getKeys(false)) {
+                String normKey = k.trim().toLowerCase(java.util.Locale.ROOT);
+                List<String> kActs = new ArrayList<>();
+                Object raw = kbSec.get(k);
+                if (raw instanceof List<?> list) {
+                    for (Object o : list) if (o != null && !o.toString().isBlank()) kActs.add(o.toString().trim());
+                } else if (raw != null && !raw.toString().isBlank()) {
+                    kActs.add(raw.toString().trim());
+                }
+                if (!normKey.isEmpty() && !kActs.isEmpty()) kbMap.put(normKey, Collections.unmodifiableList(kActs));
+            }
+        }
+        this.keybinds = Collections.unmodifiableMap(kbMap);
         this.nextPage = y.getString("next-page", "").trim();
         this.prevPage = y.getString("prev-page", "").trim();
         Map<?, ?> mo = Motion.map(y.get("motion"));
@@ -653,6 +714,16 @@ public final class MenuDef {
     public Element bySlot(int slot) {
         for (Element e : elements) if (e.bedrockSlot == slot) return e;
         return null;
+    }
+
+    public List<String> keybind(String... aliases) {
+        if (keybinds.isEmpty() || aliases == null) return List.of();
+        for (String a : aliases) {
+            if (a == null) continue;
+            List<String> acts = keybinds.get(a.trim().toLowerCase(java.util.Locale.ROOT));
+            if (acts != null && !acts.isEmpty()) return acts;
+        }
+        return List.of();
     }
 
     /* ── small YAML helpers ── */

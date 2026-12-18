@@ -84,7 +84,6 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
     private LiveSync liveSync;
     private Hud hud;
     private HudMap hudMap;
-    private JavaMinimap javaMinimap;
     private JavaHudMap javaHudMap;
     private Object mapExpansion;
     private TitleChannel channel;
@@ -92,6 +91,7 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
     private AddonRegistry addonRegistry;
     private AddonManager addonManager;
     private volatile boolean skriptHooked;
+    private final CardDeckPoc cardDeckPoc = new CardDeckPoc(this);
     private final SensitivityTracker sensitivity = new SensitivityTracker();
     private final Map<UUID, Deque<String>> navHistory = new ConcurrentHashMap<>();
     private final Map<UUID, Map<String, String>> customPlaceholders = new ConcurrentHashMap<>();
@@ -173,6 +173,11 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
         speedKey = KaizerCorePlugin.key("speed");
         hintKey = KaizerCorePlugin.key("fov_hint");
         new File(getDataFolder(), GUI_DIR).mkdirs();
+        try {
+            FovLockPack.writePack(getDataFolder().toPath().resolve("fov-lock-pack"));
+        } catch (Throwable t) {
+            getLogger().warning("Could not write fov-lock-pack: " + t.getMessage());
+        }
         addonRegistry = new AddonRegistry(this);
         addonManager = new AddonManager(this);
         reloadAll();
@@ -186,10 +191,15 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
         }
         getServer().getPluginManager().registerEvents(this, this);
         if (CameraHook.available()) {
-            CameraHook.init((uuid, yaw, pitch) -> {
-                sensitivity.observe(uuid, pitch);
-                if (javaMenus != null) javaMenus.onPacketRotation(uuid, yaw, pitch);
-            });
+            CameraHook.init(
+                    (uuid, yaw, pitch) -> {
+                        sensitivity.observe(uuid, pitch);
+                        if (javaMenus != null) javaMenus.onPacketRotation(uuid, yaw, pitch);
+                    },
+                    (uuid, fwd, back, left, right, jump) -> {
+                        if (javaMenus != null) javaMenus.onPacketInput(uuid, fwd, back, left, right, jump);
+                    }
+            );
         }
         // Geyser on a Velocity proxy: Geyser API work goes to KaizerProxy over a plugin channel
         if (!Bukkit.getPluginManager().isPluginEnabled("Geyser-Spigot") && getConfig().getBoolean("bedrock.proxy-link", true)) {
@@ -273,8 +283,6 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
         hud.reload();
         hudMap = new HudMap(this);
         hudMap.reload();
-        javaMinimap = new JavaMinimap(this, hudMap);
-        javaMinimap.reload();
         javaHudMap = new JavaHudMap(this, hudMap);
         javaHudMap.reload();
         if (getServer().getPluginManager().isPluginEnabled("PlaceholderAPI")) {
@@ -296,14 +304,13 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
                 + ". HUD: " + (hud.enabled() ? "on" : "off (" + hud.offReason() + ")")
                 + ". Dialogues: " + (dialogueManager != null ? dialogueManager.all().size() : 0)
                 + ". Skript: " + (skriptHooked ? "on" : "off")
-                + ". Minimap: " + (!hudMap.running() ? "off" : hudMap.inHud() ? "on (the HUD's Minimap element)" : "on (own pack, top-right)"));
+                + ". Minimap: " + (!hudMap.running() ? "off" : hudMap.inHud() ? "on (the HUD's Minimap element)" : "ready (HUD / GUI Map elements)"));
     }
 
     @Override
     public void onDisable() {
         if (liveSync != null) liveSync.stop();
         if (channel != null) channel.stop();
-        if (javaMinimap != null) javaMinimap.stop();
         if (javaHudMap != null) javaHudMap.stop();
         if (mapExpansion != null) {
             try { MapExpansion.remove(mapExpansion); } catch (Throwable ignored) {}
@@ -508,6 +515,8 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
     /** The first GUI set's studio.yml (use {@link #studioOf(MenuDef)} for a page) */
     MenuDef.Studio studio() { return studio; }
 
+    CardDeckPoc cardDeckPoc() { return cardDeckPoc; }
+
     /** The studio.yml of the page's GUI set */
     MenuDef.Studio studioOf(MenuDef m) {
         if (m != null && m.studio != null) return m.studio;
@@ -625,7 +634,6 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
         if (hud == null) return;
         hud.reload();
         hudMap.reload();
-        javaMinimap.reload();
         javaHudMap.reload();
         for (Player p : Bukkit.getOnlinePlayers()) channel.join(p);
         channel.refreshAll();

@@ -47,6 +47,11 @@ final class JavaMenus implements Listener {
         if (s != null && s.locked && !s.closed) s.onPacketRotate(yaw, pitch);
     }
 
+    void onPacketInput(UUID id, boolean fwd, boolean back, boolean left, boolean right, boolean jump) {
+        JavaSession s = sessions.get(id);
+        if (s != null && s.locked && !s.closed) s.onPacketInput(fwd, back, left, right, jump);
+    }
+
     /** Must run on the player's thread. */
     void open(Player p, MenuDef menu) {
         if (!plugin.fireOpenEvent(p, menu, false)) return;
@@ -65,7 +70,7 @@ final class JavaMenus implements Listener {
             JavaSession s = new JavaSession(plugin, p, menu, studio, lock);
             sessions.put(p.getUniqueId(), s);
             s.start();
-            plugin.fovHintOnce(p);
+            if (!menu.fovLock) plugin.fovHintOnce(p);
             if (studio.cameraLock && !CameraHook.available() && p.hasPermission("kaizerui.admin")) {
                 p.sendMessage(plugin.msg("no-packetevents"));
             }
@@ -230,19 +235,34 @@ final class JavaMenus implements Listener {
     public void onPlace(BlockPlaceEvent e) { if (isOpen(e.getPlayer())) e.setCancelled(true); }
 
     @EventHandler(priority = EventPriority.LOWEST)
-    public void onDrop(PlayerDropItemEvent e) { if (isOpen(e.getPlayer())) e.setCancelled(true); }
+    public void onDrop(PlayerDropItemEvent e) {
+        JavaSession s = session(e.getPlayer());
+        if (s == null) return;
+        e.setCancelled(true);
+        s.onKeybind("q", "drop");
+    }
 
     @EventHandler(priority = EventPriority.LOWEST)
-    public void onSwap(PlayerSwapHandItemsEvent e) { if (isOpen(e.getPlayer())) e.setCancelled(true); }
+    public void onSwap(PlayerSwapHandItemsEvent e) {
+        JavaSession s = session(e.getPlayer());
+        if (s == null) return;
+        e.setCancelled(true);
+        s.onKeybind("f", "swap");
+    }
 
     @EventHandler(priority = EventPriority.LOWEST)
     public void onHeld(PlayerItemHeldEvent e) {
         JavaSession s = session(e.getPlayer());
         if (s == null) return;
         e.setCancelled(true);
-        int diff = (e.getNewSlot() - e.getPreviousSlot() + 9) % 9;
-        if (diff >= 1 && diff <= 4) s.onScroll(1);
-        else if (diff >= 5) s.onScroll(-1);
+        String slotKey = String.valueOf(e.getNewSlot() + 1);
+        if (s.hasKeybind(slotKey)) {
+            s.onKeybind(slotKey);
+        } else {
+            int diff = (e.getNewSlot() - e.getPreviousSlot() + 9) % 9;
+            if (diff >= 1 && diff <= 4) s.onScroll(1);
+            else if (diff >= 5) s.onScroll(-1);
+        }
         // the client showed the other slot's item for a moment: hide it again
         if (s.locked) Sched.entityLater(plugin, e.getPlayer(), 1, () -> CameraHook.hideHands(e.getPlayer()));
     }

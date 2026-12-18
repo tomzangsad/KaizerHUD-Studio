@@ -290,6 +290,12 @@ public final class Actions {
                         if (s != null) s.scrollByAction(arg);
                     }
                 }
+                case "cardpoc" -> {
+                    if (!bedrock) {
+                        plugin.cardDeckPoc().handleAction(p, arg);
+                        after = After.OPENED_OTHER;
+                    }
+                }
                 case "open" -> {
                     int q = arg.indexOf('?');
                     String menuId = plugin.resolveText(p, (q < 0 ? arg : arg.substring(0, q))).trim();

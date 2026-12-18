@@ -13,6 +13,13 @@
 
     const SETS = [
         {
+            id: 'skill_card_deck',
+            name: 'Skill Card Deck (FOV-Lock + Curved Fan)',
+            pages: 2,
+            badge: 'Card Deck · FOV-Lock · Keybinds · 2 Pages',
+            desc: 'Tilted 5-card skill carousel, curved bottom tome fan with hover lift & live stat preview, WASD/Space/Q/F keybinds, plus an independent Floating Window page — each page locks FOV cleanly.'
+        },
+        {
             id: 'kaizer_shop',
             name: 'Kaizer Shop + Settings',
             pages: 7,
@@ -101,7 +108,7 @@
 
     const state = {
         tab: 'sets',
-        setId: 'modern_realm_suite',
+        setId: 'skill_card_deck',
         setPageIndex: 0,
         setMode: 'replace',
         layout: 'hub',
@@ -193,6 +200,7 @@
         const elements = m.elements.map(e => {
             if (e.type === 'text') return Object.assign({}, e, { text: fill(e.text) });
             if (e.type === 'button') return Object.assign({}, e, { label: fill(e.label) });
+            if (e.type === 'item') return Object.assign({}, e, { item: fill(e.item) });
             if (e.type !== 'control' || !GS.Controls || e.hidden) return e;
             const val = GS.Controls.resolveValue(e, vars[e.varName]);
             if (e.controlKind === 'picture') return Object.assign({}, e, { type: 'item', item: val, look: 'flat' });
@@ -374,12 +382,13 @@
             return 'open:' + mapped + (m2[2] || '');
         };
 
+        const mixedFs = set.menus.some(x => x.fullscreen) && set.menus.some(x => !x.fullscreen);
         const firstIdx = p.menus.length;
         set.menus.forEach(m => {
             m.id = idMap[m.id] || m.id;
             if (m.prevPage && idMap[m.prevPage]) m.prevPage = idMap[m.prevPage];
             if (m.nextPage && idMap[m.nextPage]) m.nextPage = idMap[m.nextPage];
-            m.fullscreen = !!state.fullscreen;
+            if (!mixedFs) m.fullscreen = !!state.fullscreen;
             if (state.motion) {
                 if (!m.motion || (m.motion.open === 'none' && m.motion.cascade === 'none')) {
                     m.motion = { open: 'pop', openMs: 0, cascade: 'rise', cascadeMs: 0, cascadeGap: 25 };

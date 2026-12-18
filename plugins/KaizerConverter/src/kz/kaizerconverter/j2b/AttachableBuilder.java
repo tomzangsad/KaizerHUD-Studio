@@ -171,6 +171,32 @@ public final class AttachableBuilder {
             String tpSpearOffAnim,
             String fpSpearAnim
     ) {
+        return item3DAttachable(
+                bedrockId, geoIdentifier, frameTexturePaths, renderControllerId,
+                tpMainAnim, tpOffAnim, tpHeadAnim, fpMainAnim, fpOffAnim,
+                fpBowPullAnim, tpTridentMainAnim, tpTridentOffAnim, fpTridentAnim,
+                tpSpearMainAnim, tpSpearOffAnim, fpSpearAnim, null);
+    }
+
+    public static JsonObject item3DAttachable(
+            String bedrockId,
+            String geoIdentifier,
+            List<String> frameTexturePaths,
+            String renderControllerId,
+            String tpMainAnim,
+            String tpOffAnim,
+            String tpHeadAnim,
+            String fpMainAnim,
+            String fpOffAnim,
+            String fpBowPullAnim,
+            String tpTridentMainAnim,
+            String tpTridentOffAnim,
+            String fpTridentAnim,
+            String tpSpearMainAnim,
+            String tpSpearOffAnim,
+            String fpSpearAnim,
+            String tpDisplayFixedAnim
+    ) {
         JsonObject root = new JsonObject();
         root.addProperty("format_version", "1.10.0");
         JsonObject att = new JsonObject();
@@ -207,7 +233,10 @@ public final class AttachableBuilder {
         anims.addProperty("firstperson_main_hand", fpMainAnim);
         anims.addProperty("firstperson_off_hand", fpOffAnim);
         anims.addProperty("firstperson_head", "animation.kaizer_j2b.disable");
+        boolean hasFixedDisp = tpDisplayFixedAnim != null && !tpDisplayFixedAnim.isEmpty()
+                && !DISPLAY_ENTITY_ANIM.equals(tpDisplayFixedAnim);
         anims.addProperty("thirdperson_display", DISPLAY_ENTITY_ANIM);
+        if (hasFixedDisp) anims.addProperty("thirdperson_display_fixed", tpDisplayFixedAnim);
         if (fpBowPullAnim != null) anims.addProperty("firstperson_pull", fpBowPullAnim);
         if (tpTridentMainAnim != null) anims.addProperty("tp_trident_raise", tpTridentMainAnim);
         if (tpTridentOffAnim != null) anims.addProperty("tp_trident_raise_off", tpTridentOffAnim);
@@ -243,7 +272,12 @@ public final class AttachableBuilder {
             animate.add(condObj("thirdperson_off_hand", "v.off_hand && !c.is_first_person"));
         }
         animate.add(condObj("thirdperson_head", "v.head && !c.is_first_person"));
-        animate.add(condObj("thirdperson_display", "v.kz_disp && c.item_slot == 'main_hand'"));
+        if (hasFixedDisp) {
+            animate.add(condObj("thirdperson_display", "v.kz_disp && c.item_slot == 'main_hand' && q.property('kaizer:mode') != 4"));
+            animate.add(condObj("thirdperson_display_fixed", "v.kz_disp && c.item_slot == 'main_hand' && q.property('kaizer:mode') == 4"));
+        } else {
+            animate.add(condObj("thirdperson_display", "v.kz_disp && c.item_slot == 'main_hand'"));
+        }
 
         if (fpBowPullAnim != null) {
             animate.add(condObj("firstperson_main_hand", "v.main_hand && c.is_first_person && !q.is_using_item"));
@@ -324,6 +358,232 @@ public final class AttachableBuilder {
         return root;
     }
 
+    /** Builds the shared {@code render_controllers/kaizer_j2b_bow_2d.render_controllers.json} for 2D custom bows. */
+    public static JsonObject bow2DRenderController() {
+        JsonObject root = new JsonObject();
+        root.addProperty("format_version", "1.10.0");
+        JsonObject rcs = new JsonObject();
+        JsonObject rc = new JsonObject();
+
+        JsonObject arrays = new JsonObject();
+        JsonObject texArrs = new JsonObject();
+        JsonArray texsArr = new JsonArray();
+        texsArr.add("texture.default");
+        texsArr.add("texture.bow_pulling_0");
+        texsArr.add("texture.bow_pulling_1");
+        texsArr.add("texture.bow_pulling_2");
+        texArrs.add("array.bow_tex", texsArr);
+        arrays.add("textures", texArrs);
+        rc.add("arrays", arrays);
+
+        rc.addProperty("geometry", "geometry.default");
+        JsonArray mats = new JsonArray();
+        JsonObject m = new JsonObject();
+        m.addProperty("*", "v.is_enchanted ? material.enchanted : material.default");
+        mats.add(m);
+        rc.add("materials", mats);
+        JsonArray texs = new JsonArray();
+        texs.add("array.bow_tex[v.kz_bow_frame]");
+        texs.add("texture.enchanted");
+        rc.add("textures", texs);
+        rc.add("overlay_color", tintOverlayColor());
+
+        rcs.add("controller.render.kaizer_j2b_bow_2d", rc);
+        root.add("render_controllers", rcs);
+        return root;
+    }
+
+    /**
+     * Builds {@code models/entity/kaizer_j2b_bow_2d.geo.json} ({@code format_version: "1.21.0"}) using a
+     * standard thin textured cube inside the {@code kz_root -> kz_x -> kz_y -> kz_z} bone chain — matching
+     * our proven 3D bow geometry pipeline 1:1 (zero {@code texture_meshes} compatibility issues!) while
+     * {@code controller.render.kaizer_j2b_bow_2d} swaps {@code default / bow_pulling_0..2} textures per draw stage.
+     */
+    public static JsonObject bow2DGeometries() {
+        JsonObject root = new JsonObject();
+        root.addProperty("format_version", "1.21.0");
+        JsonArray geos = new JsonArray();
+
+        JsonObject geo = new JsonObject();
+        JsonObject desc = new JsonObject();
+        desc.addProperty("identifier", "geometry.kaizer.bow_2d");
+        desc.addProperty("texture_width", 16);
+        desc.addProperty("texture_height", 16);
+        desc.addProperty("visible_bounds_width", 2.0);
+        desc.addProperty("visible_bounds_height", 2.0);
+        desc.add("visible_bounds_offset", vec3(0.0, 0.5, 0.0));
+        geo.add("description", desc);
+
+        JsonArray bones = new JsonArray();
+        JsonObject bRoot = new JsonObject();
+        bRoot.addProperty("name", "kz_root");
+        bRoot.addProperty("binding", "c.item_slot == 'head' ? 'head' : q.item_slot_to_bone_name(c.item_slot)");
+        bRoot.add("pivot", vec3(0.0, 8.0, 0.0));
+        bones.add(bRoot);
+
+        JsonObject bX = new JsonObject();
+        bX.addProperty("name", "kz_x");
+        bX.addProperty("parent", "kz_root");
+        bX.add("pivot", vec3(0.0, 8.0, 0.0));
+        bones.add(bX);
+
+        JsonObject bY = new JsonObject();
+        bY.addProperty("name", "kz_y");
+        bY.addProperty("parent", "kz_x");
+        bY.add("pivot", vec3(0.0, 8.0, 0.0));
+        bones.add(bY);
+
+        JsonObject bZ = new JsonObject();
+        bZ.addProperty("name", "kz_z");
+        bZ.addProperty("parent", "kz_y");
+        bZ.add("pivot", vec3(0.0, 8.0, 0.0));
+
+        JsonArray cubes = new JsonArray();
+        JsonObject cube = new JsonObject();
+        cube.add("origin", vec3(-8.0, 0.0, -0.25));
+        cube.add("size", vec3(16.0, 16.0, 0.5));
+        JsonObject uv = new JsonObject();
+        JsonObject north = new JsonObject();
+        north.add("uv", vec2(16.0, 0.0));
+        north.add("uv_size", vec2(-16.0, 16.0));
+        uv.add("north", north);
+        JsonObject south = new JsonObject();
+        south.add("uv", vec2(0.0, 0.0));
+        south.add("uv_size", vec2(16.0, 16.0));
+        uv.add("south", south);
+        cube.add("uv", uv);
+        cubes.add(cube);
+        bZ.add("cubes", cubes);
+        bones.add(bZ);
+
+        geo.add("bones", bones);
+        geos.add(geo);
+        root.add("minecraft:geometry", geos);
+        return root;
+    }
+
+    /** Standard Minecraft Java {@code item/bow.json} display transforms fallback for 2D bows without explicit display. */
+    public static JsonObject defaultBowDisplay() {
+        JsonObject disp = new JsonObject();
+        JsonObject tpr = new JsonObject();
+        tpr.add("rotation", vec3(-80.0, 260.0, -40.0));
+        tpr.add("translation", vec3(-1.0, -2.0, 2.5));
+        tpr.add("scale", vec3(0.9, 0.9, 0.9));
+        disp.add("thirdperson_righthand", tpr);
+
+        JsonObject tpl = new JsonObject();
+        tpl.add("rotation", vec3(-80.0, -280.0, 40.0));
+        tpl.add("translation", vec3(-1.0, -2.0, 2.5));
+        tpl.add("scale", vec3(0.9, 0.9, 0.9));
+        disp.add("thirdperson_lefthand", tpl);
+
+        JsonObject fpr = new JsonObject();
+        fpr.add("rotation", vec3(0.0, -90.0, 25.0));
+        fpr.add("translation", vec3(1.13, 3.2, 1.13));
+        fpr.add("scale", vec3(0.68, 0.68, 0.68));
+        disp.add("firstperson_righthand", fpr);
+
+        JsonObject fpl = new JsonObject();
+        fpl.add("rotation", vec3(0.0, 90.0, -25.0));
+        fpl.add("translation", vec3(1.13, 3.2, 1.13));
+        fpl.add("scale", vec3(0.68, 0.68, 0.68));
+        disp.add("firstperson_lefthand", fpl);
+        return disp;
+    }
+
+    /**
+     * Builds a Bedrock 2D custom bow attachable using bundled {@code geometry.kaizer.bow_2d_*}
+     * {@code texture_meshes} geometries and exact {@code kz_root} 1st/3rd-person + pull-back animations.
+     */
+    public static JsonObject bow2DAttachable(
+            String bedrockId,
+            String standbyTex,
+            String pull0Tex,
+            String pull1Tex,
+            String pull2Tex,
+            String tpMainAnim,
+            String tpOffAnim,
+            String tpHeadAnim,
+            String fpMainAnim,
+            String fpOffAnim,
+            String fpBowPullAnim,
+            String tpDisplayFixedAnim
+    ) {
+        JsonObject root = new JsonObject();
+        root.addProperty("format_version", "1.10.0");
+        JsonObject att = new JsonObject();
+        JsonObject desc = new JsonObject();
+        desc.addProperty("identifier", bedrockId);
+
+        JsonObject mats = new JsonObject();
+        mats.addProperty("default", "entity_alphatest");
+        mats.addProperty("enchanted", "entity_alphatest_glint");
+        desc.add("materials", mats);
+
+        JsonObject texs = new JsonObject();
+        texs.addProperty("default", standbyTex);
+        texs.addProperty("bow_pulling_0", pull0Tex != null ? pull0Tex : standbyTex);
+        texs.addProperty("bow_pulling_1", pull1Tex != null ? pull1Tex : (pull0Tex != null ? pull0Tex : standbyTex));
+        texs.addProperty("bow_pulling_2", pull2Tex != null ? pull2Tex : (pull1Tex != null ? pull1Tex : standbyTex));
+        texs.addProperty("enchanted", "textures/misc/enchanted_item_glint");
+        desc.add("textures", texs);
+
+        JsonObject geos = new JsonObject();
+        geos.addProperty("default", "geometry.kaizer.bow_2d");
+        desc.add("geometry", geos);
+
+        boolean hasFixedDisp = tpDisplayFixedAnim != null && !tpDisplayFixedAnim.isEmpty()
+                && !DISPLAY_ENTITY_ANIM.equals(tpDisplayFixedAnim);
+        JsonObject anims = new JsonObject();
+        anims.addProperty("thirdperson_main_hand", tpMainAnim);
+        anims.addProperty("thirdperson_off_hand", tpOffAnim);
+        anims.addProperty("thirdperson_head", tpHeadAnim);
+        anims.addProperty("firstperson_main_hand", fpMainAnim);
+        anims.addProperty("firstperson_off_hand", fpOffAnim);
+        anims.addProperty("firstperson_head", "animation.kaizer_j2b.disable");
+        anims.addProperty("firstperson_pull", fpBowPullAnim);
+        anims.addProperty("thirdperson_display", DISPLAY_ENTITY_ANIM);
+        if (hasFixedDisp) anims.addProperty("thirdperson_display_fixed", tpDisplayFixedAnim);
+        desc.add("animations", anims);
+
+        JsonObject scripts = new JsonObject();
+        JsonArray pre = new JsonArray();
+        pre.add("v.kz_disp = q.has_property('kaizer:mode');");
+        pre.add("v.main_hand = c.item_slot == 'main_hand' && !v.kz_disp;");
+        pre.add("v.off_hand = c.item_slot == 'off_hand';");
+        pre.add("v.head = c.item_slot == 'head';");
+        pre.add("v.is_enchanted = c.is_enchanted;");
+        pre.add("v.kz_t = q.has_property('kaizer:tint') ? q.property('kaizer:tint') : 0;");
+        pre.add("v.kz_pull = (!v.kz_disp && q.is_using_item) ? q.item_in_use_duration : 0.0;");
+        pre.add("v.kz_bow_frame = (v.kz_disp || !q.is_using_item) ? 0 : (v.kz_pull >= 0.9 ? 3 : (v.kz_pull >= 0.65 ? 2 : 1));");
+        scripts.add("pre_animation", pre);
+
+        JsonArray animate = new JsonArray();
+        animate.add(condObj("thirdperson_main_hand", "v.main_hand && !c.is_first_person"));
+        animate.add(condObj("thirdperson_off_hand", "v.off_hand && !c.is_first_person"));
+        animate.add(condObj("thirdperson_head", "v.head && !c.is_first_person"));
+        if (hasFixedDisp) {
+            animate.add(condObj("thirdperson_display", "v.kz_disp && c.item_slot == 'main_hand' && q.property('kaizer:mode') != 4"));
+            animate.add(condObj("thirdperson_display_fixed", "v.kz_disp && c.item_slot == 'main_hand' && q.property('kaizer:mode') == 4"));
+        } else {
+            animate.add(condObj("thirdperson_display", "v.kz_disp && c.item_slot == 'main_hand'"));
+        }
+        animate.add(condObj("firstperson_main_hand", "v.main_hand && c.is_first_person && !q.is_using_item"));
+        animate.add(condObj("firstperson_pull", "v.main_hand && c.is_first_person && q.is_using_item"));
+        animate.add(condObj("firstperson_off_hand", "v.off_hand && c.is_first_person"));
+        animate.add(condObj("firstperson_head", "v.head && c.is_first_person"));
+        scripts.add("animate", animate);
+        desc.add("scripts", scripts);
+
+        JsonArray rcs = new JsonArray();
+        rcs.add("controller.render.kaizer_j2b_bow_2d");
+        desc.add("render_controllers", rcs);
+
+        att.add("description", desc);
+        root.add("minecraft:attachable", att);
+        return root;
+    }
+
     /** Builds a 2D custom armor attachable (helmet/chestplate/leggings/boots). */
     public static JsonObject armorAttachable(String bedrockId, String slot, String armorTexturePath) {
         String geo = switch (slot) {
@@ -386,6 +646,7 @@ public final class AttachableBuilder {
             case "tp_m", "tp_tr_m", "tp_sp_m" -> "thirdperson_righthand";
             case "tp_o", "tp_tr_o", "tp_sp_o" -> hasCtx(displayObj, "thirdperson_lefthand") ? "thirdperson_lefthand" : "thirdperson_righthand";
             case "tp_h" -> "head";
+            case "tp_d" -> "fixed";
             case "fp_m", "fp_bp", "fp_tr", "fp_sp" -> "firstperson_righthand";
             case "fp_o" -> hasCtx(displayObj, "firstperson_lefthand") ? "firstperson_lefthand" : "firstperson_righthand";
             default -> "thirdperson_righthand";
@@ -405,7 +666,7 @@ public final class AttachableBuilder {
 
         JsonObject bRoot = new JsonObject();
         switch (mode) {
-            case "tp_m", "tp_o" -> {
+            case "tp_m", "tp_o", "tp_d" -> {
                 bRoot.add("rotation", vec3(90.0, 0.0, 0.0));
                 bRoot.add("position", vec3(0.0, 13.0, -3.0));
             }
@@ -532,6 +793,10 @@ public final class AttachableBuilder {
     private static double[] readVec3(JsonArray a, double dx, double dy, double dz) {
         if (a == null || a.size() < 3) return new double[]{dx, dy, dz};
         return new double[]{a.get(0).getAsDouble(), a.get(1).getAsDouble(), a.get(2).getAsDouble()};
+    }
+
+    private static JsonArray vec2(double x, double y) {
+        JsonArray a = new JsonArray(); a.add(x); a.add(y); return a;
     }
 
     private static JsonArray vec3(double x, double y, double z) {

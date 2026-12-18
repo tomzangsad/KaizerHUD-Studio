@@ -214,8 +214,14 @@ public final class PackAssetSource implements Closeable {
     }
 
     private static int parseMaxOverlayFormat(JsonObject eo) {
-        if (eo.has("max_format") && eo.get("max_format").isJsonPrimitive()) {
-            try { return eo.get("max_format").getAsInt(); } catch (Exception ignored) {}
+        if (eo.has("max_format")) {
+            JsonElement mf = eo.get("max_format");
+            if (mf.isJsonPrimitive()) {
+                try { return mf.getAsInt(); } catch (Exception ignored) {}
+            } else if (mf.isJsonArray() && mf.getAsJsonArray().size() >= 1) {
+                // MC 1.21.9+ / 26.3+ tuple format [major, minor] (e.g. [97, 1])
+                try { return mf.getAsJsonArray().get(0).getAsInt(); } catch (Exception ignored) {}
+            }
         }
         if (eo.has("formats")) {
             JsonElement f = eo.get("formats");

@@ -46,7 +46,20 @@ import java.util.concurrent.atomic.AtomicInteger;
  */
 final class PacketDisplays {
 
+    static final int FULL_BRIGHTNESS = (15 << 4) | (15 << 20);
+    /** Sentinel light (block=15, sky=14 -> UV2(240, 224)) recognized by the FOV-lock core shader */
+    static final int FOV_LOCK_BRIGHTNESS = (15 << 4) | (14 << 20);
+    private static final ThreadLocal<Boolean> FOV_LOCK_CTX = ThreadLocal.withInitial(() -> Boolean.FALSE);
+
     private PacketDisplays() {}
+
+    static void setFovLockContext(boolean on) {
+        FOV_LOCK_CTX.set(on);
+    }
+
+    static boolean isFovLockContext() {
+        return Boolean.TRUE.equals(FOV_LOCK_CTX.get());
+    }
 
     static boolean enabled(KaizerCorePlugin plugin) {
         return plugin.packetDisplays() && CameraHook.available();
@@ -154,7 +167,7 @@ final class PacketDisplays {
             d.setShadowed(shadow);
             d.setSeeThrough(false);
             d.setLineWidth(lineWidth);
-            d.setBrightness(new Display.Brightness(15, 15));
+            d.setBrightness(isFovLockContext() ? new Display.Brightness(15, 14) : new Display.Brightness(15, 15));
             d.setTextOpacity(opacity);
             d.setTransformation(tf != null ? tf : DisplayHandle.IDENTITY_TF);
             if (teleportDuration > 0) d.setTeleportDuration(teleportDuration);
@@ -180,7 +193,7 @@ final class PacketDisplays {
             if (stack != null) x.setItemStack(stack);
             x.setItemDisplayTransform(displayTransform != null ? displayTransform : ItemDisplay.ItemDisplayTransform.NONE);
             x.setBillboard(Display.Billboard.FIXED);
-            x.setBrightness(new Display.Brightness(15, 15));
+            x.setBrightness(isFovLockContext() ? new Display.Brightness(15, 14) : new Display.Brightness(15, 15));
             x.setTransformation(tf != null ? tf : DisplayHandle.IDENTITY_TF);
             if (teleportDuration > 0) x.setTeleportDuration(teleportDuration);
         });
@@ -212,7 +225,6 @@ final class PacketDisplays {
         private static final int IDX_ITEM = 23;
         private static final int IDX_ITEM_TRANSFORM = 24;
 
-        private static final int FULL_BRIGHTNESS = (15 << 4) | (15 << 20);
         private static final AtomicInteger FALLBACK_IDS = new AtomicInteger(2_000_000_000);
 
         private static final class BatchState {
@@ -424,6 +436,7 @@ final class PacketDisplays {
             private ItemStack bukkitItem;
             private com.github.retrooper.packetevents.protocol.item.ItemStack peItem;
             private final byte itemTransform;
+            private final int brightness;
 
             private volatile boolean spawned;
             private volatile boolean destroyed;
@@ -465,6 +478,7 @@ final class PacketDisplays {
                 this.bukkitItem = bukkitItem;
                 this.peItem = peItem;
                 this.itemTransform = itemTransform;
+                this.brightness = isFovLockContext() ? FOV_LOCK_BRIGHTNESS : FULL_BRIGHTNESS;
             }
 
             @Override public int entityId() { return entityId; }
@@ -671,7 +685,7 @@ final class PacketDisplays {
                 data.add(new EntityData<>(IDX_LEFT_ROT, EntityDataTypes.QUATERNION, peQuat(tf.getLeftRotation())));
                 data.add(new EntityData<>(IDX_RIGHT_ROT, EntityDataTypes.QUATERNION, peQuat(tf.getRightRotation())));
                 data.add(new EntityData<>(IDX_BILLBOARD, EntityDataTypes.BYTE, (byte) 0));
-                data.add(new EntityData<>(IDX_BRIGHTNESS, EntityDataTypes.INT, FULL_BRIGHTNESS));
+                data.add(new EntityData<>(IDX_BRIGHTNESS, EntityDataTypes.INT, brightness));
                 if (isItem) {
                     data.add(new EntityData<>(IDX_ITEM, EntityDataTypes.ITEMSTACK,
                             peItem != null ? peItem : com.github.retrooper.packetevents.protocol.item.ItemStack.EMPTY));

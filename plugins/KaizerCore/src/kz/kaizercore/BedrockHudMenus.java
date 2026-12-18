@@ -9,10 +9,17 @@ import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.entity.PlayerDeathEvent;
+import org.bukkit.event.inventory.InventoryOpenEvent;
+import org.bukkit.event.player.PlayerCommandPreprocessEvent;
 import org.bukkit.event.player.PlayerMoveEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.player.PlayerRespawnEvent;
+import org.bukkit.event.player.PlayerToggleSneakEvent;
 
+import java.nio.charset.StandardCharsets;
+import java.nio.file.DirectoryStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -20,6 +27,8 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
 
 /**
  * Bedrock Dynamic HUD Menu engine.
@@ -56,11 +65,14 @@ final class BedrockHudMenus implements Listener {
         volatile List<HitTarget> targets = List.of();
         volatile List<String> encodedButtons = List.of();
         final AtomicLong clickGen = new AtomicLong();
+        final AtomicLong formTicket = new AtomicLong();
+        volatile boolean awaitingForm;
+        volatile boolean formScheduled;
         volatile boolean pausedForInput;
         volatile Location openLoc;
-        volatile long lastFastRearmMs;
-        volatile long openedAtMs;
-        volatile int openRetries;
+        volatile long lastFormSentAtMs;
+        volatile long lastActivityAtMs;
+        volatile int formRetries;
 
         Session(List<BossBar> bars) {
             this.bars = bars;
@@ -69,6 +81,7 @@ final class BedrockHudMenus implements Listener {
 
     private final KaizerCorePlugin plugin;
     private final Map<UUID, Session> sessions = new ConcurrentHashMap<>();
+    private volatile boolean tinyTextSupported = true;
 
     BedrockHudMenus(KaizerCorePlugin plugin) {
         this.plugin = plugin;
@@ -76,18 +89,64 @@ final class BedrockHudMenus implements Listener {
 
     void register() {
         plugin.getServer().getPluginManager().registerEvents(this, plugin);
+        detectBhudPackCapabilities();
+    }
+
+    /**
+     * Scans Geyser's {@code packs/} folder for any {@code ui/kz_bhud.json} that lacks the
+     * {@code l/x/y} tiny-text kinds (0.48 scale). Because Bedrock stacks packs by filename/order,
+     * a single older {@code KaizerUI_*.mcpack} can overwrite a newer pack's {@code ui/kz_bhud.json}
+     * and make every tiny label invisible unless we fall back to the older {@code t/c/r} kinds.
+     */
+    private void detectBhudPackCapabilities() {
+        tinyTextSupported = true;
+        Path pluginsDir = plugin.getDataFolder().toPath().getParent();
+        if (pluginsDir == null) return;
+        Path packsDir = pluginsDir.resolve("Geyser-Spigot").resolve("packs");
+        if (!Files.isDirectory(packsDir)) return;
+        List<String> outdated = new ArrayList<>();
+        try (DirectoryStream<Path> ds = Files.newDirectoryStream(packsDir)) {
+            for (Path p : ds) {
+                String n = p.getFileName().toString().toLowerCase(Locale.ROOT);
+                if (!Files.isRegularFile(p) || (!n.endsWith(".mcpack") && !n.endsWith(".zip"))) continue;
+                try (ZipFile zf = new ZipFile(p.toFile())) {
+                    ZipEntry e = zf.getEntry("ui/kz_bhud.json");
+                    if (e == null) continue;
+                    String content = new String(zf.getInputStream(e).readAllBytes(), StandardCharsets.UTF_8);
+                    if (!content.contains("= 'l'") || !content.contains("= 'x'") || !content.contains("= 'y'")) {
+                        outdated.add(p.getFileName().toString());
+                    }
+                } catch (Throwable ignored) {}
+            }
+        } catch (Throwable ignored) {}
+        if (!outdated.isEmpty()) {
+            tinyTextSupported = false;
+            plugin.getLogger().warning("[BedrockHudMenus] Outdated ui/kz_bhud.json (missing tiny-text kinds l/x/y) found in "
+                    + outdated + " — falling back to small text (t/c/r) so labels stay visible. Re-export those packs with the latest Studio to restore 0.48 tiny text.");
+        }
     }
 
     boolean isOpen(Player p) {
         return p != null && sessions.containsKey(p.getUniqueId());
     }
 
+    /** True if any element in this menu uses dynamic fan-group reflow. */
+    private static boolean hasFanGroup(MenuDef menu) {
+        if (menu == null) return false;
+        for (MenuDef.Element e : menu.elements) {
+            if (e.fanGroup != null && !e.fanGroup.isEmpty()) return true;
+        }
+        return false;
+    }
+
     /** True if this menu page can be rendered via Bedrock Dynamic HUD. */
     boolean supports(MenuDef menu) {
-        if (menu == null || !"mouse".equalsIgnoreCase(menu.javaMode)) return false;
+        if (menu == null) return false;
+        if (!"mouse".equalsIgnoreCase(menu.javaMode) && !menu.bedrockDynamic && !hasFanGroup(menu)) return false;
         if (plugin.bedrock() == null || !plugin.bedrock().canSendForms()) return false;
         boolean hasSheet = menu.bedrockSheet != null && !menu.bedrockSheet.isEmpty();
-        int estLayers = hasSheet ? 1 : 0;
+        boolean hasSolidBackdrop = menu.fullscreen && menu.backdropAlpha >= 0.9;
+        int estLayers = (hasSheet ? 1 : 0) + (hasSolidBackdrop ? 1 : 0);
         int conditionalCount = 0;
         for (MenuDef.Element e : menu.elements) {
             if (e.type == MenuDef.Type.MAP || e.type == MenuDef.Type.ROULETTE || e.type == MenuDef.Type.SCROLL_AREA) {
@@ -153,23 +212,29 @@ final class BedrockHudMenus implements Listener {
         s.menu = menu;
         s.openDropdownId = null;
         s.pausedForInput = false;
+        s.awaitingForm = false;
         s.openLoc = p.getLocation().clone();
-        s.openedAtMs = System.currentTimeMillis();
-        s.openRetries = 0;
+        s.lastActivityAtMs = System.currentTimeMillis();
+        s.formRetries = 0;
         long openGen = s.clickGen.incrementAndGet();
+        s.formTicket.incrementAndGet();
 
         if (freshOpen) {
-            // Delay fresh open by 5 ticks (250ms) so Bedrock Mobile chat_screen finishes closing before ModalFormRequest arrives
+            // Brief 2-tick (100ms) handoff so chat_screen finishes closing on Bedrock without colliding with BossBar bursts
             Session fs = s;
-            Sched.entityLater(plugin, p, 5, () -> {
+            s.formScheduled = true;
+            Sched.entityLater(plugin, p, 2, () -> {
                 if (!p.isOnline() || sessions.get(p.getUniqueId()) != fs || fs.menu != menu || fs.clickGen.get() != openGen) return;
                 fs.openLoc = p.getLocation().clone();
-                fs.openedAtMs = System.currentTimeMillis();
+                fs.lastActivityAtMs = System.currentTimeMillis();
                 renderMenu(p, fs, true);
                 Actions.playSound(p, menu.openSound);
             });
         } else {
-            renderMenu(p, s, true);
+            // Page switch inside an already-open Dynamic HUD: update BossBars immediately (0% flicker),
+            // then hand off the new click-catcher form after 2 ticks so Bedrock finishes popping the old form cleanly.
+            renderMenu(p, s, false);
+            scheduleClickForm(p, s, 2);
             Actions.playSound(p, menu.openSound);
         }
     }
@@ -180,8 +245,12 @@ final class BedrockHudMenus implements Listener {
         Session s = sessions.get(p.getUniqueId());
         if (s == null || s.isPoc || s.menu == null) return;
         s.pausedForInput = false;
+        s.awaitingForm = false;
+        s.formRetries = 0;
         s.openLoc = p.getLocation().clone();
-        renderMenu(p, s, true);
+        s.lastActivityAtMs = System.currentTimeMillis();
+        renderMenu(p, s, false);
+        scheduleClickForm(p, s, 2);
     }
 
     void refresh(Player p) {
@@ -193,15 +262,29 @@ final class BedrockHudMenus implements Listener {
 
     void refreshAll() {
         if (sessions.isEmpty()) return;
+        long now = System.currentTimeMillis();
         for (Map.Entry<UUID, Session> en : sessions.entrySet()) {
             Session s = en.getValue();
             if (s == null || s.isPoc || s.menu == null || s.pausedForInput) continue;
             Player p = Bukkit.getPlayer(en.getKey());
             if (p != null && p.isOnline()) {
                 Sched.entity(plugin, p, () -> {
-                    if (p.isOnline() && sessions.get(p.getUniqueId()) == s && !s.pausedForInput) {
-                        renderMenu(p, s, false);
+                    if (!p.isOnline() || sessions.get(p.getUniqueId()) != s || s.pausedForInput) return;
+                    // Orphan watchdog: if no click-catcher form is active or scheduled for > 2s
+                    // (or local Geyser confirms no form is open > 1.5s after send), clean up so HUD can NEVER stay stuck!
+                    boolean noFormTooLong = !s.formScheduled && !s.awaitingForm && (now - s.lastActivityAtMs) > 2000L;
+                    boolean geyserLostForm = !s.formScheduled && s.awaitingForm && s.lastFormSentAtMs > 0L
+                            && (now - s.lastFormSentAtMs) > 1500L && GeyserFormBridge.isFormDefinitelyClosed(p.getUniqueId());
+                    if (noFormTooLong || geyserLostForm) {
+                        String mid = s.menu != null ? s.menu.id : "";
+                        close(p);
+                        if (!mid.isEmpty()) plugin.fireCloseEvent(p, mid, MenuCloseEvent.Reason.BEDROCK_DISMISSED, true);
+                        plugin.clearBedrockSession(p.getUniqueId());
+                        return;
                     }
+                    // Skip periodic BossBar redraw while a click/rearm transition is in progress to avoid packet bursts
+                    if (!s.awaitingForm || s.formScheduled) return;
+                    renderMenu(p, s, false);
                 });
             }
         }
@@ -211,6 +294,11 @@ final class BedrockHudMenus implements Listener {
         if (p == null) return;
         Session s = sessions.remove(p.getUniqueId());
         if (s != null) {
+            s.clickGen.incrementAndGet();
+            s.formTicket.incrementAndGet();
+            s.awaitingForm = false;
+            s.formScheduled = false;
+            GeyserFormBridge.closeForms(p.getUniqueId());
             hideBars(p, s);
             if (plugin.channel() != null) plugin.channel().setMenuHidden(p, false);
         }
@@ -220,6 +308,9 @@ final class BedrockHudMenus implements Listener {
         for (Map.Entry<UUID, Session> en : sessions.entrySet()) {
             Player p = Bukkit.getPlayer(en.getKey());
             if (p != null && p.isOnline()) {
+                en.getValue().clickGen.incrementAndGet();
+                en.getValue().formTicket.incrementAndGet();
+                GeyserFormBridge.closeForms(p.getUniqueId());
                 hideBars(p, en.getValue());
                 if (plugin.channel() != null) plugin.channel().setMenuHidden(p, false);
             }
@@ -228,11 +319,32 @@ final class BedrockHudMenus implements Listener {
     }
 
     private void hideBars(Player p, Session s) {
-        for (BossBar bar : s.bars) {
-            try { p.hideBossBar(bar); } catch (Throwable ignored) {}
+        List<BossBar> copy = new ArrayList<>(s.bars);
+        // Keep the KZH0 marker intact before removing: NEVER rename to Component.empty(),
+        // because Geyser converts empty bossbar titles to whitespace (" "/"§r "), which would
+        // bypass the KZH filter in boss_health_panel and flash pink vanilla bars during removal!
+        Component hidden = Component.text(WIRE_HIDDEN);
+        for (int i = 0; i < copy.size(); i++) {
+            BossBar bar = copy.get(i);
+            if (i >= s.lastFrames.size() || !WIRE_HIDDEN.equals(s.lastFrames.get(i))) {
+                try { bar.name(hidden); } catch (Throwable ignored) {}
+            }
         }
         s.bars.clear();
         s.lastFrames.clear();
+        if (!copy.isEmpty() && p.isOnline()) {
+            // Remove 1 tick after KZH0 name update so Bedrock hides both HUD slot & vanilla bar first
+            Sched.entityLater(plugin, p, 1, () -> {
+                if (!p.isOnline()) return;
+                for (BossBar bar : copy) {
+                    try { p.hideBossBar(bar); } catch (Throwable ignored) {}
+                }
+            });
+        } else {
+            for (BossBar bar : copy) {
+                try { p.hideBossBar(bar); } catch (Throwable ignored) {}
+            }
+        }
     }
 
     private void blankBars(Session s) {
@@ -256,7 +368,7 @@ final class BedrockHudMenus implements Listener {
                     s.lastFrames.set(i, wire);
                 }
             } else {
-                BossBar bar = BossBar.bossBar(Component.text(wire), 1.0f, BossBar.Color.BLUE, BossBar.Overlay.PROGRESS);
+                BossBar bar = BossBar.bossBar(Component.text(wire), 0.0f, BossBar.Color.BLUE, BossBar.Overlay.PROGRESS);
                 s.bars.add(bar);
                 s.lastFrames.add(wire);
                 p.showBossBar(bar);
@@ -272,7 +384,9 @@ final class BedrockHudMenus implements Listener {
     }
 
     private static double scaleOf(MenuDef m) {
-        return Math.min(1.0, Math.min(BEDROCK_MAX_W / Math.max(1, m.width), BEDROCK_MAX_H / Math.max(1, m.height)));
+        double maxW = m.fullscreen ? 480.0 : BEDROCK_MAX_W;
+        double maxH = m.fullscreen ? 270.0 : BEDROCK_MAX_H;
+        return Math.min(1.0, Math.min(maxW / Math.max(1, m.width), maxH / Math.max(1, m.height)));
     }
 
     private static boolean hasThinScript(String s) {
@@ -284,8 +398,9 @@ final class BedrockHudMenus implements Listener {
         return false;
     }
 
-    private static char textKind(String align, double scale, String text) {
+    private char textKind(String align, double scale, String text) {
         String a = align == null ? "center" : align.trim().toLowerCase(Locale.ROOT);
+        if (tinyTextSupported && scale <= 0.56 && !hasThinScript(text)) return "left".equals(a) ? 'l' : ("right".equals(a) ? 'y' : 'x');
         if (scale <= 0.85 && !hasThinScript(text)) return "left".equals(a) ? 't' : ("right".equals(a) ? 'r' : 'c');
         if (scale >= 1.2) return 'B';
         return "left".equals(a) ? 'T' : ("right".equals(a) ? 'R' : 'C');
@@ -293,10 +408,18 @@ final class BedrockHudMenus implements Listener {
 
     private static double fontHeight(char kind) {
         return switch (kind) {
+            case 'l', 'x', 'y' -> 5.0;
             case 't', 'c', 'r' -> 7.0;
             case 'B' -> 11.0;
             default -> 9.0;
         };
+    }
+
+    private static int lineCount(String s) {
+        if (s == null || s.isEmpty()) return 1;
+        int n = 1;
+        for (int i = 0; i < s.length(); i++) if (s.charAt(i) == '\n') n++;
+        return n;
     }
 
     private static char nearestBedrockColor(String hex) {
@@ -343,7 +466,10 @@ final class BedrockHudMenus implements Listener {
         if (s == null) return;
         s.openDropdownId = null;
         s.pausedForInput = true;
+        s.awaitingForm = false;
+        s.formScheduled = false;
         s.clickGen.incrementAndGet();
+        s.formTicket.incrementAndGet();
         blankBars(s);
     }
 
@@ -476,6 +602,60 @@ final class BedrockHudMenus implements Listener {
         return false;
     }
 
+    /** Computes live centered curved-fan (dx, dy) offsets in GUI px for every fan-group so hidden cards pack with zero gaps. */
+    private Map<String, double[]> computeFanOffsets(Player p, MenuDef menu) {
+        Map<String, List<MenuDef.Element>> groups = new java.util.LinkedHashMap<>();
+        for (MenuDef.Element e : menu.elements) {
+            if (e.fanGroup != null && !e.fanGroup.isEmpty()) {
+                groups.computeIfAbsent(e.fanGroup, k -> new ArrayList<>()).add(e);
+            }
+        }
+        if (groups.isEmpty()) return Map.of();
+        Map<String, double[]> offsets = new java.util.HashMap<>();
+        for (List<MenuDef.Element> grp : groups.values()) {
+            int total = grp.size();
+            if (total < 2) continue;
+            double sumCx = 0, minY = Double.MAX_VALUE, maxY = -Double.MAX_VALUE;
+            for (MenuDef.Element e : grp) {
+                sumCx += e.x + e.w / 2.0;
+                if (e.y < minY) minY = e.y;
+                if (e.y > maxY) maxY = e.y;
+            }
+            double centerX = sumCx / total;
+            double spacing = 0;
+            for (int i = 1; i < total; i++) {
+                MenuDef.Element prev = grp.get(i - 1), cur = grp.get(i);
+                spacing += (cur.x + cur.w / 2.0) - (prev.x + prev.w / 2.0);
+            }
+            spacing /= (total - 1);
+            double maxU = (total - 1.0) / 2.0;
+            double arcDrop = maxU > 0.01 ? (maxY - minY) / (maxU * maxU) : 0.0;
+
+            List<MenuDef.Element> active = new ArrayList<>();
+            for (MenuDef.Element e : grp) {
+                boolean vis = ConditionEval.all(plugin, p, e.visibility);
+                if (!vis) {
+                    for (MenuDef.Element ch : menu.elements) {
+                        if (e.id.equals(ch.parent) && ConditionEval.all(plugin, p, ch.visibility)) {
+                            vis = true;
+                            break;
+                        }
+                    }
+                }
+                if (vis) active.add(e);
+            }
+            int n = active.size();
+            for (int i = 0; i < n; i++) {
+                MenuDef.Element e = active.get(i);
+                double u = i - (n - 1.0) / 2.0;
+                double tgtX = centerX + u * spacing - e.w / 2.0;
+                double tgtY = minY + u * u * arcDrop;
+                offsets.put(e.id, new double[]{ tgtX - e.x, tgtY - e.y });
+            }
+        }
+        return offsets;
+    }
+
     private void renderMenu(Player p, Session s, boolean sendForm) {
         MenuDef menu = s.menu;
         if (menu == null) return;
@@ -487,10 +667,15 @@ final class BedrockHudMenus implements Listener {
 
         List<String> frames = new ArrayList<>();
         List<HitTarget> rawTargets = new ArrayList<>();
+        if (menu.fullscreen && menu.backdropAlpha >= 0.9) {
+            frames.add(encodeLayer('I', -1000.0, -600.0, 2000.0, 1200.0, "textures/kz_bhud/solid_dark"));
+        }
         boolean hasSheet = menu.bedrockSheet != null && !menu.bedrockSheet.isEmpty();
         if (hasSheet) {
             frames.add(encodeLayer('S', ox, oy, menu.width * k, menu.height * k, menu.bedrockSheet));
         }
+
+        Map<String, double[]> fanOffsets = computeFanOffsets(p, menu);
 
         // Track active expanded dropdown popup to render on top + occlude underlying hitboxes
         MenuDef.Element openDdEl = null;
@@ -498,9 +683,24 @@ final class BedrockHudMenus implements Listener {
         int openDdIdx = 0;
 
         for (MenuDef.Element e : menu.elements) {
-            if (!ConditionEval.all(plugin, p, e.visibility)) continue;
-            double ex = ox + e.x * k;
-            double ey = oy + e.y * k;
+            if (!ConditionEval.all(plugin, p, e.visibility)) {
+                // Pin conditional non-fan ITEM slots (e.g. socket icons) in-place with WIRE_HIDDEN
+                // so toggling them never shifts 20+ later BossBar indices on Bedrock.
+                if (e.type == MenuDef.Type.ITEM && (e.fanGroup == null || e.fanGroup.isEmpty())
+                        && (e.parent == null || e.parent.isEmpty())) {
+                    frames.add(WIRE_HIDDEN);
+                }
+                continue;
+            }
+            double[] fanOff = null;
+            if (!fanOffsets.isEmpty()) {
+                if (e.fanGroup != null && !e.fanGroup.isEmpty()) fanOff = fanOffsets.get(e.id);
+                else if (e.parent != null && !e.parent.isEmpty()) fanOff = fanOffsets.get(e.parent);
+            }
+            double fx = fanOff != null ? fanOff[0] : 0.0;
+            double fy = fanOff != null ? fanOff[1] : 0.0;
+            double ex = ox + (e.x + fx) * k;
+            double ey = oy + (e.y + fy) * k;
             double ew = Math.max(1.0, e.w * k);
             double eh = Math.max(1.0, e.h * k);
 
@@ -543,7 +743,7 @@ final class BedrockHudMenus implements Listener {
                     String txt = styledText(p, dyn != null ? dyn : e.text, e.color);
                     if (!txt.isEmpty()) {
                         char tk = textKind(e.align, e.scale * k, txt);
-                        double ly = ey + Math.max(0.0, (eh - fontHeight(tk)) / 2.0);
+                        double ly = ey + Math.max(0.0, (eh - fontHeight(tk) * lineCount(txt)) / 2.0);
                         frames.add(encodeLayer(tk, ex, ly, ew, eh, txt));
                     }
                 }
@@ -561,7 +761,7 @@ final class BedrockHudMenus implements Listener {
                     String lbl = styledText(p, dyn != null ? dyn : e.label, e.labelColor);
                     if (!lbl.isEmpty()) {
                         char tk = textKind("center", e.labelScale * k, lbl);
-                        double ly = ey + Math.max(0.0, (eh - fontHeight(tk)) / 2.0);
+                        double ly = ey + Math.max(0.0, (eh - fontHeight(tk) * lineCount(lbl)) / 2.0);
                         frames.add(encodeLayer(tk, ex, ly, ew, eh, lbl));
                     }
                     boolean fastBtn = allowFast && !hasMenuClosingOrNavAction(e);
@@ -652,47 +852,64 @@ final class BedrockHudMenus implements Listener {
         }
     }
 
-    /** Thread-safe: re-arms identical click-catcher immediately on Netty thread (0ms gap = zero hand-swing on mobile!). */
+    /**
+     * Single-flight debounced form scheduler. Cancels any earlier pending form send and waits
+     * {@code delayTicks} before opening the next invisible click-catcher so Bedrock finishes
+     * tearing down the previous form screen without triggering USER_BUSY or UI deadlocks.
+     */
+    private void scheduleClickForm(Player p, Session s, long delayTicks) {
+        MenuDef menu = s.menu;
+        if (menu == null || !p.isOnline()) return;
+        long ticket = s.formTicket.incrementAndGet();
+        s.formScheduled = true;
+        s.lastActivityAtMs = System.currentTimeMillis();
+        Runnable task = () -> {
+            if (!p.isOnline() || sessions.get(p.getUniqueId()) != s || s.menu != menu
+                    || s.pausedForInput || s.formTicket.get() != ticket) {
+                return;
+            }
+            s.formScheduled = false;
+            sendMenuClickForm(p, s);
+        };
+        if (delayTicks <= 0) Sched.entity(plugin, p, task);
+        else Sched.entityLater(plugin, p, delayTicks, task);
+    }
+
+    /** Sends the invisible click-catcher SimpleForm on Geyser's event loop (thread-safe with FormCache). */
     private void sendMenuClickForm(Player p, Session s) {
         MenuDef menu = s.menu;
-        if (menu == null) return;
+        if (menu == null || !p.isOnline() || sessions.get(p.getUniqueId()) != s || s.pausedForInput) return;
+        s.formScheduled = false;
         long gen = s.clickGen.incrementAndGet();
+        long nowMs = System.currentTimeMillis();
+        s.lastFormSentAtMs = nowMs;
+        s.lastActivityAtMs = nowMs;
+        s.awaitingForm = true;
         List<String> buttons = s.encodedButtons;
         Object form = Forms.build(FORM_PREFIX + menu.id, buttons,
                 id -> {
-                    long nowMs = System.currentTimeMillis();
-                    List<HitTarget> curTargets = s.targets;
-                    HitTarget hit = (id >= 0 && id < curTargets.size()) ? curTargets.get(id) : null;
-                    boolean fastRearmed = hit != null && hit.fastRearm()
-                            && (nowMs - s.lastFastRearmMs) >= 80L
-                            && sessions.get(p.getUniqueId()) == s && s.menu == menu && !s.pausedForInput;
-                    if (fastRearmed) {
-                        s.lastFastRearmMs = nowMs;
-                        sendMenuClickForm(p, s);
-                    }
-                    long expectedGen = fastRearmed ? -1L : gen;
-                    Sched.entity(plugin, p, () -> handleMenuClick(p, s, menu, expectedGen, id, fastRearmed));
+                    s.awaitingForm = false;
+                    s.formRetries = 0;
+                    s.lastActivityAtMs = System.currentTimeMillis();
+                    Sched.entity(plugin, p, () -> handleMenuClick(p, s, menu, gen, id));
                 },
                 () -> Sched.entity(plugin, p, () -> {
-                    if (sessions.get(p.getUniqueId()) == s && s.clickGen.get() == gen && !s.pausedForInput) {
-                        // On slow mobile connections, chat_screen can reject the first form with USER_BUSY within ~400ms; auto-retry up to 2 times
-                        if ((System.currentTimeMillis() - s.openedAtMs) < 450L && s.openRetries < 2) {
-                            s.openRetries++;
-                            long retryGen = s.clickGen.incrementAndGet();
-                            Sched.entityLater(plugin, p, 6, () -> {
-                                if (p.isOnline() && sessions.get(p.getUniqueId()) == s && s.menu == menu
-                                        && s.clickGen.get() == retryGen && !s.pausedForInput) {
-                                    sendMenuClickForm(p, s);
-                                }
-                            });
-                            return;
-                        }
-                        close(p);
-                        plugin.fireCloseEvent(p, menu.id, MenuCloseEvent.Reason.BEDROCK_DISMISSED, true);
-                        plugin.clearBedrockSession(p.getUniqueId());
+                    if (sessions.get(p.getUniqueId()) != s || s.clickGen.get() != gen || s.pausedForInput) return;
+                    s.awaitingForm = false;
+                    long elapsed = System.currentTimeMillis() - s.lastFormSentAtMs;
+                    // Bedrock rejects forms with USER_BUSY inside ~250ms when the previous screen is still popping;
+                    // auto-retry up to 2 times with 250ms backoff instead of dropping or stranding the HUD.
+                    if (elapsed < 250L && s.formRetries < 2) {
+                        s.formRetries++;
+                        scheduleClickForm(p, s, 5);
+                        return;
                     }
+                    close(p);
+                    plugin.fireCloseEvent(p, menu.id, MenuCloseEvent.Reason.BEDROCK_DISMISSED, true);
+                    plugin.clearBedrockSession(p.getUniqueId());
                 }));
-        if (!plugin.bedrock().sendForm(p.getUniqueId(), form)) {
+        if (!sendFormSafe(p.getUniqueId(), form)) {
+            s.awaitingForm = false;
             Sched.entity(plugin, p, () -> {
                 if (sessions.get(p.getUniqueId()) == s) {
                     close(p);
@@ -702,83 +919,116 @@ final class BedrockHudMenus implements Listener {
         }
     }
 
-    private void handleMenuClick(Player p, Session s, MenuDef clickMenu, long expectedGen, int id, boolean alreadyRearmed) {
+    private boolean sendFormSafe(UUID id, Object form) {
+        Boolean sent = GeyserFormBridge.sendForm(id, form);
+        if (sent != null) return sent;
+        return plugin.bedrock() != null && plugin.bedrock().sendForm(id, form);
+    }
+
+    private void handleMenuClick(Player p, Session s, MenuDef clickMenu, long expectedGen, int id) {
         if (!p.isOnline() || sessions.get(p.getUniqueId()) != s || s.menu != clickMenu) return;
         if (expectedGen >= 0 && s.clickGen.get() != expectedGen) return;
-        List<HitTarget> curTargets = s.targets;
-        if (id < 0 || id >= curTargets.size()) {
-            if (!alreadyRearmed) renderMenu(p, s, true);
-            return;
-        }
-        MenuDef menu = s.menu;
-        HitTarget ht = curTargets.get(id);
-        MenuDef.Element el = ht.el;
-        MenuDef.Studio st = plugin.studioOf(menu);
-
-        if ("dd_opt".equals(ht.kind)) {
-            s.openDropdownId = null;
-            Actions.playSound(p, st != null ? st.clickSound : "");
-            plugin.setControlValue(p, el, ht.val);
-            finishMenuAction(p, s, el, alreadyRearmed);
-            return;
-        }
-
-        if ("ctrl".equals(ht.kind)) {
-            Actions.playSound(p, st != null ? st.clickSound : "");
-            if ("dropdown".equals(ht.op)) {
-                s.openDropdownId = el.id.equals(s.openDropdownId) ? null : el.id;
-                renderMenu(p, s, true);
+        try {
+            List<HitTarget> curTargets = s.targets;
+            if (id < 0 || id >= curTargets.size()) {
+                renderMenu(p, s, false);
+                scheduleClickForm(p, s, 2);
                 return;
             }
-            s.openDropdownId = null;
-            List<String> vals = el.controlValues;
-            if (vals != null && !vals.isEmpty()) {
-                int curIdx = resolveControlIndex(p, el);
-                String cur = vals.get(curIdx);
-                String next = switch (ht.op) {
-                    case "prev" -> vals.get(Math.max(0, curIdx - 1));
-                    case "next" -> vals.get(Math.min(vals.size() - 1, curIdx + 1));
-                    case "toggle" -> "on".equals(cur) && vals.contains("off") ? "off"
-                            : (vals.contains("on") ? "on" : vals.get((curIdx + 1) % vals.size()));
-                    default -> (ht.val != null && !ht.val.isEmpty()) ? ht.val : cur;
-                };
-                plugin.setControlValue(p, el, next);
+            MenuDef menu = s.menu;
+            HitTarget ht = curTargets.get(id);
+            MenuDef.Element el = ht.el;
+            MenuDef.Studio st = plugin.studioOf(menu);
+
+            if ("dd_opt".equals(ht.kind)) {
+                s.openDropdownId = null;
+                Actions.playSound(p, st != null ? st.clickSound : "");
+                plugin.setControlValue(p, el, ht.val);
+                finishMenuAction(p, s, el);
+                return;
             }
-            finishMenuAction(p, s, el, alreadyRearmed);
-            return;
-        }
 
-        if ("input".equals(ht.kind)) {
-            s.openDropdownId = null;
-            s.pausedForInput = true;
-            s.clickGen.incrementAndGet();
-            blankBars(s);
-            Actions.playSound(p, st != null ? st.clickSound : "");
-            plugin.bedrock().openInputForm(p, menu, el);
-            return;
-        }
+            if ("ctrl".equals(ht.kind)) {
+                Actions.playSound(p, st != null ? st.clickSound : "");
+                if ("dropdown".equals(ht.op)) {
+                    s.openDropdownId = el.id.equals(s.openDropdownId) ? null : el.id;
+                    renderMenu(p, s, false);
+                    scheduleClickForm(p, s, 2);
+                    return;
+                }
+                s.openDropdownId = null;
+                List<String> vals = el.controlValues;
+                if (vals != null && !vals.isEmpty()) {
+                    int curIdx = resolveControlIndex(p, el);
+                    String cur = vals.get(curIdx);
+                    String next = switch (ht.op) {
+                        case "prev" -> vals.get(Math.max(0, curIdx - 1));
+                        case "next" -> vals.get(Math.min(vals.size() - 1, curIdx + 1));
+                        case "toggle" -> "on".equals(cur) && vals.contains("off") ? "off"
+                                : (vals.contains("on") ? "on" : vals.get((curIdx + 1) % vals.size()));
+                        default -> (ht.val != null && !ht.val.isEmpty()) ? ht.val : cur;
+                    };
+                    plugin.setControlValue(p, el, next);
+                }
+                finishMenuAction(p, s, el);
+                return;
+            }
 
-        if ("btn".equals(ht.kind)) {
-            s.openDropdownId = null;
-            Actions.playSound(p, st != null ? st.clickSound : "");
-            Actions.After after = Actions.run(plugin, p, menu, el, true);
-            if (sessions.get(p.getUniqueId()) != s || s.menu != menu) return;
-            if (after == Actions.After.CLOSE) {
-                close(p);
-                plugin.fireCloseEvent(p, menu.id, MenuCloseEvent.Reason.BUTTON_CLOSE, true);
-                plugin.clearBedrockSession(p.getUniqueId());
-            } else if (after == Actions.After.STAY) {
-                renderMenu(p, s, !alreadyRearmed);
-                Sched.entityLater(plugin, p, 3, () -> {
-                    if (p.isOnline() && sessions.get(p.getUniqueId()) == s && s.menu == menu && !s.pausedForInput) {
-                        renderMenu(p, s, false);
+            if ("input".equals(ht.kind)) {
+                s.openDropdownId = null;
+                s.pausedForInput = true;
+                s.awaitingForm = false;
+                s.formScheduled = false;
+                s.clickGen.incrementAndGet();
+                s.formTicket.incrementAndGet();
+                blankBars(s);
+                Actions.playSound(p, st != null ? st.clickSound : "");
+                plugin.bedrock().openInputForm(p, menu, el);
+                return;
+            }
+
+            if ("btn".equals(ht.kind)) {
+                s.openDropdownId = null;
+                Actions.playSound(p, st != null ? st.clickSound : "");
+                Actions.After after = Actions.run(plugin, p, menu, el, true);
+                if (sessions.get(p.getUniqueId()) != s || s.menu != menu) return;
+                if (after == Actions.After.CLOSE) {
+                    close(p);
+                    plugin.fireCloseEvent(p, menu.id, MenuCloseEvent.Reason.BUTTON_CLOSE, true);
+                    plugin.clearBedrockSession(p.getUniqueId());
+                } else if (after == Actions.After.STAY) {
+                    renderMenu(p, s, false);
+                    scheduleClickForm(p, s, 2);
+                    if (hasMenuClosingOrNavAction(el)) {
+                        Sched.entityLater(plugin, p, 4, () -> {
+                            if (p.isOnline() && sessions.get(p.getUniqueId()) == s && s.menu == menu && !s.pausedForInput) {
+                                renderMenu(p, s, false);
+                            }
+                        });
                     }
-                });
+                } else if (after == Actions.After.OPENED_OTHER) {
+                    // Safety net: if a navigation/sub-form action fails to open anything within 8 ticks,
+                    // re-arm the current menu instead of leaving BossBars frozen with no active form.
+                    long navGen = s.clickGen.get();
+                    Sched.entityLater(plugin, p, 8, () -> {
+                        if (p.isOnline() && sessions.get(p.getUniqueId()) == s && s.menu == menu
+                                && s.clickGen.get() == navGen && !s.pausedForInput && !s.awaitingForm && !s.formScheduled) {
+                            renderMenu(p, s, false);
+                            scheduleClickForm(p, s, 1);
+                        }
+                    });
+                }
+            }
+        } catch (Throwable t) {
+            plugin.getLogger().warning("[BedrockHudMenus] Error handling click in menu '"
+                    + (clickMenu != null ? clickMenu.id : "?") + "': " + t);
+            if (p.isOnline() && sessions.get(p.getUniqueId()) == s && !s.pausedForInput) {
+                scheduleClickForm(p, s, 2);
             }
         }
     }
 
-    private void finishMenuAction(Player p, Session s, MenuDef.Element el, boolean alreadyRearmed) {
+    private void finishMenuAction(Player p, Session s, MenuDef.Element el) {
         MenuDef menu = s.menu;
         boolean hasActs = !el.actions.isEmpty() || !el.onActions.isEmpty() || !el.offActions.isEmpty();
         Actions.After after = hasActs ? Actions.run(plugin, p, menu, el, true) : Actions.After.STAY;
@@ -788,7 +1038,17 @@ final class BedrockHudMenus implements Listener {
             plugin.fireCloseEvent(p, menu.id, MenuCloseEvent.Reason.BUTTON_CLOSE, true);
             plugin.clearBedrockSession(p.getUniqueId());
         } else if (after == Actions.After.STAY) {
-            renderMenu(p, s, !alreadyRearmed);
+            renderMenu(p, s, false);
+            scheduleClickForm(p, s, 2);
+        } else if (after == Actions.After.OPENED_OTHER) {
+            long navGen = s.clickGen.get();
+            Sched.entityLater(plugin, p, 8, () -> {
+                if (p.isOnline() && sessions.get(p.getUniqueId()) == s && s.menu == menu
+                        && s.clickGen.get() == navGen && !s.pausedForInput && !s.awaitingForm && !s.formScheduled) {
+                    renderMenu(p, s, false);
+                    scheduleClickForm(p, s, 1);
+                }
+            });
         }
     }
 
@@ -854,30 +1114,138 @@ final class BedrockHudMenus implements Listener {
                 encodeButton(ox + 246, oy + 124, 44, 22, "Set Quality: High")
         );
         Object form = Forms.build(FORM_PREFIX + "poc", buttons,
-                id -> {
-                    boolean fast = id != 0 && sessions.get(p.getUniqueId()) == s;
-                    if (fast) sendPocClickForm(p, s);
-                    Sched.entity(plugin, p, () -> {
-                        if (!p.isOnline() || sessions.get(p.getUniqueId()) != s) return;
-                        if (id == 0) { close(p); return; }
-                        switch (id) {
-                            case 1 -> s.pocCount = Math.max(1, s.pocCount - 1);
-                            case 2 -> s.pocCount = Math.min(99, s.pocCount + 1);
-                            case 3 -> s.pocAlert = !s.pocAlert;
-                            case 4 -> s.pocQuality = 0;
-                            case 5 -> s.pocQuality = 1;
-                            case 6 -> s.pocQuality = 2;
-                            default -> {}
-                        }
-                        Actions.playSound(p, "minecraft:ui.button.click");
-                        syncPocBars(p, s);
-                        if (!fast) sendPocClickForm(p, s);
+                id -> Sched.entity(plugin, p, () -> {
+                    if (!p.isOnline() || sessions.get(p.getUniqueId()) != s) return;
+                    if (id == 0) { close(p); return; }
+                    switch (id) {
+                        case 1 -> s.pocCount = Math.max(1, s.pocCount - 1);
+                        case 2 -> s.pocCount = Math.min(99, s.pocCount + 1);
+                        case 3 -> s.pocAlert = !s.pocAlert;
+                        case 4 -> s.pocQuality = 0;
+                        case 5 -> s.pocQuality = 1;
+                        case 6 -> s.pocQuality = 2;
+                        default -> {}
+                    }
+                    Actions.playSound(p, "minecraft:ui.button.click");
+                    syncPocBars(p, s);
+                    Sched.entityLater(plugin, p, 2, () -> {
+                        if (p.isOnline() && sessions.get(p.getUniqueId()) == s && s.isPoc) sendPocClickForm(p, s);
                     });
-                },
+                }),
                 () -> Sched.entity(plugin, p, () -> {
                     if (sessions.get(p.getUniqueId()) == s && s.clickGen.get() == gen) close(p);
                 }));
-        if (!plugin.bedrock().sendForm(p.getUniqueId(), form)) close(p);
+        if (!sendFormSafe(p.getUniqueId(), form)) close(p);
+    }
+
+    /**
+     * Thread-safe local Geyser FormCache helper (reflection-isolated so proxy/non-Geyser servers never fail).
+     * Serializes {@code sendForm} and {@code closeForm} onto Geyser's own Netty event loop so Geyser's
+     * non-thread-safe {@code FormCache.forms} map is never concurrently mutated by Paper's main thread.
+     */
+    private static final class GeyserFormBridge {
+        private static volatile boolean checked;
+        private static java.lang.reflect.Method apiMethod;
+        private static java.lang.reflect.Method connByUuid;
+        private static java.lang.reflect.Method executeInEventLoop;
+        private static java.lang.reflect.Method sendFormMethod;
+        private static java.lang.reflect.Method closeFormMethod;
+        private static java.lang.reflect.Method hasFormOpenMethod;
+        private static Class<?> geyserFormClass;
+        private static java.lang.reflect.Method fgInstanceMethod;
+        private static java.lang.reflect.Method fgCloseFormMethod;
+
+        private static void initOnce() {
+            if (checked) return;
+            checked = true;
+            try {
+                Class<?> apiCls = Class.forName("org.geysermc.geyser.api.GeyserApi");
+                apiMethod = apiCls.getMethod("api");
+                connByUuid = apiCls.getMethod("connectionByUuid", UUID.class);
+                Class<?> connCls = Class.forName("org.geysermc.geyser.api.connection.GeyserConnection");
+                closeFormMethod = connCls.getMethod("closeForm");
+                hasFormOpenMethod = connCls.getMethod("hasFormOpen");
+                Class<?> sessCls = Class.forName("org.geysermc.geyser.session.GeyserSession");
+                ClassLoader gcl = sessCls.getClassLoader();
+                geyserFormClass = Class.forName("org.geysermc.cumulus.form.Form", false, gcl);
+                executeInEventLoop = sessCls.getMethod("executeInEventLoop", Runnable.class);
+                sendFormMethod = sessCls.getMethod("sendForm", geyserFormClass);
+            } catch (Throwable ignored) {
+                apiMethod = null;
+            }
+            try {
+                Class<?> fgCls = Class.forName("org.geysermc.floodgate.api.FloodgateApi");
+                fgInstanceMethod = fgCls.getMethod("getInstance");
+                fgCloseFormMethod = fgCls.getMethod("closeForm", UUID.class);
+            } catch (Throwable ignored) {
+                fgInstanceMethod = null;
+            }
+        }
+
+        private static Object sessionOf(UUID id) {
+            if (id == null) return null;
+            initOnce();
+            if (apiMethod == null || connByUuid == null) return null;
+            try {
+                Object api = apiMethod.invoke(null);
+                return api != null ? connByUuid.invoke(api, id) : null;
+            } catch (Throwable ignored) {
+                return null;
+            }
+        }
+
+        /** Returns Boolean.TRUE/FALSE if handled on local Geyser event loop, or null to fall back to Floodgate/API. */
+        static Boolean sendForm(UUID id, Object form) {
+            Object sess = sessionOf(id);
+            if (sess == null || executeInEventLoop == null || sendFormMethod == null
+                    || geyserFormClass == null || !geyserFormClass.isInstance(form)) {
+                return null;
+            }
+            try {
+                Runnable r = () -> {
+                    try {
+                        sendFormMethod.invoke(sess, form);
+                    } catch (Throwable ignored) {}
+                };
+                executeInEventLoop.invoke(sess, r);
+                return Boolean.TRUE;
+            } catch (Throwable ignored) {
+                return null;
+            }
+        }
+
+        static void closeForms(UUID id) {
+            Object sess = sessionOf(id);
+            if (sess != null && closeFormMethod != null) {
+                try {
+                    Runnable r = () -> {
+                        try {
+                            closeFormMethod.invoke(sess);
+                        } catch (Throwable ignored) {}
+                    };
+                    if (executeInEventLoop != null) executeInEventLoop.invoke(sess, r);
+                    else r.run();
+                    return;
+                } catch (Throwable ignored) {}
+            }
+            initOnce();
+            if (fgInstanceMethod != null && fgCloseFormMethod != null && id != null) {
+                try {
+                    Object fg = fgInstanceMethod.invoke(null);
+                    if (fg != null) fgCloseFormMethod.invoke(fg, id);
+                } catch (Throwable ignored) {}
+            }
+        }
+
+        static boolean isFormDefinitelyClosed(UUID id) {
+            Object sess = sessionOf(id);
+            if (sess == null || hasFormOpenMethod == null) return false;
+            try {
+                return !Boolean.TRUE.equals(hasFormOpenMethod.invoke(sess));
+            } catch (Throwable ignored) {
+                return false;
+            }
+        }
     }
 
     /** Isolated Cumulus holder so servers without Floodgate/Cumulus never fail class loading. */
@@ -897,7 +1265,7 @@ final class BedrockHudMenus implements Listener {
     public void onMove(PlayerMoveEvent ev) {
         Player p = ev.getPlayer();
         Session s = sessions.get(p.getUniqueId());
-        if (s == null || s.pausedForInput || s.openLoc == null) return;
+        if (s == null || s.openLoc == null) return;
         Location to = ev.getTo();
         if (to == null) return;
         if (to.getWorld() != s.openLoc.getWorld()) {
@@ -907,13 +1275,46 @@ final class BedrockHudMenus implements Listener {
         }
         double dx = to.getX() - s.openLoc.getX();
         double dz = to.getZ() - s.openLoc.getZ();
-        // If the Bedrock player can walk > 0.55 blocks, their modal click-catcher form is gone — clean up HUD immediately
-        if (dx * dx + dz * dz > 0.30) {
+        double distSq = dx * dx + dz * dz;
+        // If the Bedrock player can walk away, their modal form is gone — clean up HUD & virtual bossbars immediately
+        double limitSq = s.pausedForInput ? 2.25 : 0.30;
+        if (distSq > limitSq) {
             String mid = s.menu != null ? s.menu.id : null;
             close(p);
             if (mid != null) plugin.fireCloseEvent(p, mid, MenuCloseEvent.Reason.BEDROCK_DISMISSED, true);
             plugin.clearBedrockSession(p.getUniqueId());
         }
+    }
+
+    @EventHandler
+    public void onSneak(PlayerToggleSneakEvent ev) {
+        if (!ev.isSneaking()) return;
+        Player p = ev.getPlayer();
+        Session s = sessions.get(p.getUniqueId());
+        if (s == null || s.pausedForInput || s.formScheduled) return;
+        // Emergency escape: if no form is active on Bedrock (so player can sneak), Shift immediately clears the HUD
+        if (!s.awaitingForm || GeyserFormBridge.isFormDefinitelyClosed(p.getUniqueId())) {
+            String mid = s.menu != null ? s.menu.id : null;
+            close(p);
+            if (mid != null) plugin.fireCloseEvent(p, mid, MenuCloseEvent.Reason.BEDROCK_DISMISSED, true);
+            plugin.clearBedrockSession(p.getUniqueId());
+        }
+    }
+
+    @EventHandler
+    public void onInventoryOpen(InventoryOpenEvent ev) {
+        if (!(ev.getPlayer() instanceof Player p)) return;
+        if (!sessions.containsKey(p.getUniqueId())) return;
+        close(p);
+        plugin.clearBedrockSession(p.getUniqueId());
+    }
+
+    @EventHandler
+    public void onCommand(PlayerCommandPreprocessEvent ev) {
+        Player p = ev.getPlayer();
+        if (!sessions.containsKey(p.getUniqueId())) return;
+        close(p);
+        plugin.clearBedrockSession(p.getUniqueId());
     }
 
     @EventHandler

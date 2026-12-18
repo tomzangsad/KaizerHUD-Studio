@@ -102,6 +102,7 @@ function buildBody() {
   const dlBase = `https://github.com/${REPO}/releases/download/${encodeURIComponent(TAG)}`;
 
   const setupFile = `KaizerHUD-Studio_${ver}_x64-setup.exe`;
+  const macDmgFile = `KaizerHUD-Studio_${ver}_universal.dmg`;
   const coreFile = `KaizerCore-${coreVer}.jar`;
   const convFile = `KaizerConverter-${convVer}.jar`;
   const proxyFile = `KaizerProxy-${proxyVer}.jar`;
@@ -171,16 +172,17 @@ function buildBody() {
     '## Downloads / ลำดับไฟล์ดาวน์โหลด',
     '',
     '### Set 1: Desktop App + Server Plugins (Have a PC / Design Custom HUD, GUI, Dialogue & Convert Packs)',
-    '### ชุดที่ 1: โปรแกรมบนคอม (.exe / Linux) + ปลั๊กอินเซิร์ฟเวอร์ *(เหมาะกับคนมีคอม ออกแบบ HUD / GUI / Dialogue เอง + แปลงแพ็กผ่านแอป — **ไม่ต้องลง `KaizerConverter`**)*',
+    '### ชุดที่ 1: โปรแกรมบนคอม (Windows / macOS / Linux) + ปลั๊กอินเซิร์ฟเวอร์ *(เหมาะกับคนมีคอม ออกแบบ HUD / GUI / Dialogue เอง + แปลงแพ็กผ่านแอป — **ไม่ต้องลง `KaizerConverter`**)*',
     '',
     '| # | File | Where to Install | English | ภาษาไทย |',
     '|---|---|---|---|---|',
     `| 1 | [\`${setupFile}\`](${dlBase}/${encodeURIComponent(setupFile)}) | Your PC (Windows) | **Windows Installer** *(Recommended — In-App Auto-Updater)* | **ตัวติดตั้ง Windows** *(แนะนำ — อัปเดตอัตโนมัติในแอป)* |`,
-    `| 2 | [\`${appImageFile}\`](${dlBase}/${encodeURIComponent(appImageFile)}) | Your PC (Linux) | **Linux AppImage** *(Recommended for Linux — Auto-Updater)* | **Linux AppImage** *(แนะนำสำหรับ Linux — อัปเดตในแอปได้)* |`,
-    `| 3 | [\`${debFile}\`](${dlBase}/${encodeURIComponent(debFile)}) | Your PC (Debian/Ubuntu) | **Linux \`.deb\` package** *(Alternative to AppImage)* | **แพ็กเกจ \`.deb\`** *(ทางเลือกสำหรับ Debian/Ubuntu)* |`,
-    `| 4 | [\`${coreFile}\`](${dlBase}/${encodeURIComponent(coreFile)}) | Paper / Purpur \`plugins/\` | ${coreDescEn} | ${coreDescTh} |`,
-    `| 5 | [\`${extFile}\`](${dlBase}/${encodeURIComponent(extFile)}) | Geyser \`extensions/\` | ${extDescEn} | ${extDescTh} |`,
-    `| 6 | [\`${proxyFile}\`](${dlBase}/${encodeURIComponent(proxyFile)}) | Velocity \`plugins/\` *(Optional)* | ${proxyDescEn} | ${proxyDescTh} |`,
+    `| 2 | [\`${macDmgFile}\`](${dlBase}/${encodeURIComponent(macDmgFile)}) | Your Mac (macOS) | **macOS Universal Installer** *(Apple Silicon & Intel — Auto-Updater)* | **ตัวติดตั้ง macOS Universal** *(รองรับทั้ง Apple Silicon & Intel)* |`,
+    `| 3 | [\`${appImageFile}\`](${dlBase}/${encodeURIComponent(appImageFile)}) | Your PC (Linux) | **Linux AppImage** *(Recommended for Linux — Auto-Updater)* | **Linux AppImage** *(แนะนำสำหรับ Linux — อัปเดตในแอปได้)* |`,
+    `| 4 | [\`${debFile}\`](${dlBase}/${encodeURIComponent(debFile)}) | Your PC (Debian/Ubuntu) | **Linux \`.deb\` package** *(Alternative to AppImage)* | **แพ็กเกจ \`.deb\`** *(ทางเลือกสำหรับ Debian/Ubuntu)* |`,
+    `| 5 | [\`${coreFile}\`](${dlBase}/${encodeURIComponent(coreFile)}) | Paper / Purpur \`plugins/\` | ${coreDescEn} | ${coreDescTh} |`,
+    `| 6 | [\`${extFile}\`](${dlBase}/${encodeURIComponent(extFile)}) | Geyser \`extensions/\` | ${extDescEn} | ${extDescTh} |`,
+    `| 7 | [\`${proxyFile}\`](${dlBase}/${encodeURIComponent(proxyFile)}) | Velocity \`plugins/\` *(Optional)* | ${proxyDescEn} | ${proxyDescTh} |`,
     '',
     '> **Not needed in Set 1:** Do **NOT** install `' + convFile + '` if you already convert packs with the Desktop App.',
     '> **ไม่ต้องลงในชุดที่ 1:** ไม่ต้องลง `' + convFile + '` เพราะตัวโปรแกรมบนคอมแปลงแพ็กให้ครบแล้ว',
@@ -203,6 +205,7 @@ function buildBody() {
     '',
     '---',
     '',
+    '> **macOS First Launch (Set 1):** Because the universal `.dmg` uses ad-hoc signing (`-`), if macOS says the app is damaged or from an unidentified developer, run `xattr -cr "/Applications/KaizerHUD Studio.app"` in Terminal once after dragging it to Applications.',
     '> **Linux Quick Run (Set 1):** `chmod +x ' + appImageFile + ' && ./' + appImageFile + '` (if Ubuntu/Debian lacks FUSE2, install `libfuse2` or run with `--appimage-extract-and-run`).',
     '> **Other files (`latest.json`, `Source code`):** `latest.json` is used automatically by the In-App Auto-Updater, and `Source code (zip/tar.gz)` are for developers ([docs/DEVELOPMENT.md](https://github.com/' + REPO + '/blob/main/docs/DEVELOPMENT.md)).',
     '> **Docs / คู่มือ:** [Wiki Home](https://github.com/' + REPO + '/wiki) · [KaizerConverter Guide](https://github.com/' + REPO + '/wiki/Plugin-KaizerConverter) · [User Guide (EN / TH)](https://github.com/' + REPO + '/blob/main/docs/USER_GUIDE.md) · [Plugin Setup (EN / TH)](https://github.com/' + REPO + '/blob/main/plugins/README.md) · [CHANGELOG](https://github.com/' + REPO + '/blob/main/CHANGELOG.md)',

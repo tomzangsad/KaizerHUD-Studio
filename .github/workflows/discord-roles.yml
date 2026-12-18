@@ -1,0 +1,31 @@
+name: Post Roles Embed on Discord
+
+on:
+  workflow_dispatch:
+    inputs:
+      message_id:
+        description: "Optional existing message ID to edit instead of sending a new embed"
+        required: false
+        default: ""
+        type: string
+      title:
+        description: "Optional embed title override"
+        required: false
+        default: "Notification Roles"
+        type: string
+
+jobs:
+  post-roles:
+    name: Post Discord Roles Embed
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Send Discord Roles Embed
+        env:
+          DISCORD_ROLES_WEBHOOK_URL: ${{ secrets.DISCORD_ROLES_WEBHOOK_URL }}
+          DISCORD_MESSAGE_ID: ${{ inputs.message_id }}
+          EMBED_TITLE: ${{ inputs.title }}
+        run: node .github/scripts/post-discord-roles.mjs

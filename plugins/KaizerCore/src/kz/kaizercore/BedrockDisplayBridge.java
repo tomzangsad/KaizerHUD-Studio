@@ -5,11 +5,13 @@ import com.github.retrooper.packetevents.event.PacketListenerAbstract;
 import com.github.retrooper.packetevents.event.PacketListenerCommon;
 import com.github.retrooper.packetevents.event.PacketListenerPriority;
 import com.github.retrooper.packetevents.event.PacketSendEvent;
+import com.github.retrooper.packetevents.manager.server.ServerVersion;
 import com.github.retrooper.packetevents.protocol.color.Color;
 import com.github.retrooper.packetevents.protocol.component.ComponentTypes;
 import com.github.retrooper.packetevents.protocol.component.builtin.item.ItemCustomModelData;
 import com.github.retrooper.packetevents.protocol.component.builtin.item.ItemDyeColor;
 import com.github.retrooper.packetevents.protocol.component.builtin.item.ItemModel;
+import com.github.retrooper.packetevents.protocol.entity.EntityPositionData;
 import com.github.retrooper.packetevents.protocol.entity.data.EntityData;
 import com.github.retrooper.packetevents.protocol.entity.data.EntityDataTypes;
 import com.github.retrooper.packetevents.protocol.entity.type.EntityTypes;
@@ -17,6 +19,7 @@ import com.github.retrooper.packetevents.protocol.item.ItemStack;
 import com.github.retrooper.packetevents.protocol.item.type.ItemType;
 import com.github.retrooper.packetevents.protocol.item.type.ItemTypes;
 import com.github.retrooper.packetevents.protocol.packettype.PacketType;
+import com.github.retrooper.packetevents.protocol.teleport.RelativeFlag;
 import com.github.retrooper.packetevents.protocol.world.states.WrappedBlockState;
 import com.github.retrooper.packetevents.protocol.player.Equipment;
 import com.github.retrooper.packetevents.protocol.player.EquipmentSlot;
@@ -31,6 +34,7 @@ import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerEn
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerEntityPositionSync;
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerEntityRelativeMove;
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerEntityRelativeMoveAndRotation;
+import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerEntityRotation;
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerEntityTeleport;
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerSetPassengers;
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerSpawnEntity;
@@ -90,6 +94,8 @@ final class BedrockDisplayBridge implements Listener {
     private static final int DISPLAY_IDX_BILLBOARD = 15;
     private static final int DISPLAY_IDX_VIEW_RANGE = 17;
     private static final int ITEM_DISPLAY_IDX_ITEM = 23;
+    private static final int ITEM_DISPLAY_IDX_DISPLAY_TYPE = 24;
+    private static final int ITEM_DISPLAY_TYPE_FIXED = 8;
     private static final int BLOCK_DISPLAY_IDX_STATE = 23;
     // Java 1.21+/26.2 ItemEntity metadata index for its ItemStack:
     private static final int ITEM_ENTITY_IDX_ITEM = 8;
@@ -123,6 +129,12 @@ final class BedrockDisplayBridge implements Listener {
     private static final int PROXY_ID_MIN = 1_860_000_000;
     private static final int PROXY_ID_MAX = 1_899_999_999;
     private static final AtomicInteger NEXT_PROXY_ID = new AtomicInteger(PROXY_ID_MIN);
+    // Dedicated ID range for movable Bedrock mount seat proxies (outside KaizerExtension custom entity ranges)
+    private static final int SEAT_PROXY_ID_MIN = 1_850_000_000;
+    private static final int SEAT_PROXY_ID_MAX = 1_859_999_999;
+    private static final AtomicInteger NEXT_SEAT_PROXY_ID = new AtomicInteger(SEAT_PROXY_ID_MIN);
+    // Silverfish boundingBoxHeight=0.3 -> Geyser mountedHeightOffset = 0.3 * 0.75 = 0.225
+    private static final double SEAT_MOUNT_HEIGHT_OFFSET = 0.225;
 
     private final KaizerCorePlugin plugin;
     private volatile boolean started;
@@ -146,14 +158,40 @@ final class BedrockDisplayBridge implements Listener {
     private final Map<UUID, Set<TrackedDisplay>> dirtyByViewer = new ConcurrentHashMap<>();
     // viewerUuid -> (vehicleEntityId -> sourceDisplayEntityIds riding it)
     private final Map<UUID, Map<Integer, List<Integer>>> vehiclePassengersByViewer = new ConcurrentHashMap<>();
-    // viewerUuid -> (pivotEntityId -> direct non-display entityIds riding an AREA_EFFECT_CLOUD pivot, e.g. ModelEngine INTERACTION hitbox)
+    // viewerUuid -> (pivotEntityId -> direct non-display entityIds riding an AREA_EFFECT_CLOUD pivot, e.g. ModelEngine INTERACTION hitbox / mount ARMOR_STAND)
     private final Map<UUID, Map<Integer, List<Integer>>> pivotDirectRidersByViewer = new ConcurrentHashMap<>();
+    // viewerUuid -> (directRiderEntityId -> pivotEntityId) reverse index for ModelEngine mount seats
+    private final Map<UUID, Map<Integer, Integer>> directRiderToPivotByViewer = new ConcurrentHashMap<>();
+    // viewerUuid -> (mountArmorStandId -> MountSeatProxy) movable invisible SILVERFISH seat so Bedrock moves the rider with the mount
+    private final Map<UUID, Map<Integer, MountSeatProxy>> mountSeatProxyByViewer = new ConcurrentHashMap<>();
     // viewerUuid -> (pivotEntityId -> PivotState) for AREA_EFFECT_CLOUD / INTERACTION pivots (ModelEngine/BetterModel)
     private final Map<UUID, Map<Integer, PivotState>> pivotsByViewer = new ConcurrentHashMap<>();
     // viewerUuid -> (itemEntityId -> PendingItem) for CraftEngine `type: item` furniture elements riding an ITEM_DISPLAY
     private final Map<UUID, Map<Integer, PendingItem>> pendingItemsByViewer = new ConcurrentHashMap<>();
     // viewerUuid -> set of promoted 3D spinning `type: item` furniture displays animated at 20 Hz (with distance LOD)
     private final Map<UUID, Set<TrackedDisplay>> spinningByViewer = new ConcurrentHashMap<>();
+
+    private static final class MountSeatProxy {
+        final int proxyId;
+        final UUID proxyUuid;
+        final int pivotId;
+        volatile float yaw;
+
+        MountSeatProxy(int proxyId, int pivotId) {
+            this.proxyId = proxyId;
+            this.proxyUuid = UUID.randomUUID();
+            this.pivotId = pivotId;
+        }
+    }
+
+    private static int nextSeatProxyId() {
+        int id = NEXT_SEAT_PROXY_ID.getAndIncrement();
+        if (id >= SEAT_PROXY_ID_MAX) {
+            NEXT_SEAT_PROXY_ID.compareAndSet(id + 1, SEAT_PROXY_ID_MIN);
+            return SEAT_PROXY_ID_MIN + (Math.abs(id) % (SEAT_PROXY_ID_MAX - SEAT_PROXY_ID_MIN));
+        }
+        return id;
+    }
 
     private static final class PendingItem {
         final int entityId;
@@ -187,16 +225,22 @@ final class BedrockDisplayBridge implements Listener {
         volatile double y;
         volatile double z;
         final boolean areaEffectCloud;
+        final boolean displayPivot;
         volatile boolean hiddenOnBedrock;
         final java.util.concurrent.atomic.AtomicBoolean finalizePending = new java.util.concurrent.atomic.AtomicBoolean();
         // ModelEngine: AREA_EFFECT_CLOUD spawn is at (y - 0.5); ENTITY_POSITION_SYNC / teleport is at (y - 0.375)
         volatile double yOffset = 0.5;
 
         PivotState(double x, double y, double z, boolean areaEffectCloud) {
+            this(x, y, z, areaEffectCloud, false);
+        }
+
+        PivotState(double x, double y, double z, boolean areaEffectCloud, boolean displayPivot) {
             this.x = x;
             this.y = y;
             this.z = z;
             this.areaEffectCloud = areaEffectCloud;
+            this.displayPivot = displayPivot;
         }
 
         double mountY() {
@@ -296,8 +340,9 @@ final class BedrockDisplayBridge implements Listener {
         volatile int relMovesSinceAbs;
         volatile float yaw;
         volatile float pitch;
-        volatile int billboard;   // 0=FIXED, 1=VERTICAL, 2=HORIZONTAL, 3=CENTER
-        volatile int displayMode; // 0=custom attachable, 1=vanilla block, 2=vanilla flat item, 3=vanilla tool/sword
+        volatile int billboard;       // 0=FIXED, 1=VERTICAL, 2=HORIZONTAL, 3=CENTER
+        volatile int displayMode;     // 0=custom raw, 1=vanilla block, 2=vanilla flat item, 3=vanilla tool/sword, 4=custom FIXED
+        volatile int itemDisplayType; // Java ItemDisplayTransform byte: 0=NONE, 5=HEAD, 7=GROUND, 8=FIXED
         volatile float tx;
         volatile float ty;
         volatile float tz;
@@ -516,13 +561,16 @@ final class BedrockDisplayBridge implements Listener {
                 || k.equals("barrier") || k.equals("light") || k.equals("structure_void");
     }
 
-    private static int classifyItemMode(ItemStack stack, ItemVisualKey key) {
+    private static int classifyItemMode(ItemStack stack, ItemVisualKey key, int itemDisplayType) {
         if (stack == null || stack.isEmpty()) return 0;
-        // Custom items (J2B attachables: CraftEngine furniture, ModelEngine, custom weapons/models) stay mode 0!
+        // Custom items (J2B attachables: ItemsAdder/Nexo/CraftEngine furniture, ModelEngine, custom weapons/models):
+        // Use mode 4 when Java ItemDisplayTransform is FIXED (8) so Bedrock applies the model's `display.fixed`
+        // translation/rotation/scale (keeping furniture flush on the floor instead of sinking 0.5 blocks!);
+        // keep mode 0 for NONE/HEAD/etc. so ModelEngine bones & raw displays remain unchanged.
         if (key != null && (key.itemModel != null || key.legacyCmd != null
                 || (key.cmdFloats != null && !key.cmdFloats.isEmpty())
                 || (key.cmdStrings != null && !key.cmdStrings.isEmpty()))) {
-            return 0;
+            return itemDisplayType == ITEM_DISPLAY_TYPE_FIXED ? 4 : 0;
         }
         ItemType type = stack.getType();
         if (type == null) return 0;
@@ -672,6 +720,8 @@ final class BedrockDisplayBridge implements Listener {
         dirtyByViewer.clear();
         vehiclePassengersByViewer.clear();
         pivotDirectRidersByViewer.clear();
+        directRiderToPivotByViewer.clear();
+        mountSeatProxyByViewer.clear();
         pivotsByViewer.clear();
         pendingItemsByViewer.clear();
         spinningByViewer.clear();
@@ -837,6 +887,8 @@ final class BedrockDisplayBridge implements Listener {
         dirtyByViewer.remove(id);
         vehiclePassengersByViewer.remove(id);
         pivotDirectRidersByViewer.remove(id);
+        directRiderToPivotByViewer.remove(id);
+        mountSeatProxyByViewer.remove(id);
         pivotsByViewer.remove(id);
         pendingItemsByViewer.remove(id);
         spinningByViewer.remove(id);
@@ -890,6 +942,7 @@ final class BedrockDisplayBridge implements Listener {
             final org.geysermc.geyser.api.entity.property.type.GeyserIntEntityProperty tint;       // nullable if running older KaizerExtension 1.0.0
             final org.geysermc.geyser.api.entity.property.type.GeyserIntEntityProperty billboard;  // nullable if running older KaizerExtension < 1.0.3
             final org.geysermc.geyser.api.entity.property.type.GeyserIntEntityProperty mode;       // nullable if running older KaizerExtension < 1.0.3
+            final int modeMax;
 
             PropCache(
                     org.geysermc.geyser.api.entity.property.type.GeyserFloatEntityProperty[] floats,
@@ -901,6 +954,13 @@ final class BedrockDisplayBridge implements Listener {
                 this.tint = tint;
                 this.billboard = billboard;
                 this.mode = mode;
+                int max = 3;
+                if (mode != null) {
+                    try {
+                        max = mode.max();
+                    } catch (Throwable ignored) {}
+                }
+                this.modeMax = max;
             }
         }
 
@@ -991,7 +1051,7 @@ final class BedrockDisplayBridge implements Listener {
                         td.computeBedrockProps(cur);
                         int curTint = td.tintPacked;
                         int curBb = td.billboard;
-                        int curMode = td.displayMode;
+                        int curMode = (td.displayMode > cache.modeMax) ? 0 : td.displayMode;
                         boolean first = !td.propsInitialized;
 
                         int dirtyMask = 0;
@@ -1152,6 +1212,8 @@ final class BedrockDisplayBridge implements Listener {
                         handleRelMove(bridge, user, uuid, event);
                     } else if (type == PacketType.Play.Server.ENTITY_RELATIVE_MOVE_AND_ROTATION) {
                         handleRelMoveRot(bridge, user, uuid, event);
+                    } else if (type == PacketType.Play.Server.ENTITY_ROTATION) {
+                        handleRotation(bridge, user, uuid, event);
                     } else if (type == PacketType.Play.Server.SET_PASSENGERS) {
                         handleSetPassengers(bridge, user, uuid, event);
                     } else if (type == PacketType.Play.Server.DESTROY_ENTITIES) {
@@ -1324,7 +1386,7 @@ final class BedrockDisplayBridge implements Listener {
                         }
                         return;
                     }
-                    int newMode = classifyItemMode(stack, newKey);
+                    int newMode = classifyItemMode(stack, newKey, td.itemDisplayType);
                     if (td.displayMode != newMode) {
                         td.displayMode = newMode;
                         transformChanged = true;
@@ -1339,6 +1401,16 @@ final class BedrockDisplayBridge implements Listener {
                         td.lastVisualKey = newKey;
                     }
                     td.lastItem = stack;
+                } else if (!td.isBlockDisplay && idx == ITEM_DISPLAY_IDX_DISPLAY_TYPE && val instanceof Byte dt) {
+                    int displayType = dt & 0xFF;
+                    if (td.itemDisplayType != displayType) {
+                        td.itemDisplayType = displayType;
+                        int newMode = classifyItemMode(td.lastItem, td.lastVisualKey, displayType);
+                        if (td.displayMode != newMode) {
+                            td.displayMode = newMode;
+                            transformChanged = true;
+                        }
+                    }
                 }
             }
 
@@ -1503,6 +1575,48 @@ final class BedrockDisplayBridge implements Listener {
             Map<Integer, TrackedDisplay> map = bridge.trackedByViewer.get(uuid);
             Map<Integer, PendingItem> pendingMap = bridge.pendingItemsByViewer.get(uuid);
 
+            // ModelEngine 4 mount seat redirect:
+            // ModelEngine spawns an invisible Marker ARMOR_STAND riding an AREA_EFFECT_CLOUD pivot and mounts
+            // the player onto that ARMOR_STAND. Bedrock clients do NOT move a seated player when an ARMOR_STAND
+            // is teleported (Geyser #5917). Redirect passengers onto a movable invisible SILVERFISH proxy that
+            // follows the pivot via EntityPositionSync while still forwarding WASD/Jump/Sneak to ModelEngine.
+            Map<Integer, Integer> riderToPivot = bridge.directRiderToPivotByViewer.get(uuid);
+            Integer mountPivotId = riderToPivot != null ? riderToPivot.get(vehicleId) : null;
+            if (mountPivotId != null) {
+                PivotState mountPivot = pivots != null ? pivots.get(mountPivotId) : null;
+                Map<Integer, MountSeatProxy> seatMap = bridge.mountSeatProxyByViewer
+                        .computeIfAbsent(uuid, k -> new ConcurrentHashMap<>());
+                if (rawPassengers != null && rawPassengers.length > 0 && mountPivot != null) {
+                    event.setCancelled(true);
+                    MountSeatProxy seat = seatMap.get(vehicleId);
+                    if (seat == null) {
+                        seat = new MountSeatProxy(nextSeatProxyId(), mountPivotId);
+                        seatMap.put(vehicleId, seat);
+                        var seatLoc = new com.github.retrooper.packetevents.protocol.world.Location(
+                                mountPivot.x, mountPivot.mountY() - SEAT_MOUNT_HEIGHT_OFFSET, mountPivot.z, seat.yaw, 0.0f);
+                        user.writePacketSilently(new WrapperPlayServerSpawnEntity(
+                                seat.proxyId, seat.proxyUuid, EntityTypes.SILVERFISH, seatLoc, seat.yaw, 0, new Vector3d()));
+                        user.writePacketSilently(new WrapperPlayServerEntityMetadata(seat.proxyId, List.of(
+                                new EntityData<>(IDX_FLAGS, EntityDataTypes.BYTE, ENTITY_FLAG_INVISIBLE),
+                                new EntityData<>(IDX_SILENT, EntityDataTypes.BOOLEAN, true),
+                                new EntityData<>(IDX_NO_GRAVITY, EntityDataTypes.BOOLEAN, true)
+                        )));
+                    }
+                    user.writePacketSilently(new WrapperPlayServerSetPassengers(seat.proxyId, rawPassengers));
+                    user.flushPackets();
+                    return;
+                } else {
+                    MountSeatProxy oldSeat = seatMap.remove(vehicleId);
+                    if (oldSeat != null) {
+                        event.setCancelled(true);
+                        user.writePacketSilently(new WrapperPlayServerSetPassengers(oldSeat.proxyId, new int[0]));
+                        user.writePacketSilently(new WrapperPlayServerDestroyEntities(oldSeat.proxyId));
+                        user.flushPackets();
+                        return;
+                    }
+                }
+            }
+
             // Detect CraftEngine `type: item` furniture elements (EntityTypes.ITEM mounted on an ITEM_DISPLAY)
             TrackedDisplay vehicleDisplay = map != null ? map.get(vehicleId) : null;
             if (vehicleDisplay != null && pendingMap != null && rawPassengers != null && rawPassengers.length > 0) {
@@ -1531,6 +1645,34 @@ final class BedrockDisplayBridge implements Listener {
                 }
             }
 
+            // Detect ModelEngine 4.2+ mount pivot: an empty ITEM_DISPLAY (NetworkUtils.createDisplayPivotSpawn)
+            // carrying a non-display, non-PendingItem rider (e.g. mount ARMOR_STAND). Promote it to a PivotState
+            // so position updates sync its riders and passengers on that ARMOR_STAND redirect to a movable seat proxy.
+            if (pivot == null && vehicleDisplay != null && !vehicleDisplay.spawned
+                    && rawPassengers != null && rawPassengers.length > 0) {
+                boolean hasDirectMountRider = false;
+                for (int pid : rawPassengers) {
+                    if ((map == null || !map.containsKey(pid)) && (pendingMap == null || !pendingMap.containsKey(pid))) {
+                        hasDirectMountRider = true;
+                        break;
+                    }
+                }
+                if (hasDirectMountRider) {
+                    PivotState displayPivot = new PivotState(
+                            vehicleDisplay.baseX, vehicleDisplay.baseY, vehicleDisplay.baseZ, false, true);
+                    displayPivot.hiddenOnBedrock = !bridge.craftEnginePresent;
+                    bridge.pivotsByViewer
+                            .computeIfAbsent(uuid, k -> new ConcurrentHashMap<>())
+                            .put(vehicleId, displayPivot);
+                    pivot = displayPivot;
+                    if (displayPivot.hiddenOnBedrock) {
+                        event.setCancelled(true);
+                    }
+                    bridge.dbg("MOUNT_PIVOT_PROMOTE pivot=" + vehicleId + " riders=" + rawPassengers.length
+                            + " pos=(" + String.format("%.2f,%.2f,%.2f", displayPivot.x, displayPivot.y, displayPivot.z) + ")");
+                }
+            }
+
             if ((map == null || map.isEmpty()) && pivot == null) return;
 
             Map<Integer, List<Integer>> vehMap = bridge.vehiclePassengersByViewer
@@ -1552,7 +1694,7 @@ final class BedrockDisplayBridge implements Listener {
                     td.vehicleId = vehicleId;
                     if (trackedSourceIds == null) trackedSourceIds = new ArrayList<>();
                     trackedSourceIds.add(pid);
-                } else if (pivot != null && pivot.areaEffectCloud) {
+                } else if (pivot != null && (pivot.areaEffectCloud || pivot.displayPivot)) {
                     if (directRiderIds == null) directRiderIds = new ArrayList<>();
                     directRiderIds.add(pid);
                 }
@@ -1564,6 +1706,11 @@ final class BedrockDisplayBridge implements Listener {
             }
             if (directRiderIds != null && !directRiderIds.isEmpty()) {
                 directMap.put(vehicleId, directRiderIds);
+                Map<Integer, Integer> revMap = bridge.directRiderToPivotByViewer
+                        .computeIfAbsent(uuid, k -> new ConcurrentHashMap<>());
+                for (int rid : directRiderIds) {
+                    revMap.put(rid, vehicleId);
+                }
                 dirty = true;
             }
             if (dirty) {
@@ -1614,9 +1761,14 @@ final class BedrockDisplayBridge implements Listener {
             Map<Integer, List<Integer>> directMap = bridge.pivotDirectRidersByViewer.get(uuid);
             List<Integer> directIds = directMap != null ? directMap.get(vehicleId) : null;
             if (directIds != null && !directIds.isEmpty()) {
-                var peLoc = new com.github.retrooper.packetevents.protocol.world.Location(pivot.x, pivot.mountY(), pivot.z, 0.0f, 0.0f);
+                Map<Integer, MountSeatProxy> seatMap = bridge.mountSeatProxyByViewer.get(uuid);
+                double my = pivot.mountY();
                 for (int rid : List.copyOf(directIds)) {
-                    user.writePacketSilently(new WrapperPlayServerEntityTeleport(rid, peLoc, false));
+                    writeEntityMove(user, rid, pivot.x, my, pivot.z, 0.0f, 0.0f);
+                    MountSeatProxy seat = seatMap != null ? seatMap.get(rid) : null;
+                    if (seat != null) {
+                        writeEntityMove(user, seat.proxyId, pivot.x, my - SEAT_MOUNT_HEIGHT_OFFSET, pivot.z, seat.yaw, 0.0f);
+                    }
                 }
             }
             Map<Integer, TrackedDisplay> map = bridge.trackedByViewer.get(uuid);
@@ -1714,15 +1866,39 @@ final class BedrockDisplayBridge implements Listener {
                 }
             }
             if (directIds != null && !directIds.isEmpty()) {
-                var peLoc = new com.github.retrooper.packetevents.protocol.world.Location(pivot.x, my, pivot.z, 0.0f, 0.0f);
+                Map<Integer, MountSeatProxy> seatMap = bridge.mountSeatProxyByViewer.get(uuid);
                 for (int rid : directIds) {
-                    user.writePacketSilently(new WrapperPlayServerEntityTeleport(rid, peLoc, false));
+                    writeEntityMove(user, rid, pivot.x, my, pivot.z, 0.0f, 0.0f);
+                    MountSeatProxy seat = seatMap != null ? seatMap.get(rid) : null;
+                    if (seat != null) {
+                        writeEntityMove(user, seat.proxyId, pivot.x, my - SEAT_MOUNT_HEIGHT_OFFSET, pivot.z, seat.yaw, 0.0f);
+                    }
                     any = true;
                 }
             }
             if (any) {
                 user.flushPackets();
             }
+        }
+
+        private static void writeEntityMove(User user, int entityId, double x, double y, double z, float yaw, float pitch) {
+            EntityPositionData data = new EntityPositionData(new Vector3d(x, y, z), Vector3d.zero(), yaw, pitch);
+            if (PacketEvents.getAPI().getServerManager().getVersion().isNewerThanOrEquals(ServerVersion.V_1_21_2)) {
+                user.writePacketSilently(new WrapperPlayServerEntityPositionSync(entityId, data, false));
+            } else {
+                user.writePacketSilently(new WrapperPlayServerEntityTeleport(entityId, data, RelativeFlag.NONE, false));
+            }
+        }
+
+        private static void handleRotation(BedrockDisplayBridge bridge, User user, UUID uuid, PacketSendEvent event) {
+            Map<Integer, MountSeatProxy> seatMap = bridge.mountSeatProxyByViewer.get(uuid);
+            if (seatMap == null || seatMap.isEmpty()) return;
+            WrapperPlayServerEntityRotation pkt = new WrapperPlayServerEntityRotation(event);
+            MountSeatProxy seat = seatMap.get(pkt.getEntityId());
+            if (seat == null) return;
+            seat.yaw = pkt.getYaw();
+            user.writePacketSilently(new WrapperPlayServerEntityHeadLook(seat.proxyId, seat.yaw));
+            user.flushPackets();
         }
 
         private static boolean updatePivotPos(PivotState pv, double nx, double ny, double nz, double newYOff) {
@@ -1751,7 +1927,8 @@ final class BedrockDisplayBridge implements Listener {
             if (pivots != null) {
                 PivotState pv = pivots.get(id);
                 if (pv != null) {
-                    if (updatePivotPos(pv, pos.getX(), pos.getY(), pos.getZ(), 0.375)) {
+                    if (pv.displayPivot && pv.hiddenOnBedrock) event.setCancelled(true);
+                    if (updatePivotPos(pv, pos.getX(), pos.getY(), pos.getZ(), pv.areaEffectCloud ? 0.375 : 0.0)) {
                         syncPivotRiders(bridge, user, uuid, id, pv);
                     }
                     return;
@@ -1781,7 +1958,8 @@ final class BedrockDisplayBridge implements Listener {
             if (pivots != null) {
                 PivotState pv = pivots.get(id);
                 if (pv != null) {
-                    if (updatePivotPos(pv, pos.getX(), pos.getY(), pos.getZ(), 0.375)) {
+                    if (pv.displayPivot && pv.hiddenOnBedrock) event.setCancelled(true);
+                    if (updatePivotPos(pv, pos.getX(), pos.getY(), pos.getZ(), pv.areaEffectCloud ? 0.375 : 0.0)) {
                         syncPivotRiders(bridge, user, uuid, id, pv);
                     }
                     return;
@@ -1810,6 +1988,7 @@ final class BedrockDisplayBridge implements Listener {
             if (pivots != null) {
                 PivotState pv = pivots.get(id);
                 if (pv != null) {
+                    if (pv.displayPivot && pv.hiddenOnBedrock) event.setCancelled(true);
                     double dx = pkt.getDeltaX(), dy = pkt.getDeltaY(), dz = pkt.getDeltaZ();
                     if (dx * dx + dy * dy + dz * dz >= EPS_MOVE_SQ) {
                         pv.x += dx;
@@ -1840,6 +2019,7 @@ final class BedrockDisplayBridge implements Listener {
             if (pivots != null) {
                 PivotState pv = pivots.get(id);
                 if (pv != null) {
+                    if (pv.displayPivot && pv.hiddenOnBedrock) event.setCancelled(true);
                     double dx = pkt.getDeltaX(), dy = pkt.getDeltaY(), dz = pkt.getDeltaZ();
                     if (dx * dx + dy * dy + dz * dz >= EPS_MOVE_SQ) {
                         pv.x += dx;
@@ -1871,6 +2051,8 @@ final class BedrockDisplayBridge implements Listener {
             Map<Integer, PivotState> pivots = bridge.pivotsByViewer.get(uuid);
             Map<Integer, List<Integer>> vehMap = bridge.vehiclePassengersByViewer.get(uuid);
             Map<Integer, List<Integer>> directMap = bridge.pivotDirectRidersByViewer.get(uuid);
+            Map<Integer, Integer> revMap = bridge.directRiderToPivotByViewer.get(uuid);
+            Map<Integer, MountSeatProxy> seatMap = bridge.mountSeatProxyByViewer.get(uuid);
             Map<Integer, PendingItem> pendingMap = bridge.pendingItemsByViewer.get(uuid);
             Set<TrackedDisplay> dirtySet = bridge.dirtyByViewer.get(uuid);
             Set<TrackedDisplay> spinSet = bridge.spinningByViewer.get(uuid);
@@ -1885,7 +2067,29 @@ final class BedrockDisplayBridge implements Listener {
                 int id = origIds[i];
                 if (pivots != null) pivots.remove(id);
                 if (vehMap != null) vehMap.remove(id);
-                if (directMap != null) directMap.remove(id);
+                if (directMap != null) {
+                    List<Integer> removedRiders = directMap.remove(id);
+                    if (removedRiders != null) {
+                        for (int rid : removedRiders) {
+                            if (revMap != null) revMap.remove(rid);
+                            if (seatMap != null) {
+                                MountSeatProxy seat = seatMap.remove(rid);
+                                if (seat != null) {
+                                    if (toDestroyProxies == null) toDestroyProxies = new ArrayList<>();
+                                    toDestroyProxies.add(seat.proxyId);
+                                }
+                            }
+                        }
+                    }
+                }
+                if (revMap != null) revMap.remove(id);
+                if (seatMap != null) {
+                    MountSeatProxy seat = seatMap.remove(id);
+                    if (seat != null) {
+                        if (toDestroyProxies == null) toDestroyProxies = new ArrayList<>();
+                        toDestroyProxies.add(seat.proxyId);
+                    }
+                }
                 if (pendingMap != null) pendingMap.remove(id);
                 TrackedDisplay td = map != null ? map.remove(id) : null;
                 if (td != null) {

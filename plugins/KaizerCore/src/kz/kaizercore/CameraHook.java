@@ -13,11 +13,14 @@ import com.github.retrooper.packetevents.protocol.item.ItemStack;
 import com.github.retrooper.packetevents.protocol.packettype.PacketType;
 import com.github.retrooper.packetevents.protocol.player.User;
 import com.github.retrooper.packetevents.util.Vector3d;
+import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientPlayerInput;
 import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientPlayerPositionAndRotation;
 import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientPlayerRotation;
+import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientSteerVehicle;
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerActionBar;
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerBossBar;
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerCamera;
+import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerChangeGameState;
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerDisplayScoreboard;
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerEntityMetadata;
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerEntityTeleport;
@@ -29,6 +32,7 @@ import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerSy
 import net.kyori.adventure.bossbar.BossBar;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
+import org.bukkit.GameMode;
 import org.bukkit.entity.Player;
 
 import java.util.EnumSet;
@@ -51,6 +55,11 @@ final class CameraHook {
         void onRotate(UUID playerId, float yaw, float pitch);
     }
 
+    @FunctionalInterface
+    interface InputCallback {
+        void onInput(UUID playerId, boolean forward, boolean backward, boolean left, boolean right, boolean jump);
+    }
+
     private static volatile boolean peAvailable;
     private static volatile boolean peChecked;
 
@@ -67,9 +76,13 @@ final class CameraHook {
     }
 
     static void init(RotationCallback onRotate) {
+        init(onRotate, null);
+    }
+
+    static void init(RotationCallback onRotate, InputCallback onInput) {
         if (!available()) return;
         try {
-            Impl.init(onRotate);
+            Impl.init(onRotate, onInput);
         } catch (Throwable t) {
             Bukkit.getLogger().warning("[KaizerCore] Could not register PacketEvents listener: " + t);
         }
@@ -174,6 +187,13 @@ final class CameraHook {
         }
     }
 
+    static void setHideVanillaHud(Player player, boolean hide) {
+        if (!available()) return;
+        try {
+            Impl.setHideVanillaHud(player, hide);
+        } catch (Throwable ignored) {}
+    }
+
     static void teleportEntity(Player player, int entityId, double x, double y, double z, float yaw, float pitch) {
         if (!available() || entityId < 0) return;
         try {
@@ -207,6 +227,7 @@ final class CameraHook {
             volatile boolean hideActionBar;
             volatile boolean hideBossBars;
             volatile boolean hideScoreboard;
+            volatile boolean fakeSpectator;
             /** java.hide-hud.debug: log every kind of packet the player gets while the menu is open (until this time) */
             volatile long debugUntil;
             final java.util.Set<String> debugSeen = ConcurrentHashMap.newKeySet();
@@ -215,9 +236,11 @@ final class CameraHook {
         private static final Map<UUID, HudState> HUD = new ConcurrentHashMap<>();
         private static PacketListenerCommon listener;
         private static volatile RotationCallback rotationCallback;
+        private static volatile InputCallback inputCallback;
 
-        static void init(RotationCallback cb) {
+        static void init(RotationCallback cb, InputCallback icb) {
             rotationCallback = cb;
+            inputCallback = icb;
             if (listener != null) return;
             listener = PacketEvents.getAPI().getEventManager().registerListener(new PacketListenerAbstract(PacketListenerPriority.NORMAL) {
                 @Override
@@ -241,14 +264,32 @@ final class CameraHook {
                         return;
                     }
                     RotationCallback rcb = rotationCallback;
-                    if (rcb == null) return;
+                    InputCallback icb = inputCallback;
                     var type = e.getPacketType();
                     if (type == PacketType.Play.Client.PLAYER_ROTATION) {
-                        WrapperPlayClientPlayerRotation w = new WrapperPlayClientPlayerRotation(e);
-                        rcb.onRotate(e.getUser().getUUID(), w.getYaw(), w.getPitch());
+                        if (rcb != null) {
+                            WrapperPlayClientPlayerRotation w = new WrapperPlayClientPlayerRotation(e);
+                            rcb.onRotate(e.getUser().getUUID(), w.getYaw(), w.getPitch());
+                        }
                     } else if (type == PacketType.Play.Client.PLAYER_POSITION_AND_ROTATION) {
-                        WrapperPlayClientPlayerPositionAndRotation w = new WrapperPlayClientPlayerPositionAndRotation(e);
-                        rcb.onRotate(e.getUser().getUUID(), w.getYaw(), w.getPitch());
+                        if (rcb != null) {
+                            WrapperPlayClientPlayerPositionAndRotation w = new WrapperPlayClientPlayerPositionAndRotation(e);
+                            rcb.onRotate(e.getUser().getUUID(), w.getYaw(), w.getPitch());
+                        }
+                    } else if (type == PacketType.Play.Client.PLAYER_INPUT) {
+                        if (icb != null) {
+                            try {
+                                WrapperPlayClientPlayerInput w = new WrapperPlayClientPlayerInput(e);
+                                icb.onInput(e.getUser().getUUID(), w.isForward(), w.isBackward(), w.isLeft(), w.isRight(), w.isJump());
+                            } catch (Throwable ignored) {}
+                        }
+                    } else if (type == PacketType.Play.Client.STEER_VEHICLE) {
+                        if (icb != null) {
+                            try {
+                                WrapperPlayClientSteerVehicle w = new WrapperPlayClientSteerVehicle(e);
+                                icb.onInput(e.getUser().getUUID(), w.getForward() > 0.2f, w.getForward() < -0.2f, w.getSideways() > 0.2f, w.getSideways() < -0.2f, w.isJump());
+                            } catch (Throwable ignored) {}
+                        }
                     }
                 }
 
@@ -373,7 +414,7 @@ final class CameraHook {
         static void shutdown() {
             for (Player p : Bukkit.getOnlinePlayers()) {
                 HudState st = HUD.get(p.getUniqueId());
-                if (st != null && (st.hideActionBar || st.hideBossBars || st.hideScoreboard)) {
+                if (st != null && (st.hideActionBar || st.hideBossBars || st.hideScoreboard || st.fakeSpectator)) {
                     try { showHud(p); } catch (Throwable ignored) {}
                 }
             }
@@ -382,6 +423,7 @@ final class CameraHook {
                 listener = null;
             }
             rotationCallback = null;
+            inputCallback = null;
             HUD.clear();
         }
 
@@ -462,6 +504,7 @@ final class CameraHook {
         static void showHud(Player player) {
             HudState st = HUD.get(player.getUniqueId());
             if (st == null) return;
+            if (st.fakeSpectator) setHideVanillaHud(player, false);
             boolean hadScoreboard = st.hideScoreboard;
             st.hideActionBar = false;
             st.hideScoreboard = false;
@@ -500,6 +543,30 @@ final class CameraHook {
             }
         }
 
+        static void setHideVanillaHud(Player player, boolean hide) {
+            HudState st = HUD.computeIfAbsent(player.getUniqueId(), k -> new HudState());
+            var pm = PacketEvents.getAPI().getPlayerManager();
+            if (hide) {
+                st.fakeSpectator = true;
+                pm.sendPacketSilently(player, new WrapperPlayServerChangeGameState(
+                        WrapperPlayServerChangeGameState.Reason.CHANGE_GAME_MODE, 3f));
+            } else if (st.fakeSpectator) {
+                st.fakeSpectator = false;
+                pm.sendPacketSilently(player, new WrapperPlayServerChangeGameState(
+                        WrapperPlayServerChangeGameState.Reason.CHANGE_GAME_MODE, gameModeId(player.getGameMode())));
+            }
+        }
+
+        private static float gameModeId(GameMode gm) {
+            if (gm == null) return 0f;
+            return switch (gm) {
+                case CREATIVE -> 1f;
+                case ADVENTURE -> 2f;
+                case SPECTATOR -> 3f;
+                default -> 0f;
+            };
+        }
+
         static void teleport(Player player, int entityId, double x, double y, double z, float yaw, float pitch) {
             PacketEvents.getAPI().getPlayerManager().sendPacketSilently(
                     player, new WrapperPlayServerEntityTeleport(entityId, new Vector3d(x, y, z), yaw, pitch, false));
@@ -529,7 +596,6 @@ final class CameraHook {
 
         static void hideHands(Player player, int heldSlot) {
             // player inventory window 0: hotbar = slots 36..44, off hand = 45
-            // silently: the minimap would otherwise put its map into the emptied off hand
             PacketEvents.getAPI().getPlayerManager().sendPacketSilently(player, new WrapperPlayServerSetSlot(0, 0, 36 + heldSlot, ItemStack.EMPTY));
             PacketEvents.getAPI().getPlayerManager().sendPacketSilently(player, new WrapperPlayServerSetSlot(0, 0, 45, ItemStack.EMPTY));
         }

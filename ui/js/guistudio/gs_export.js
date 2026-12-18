@@ -682,6 +682,12 @@
             if (imgId && p.images[imgId] && p.images[imgId].data) {
                 const img = await loadImage(p.images[imgId].data);
                 ctx.save();
+                const rot = Number(e.rotation) || 0;
+                if (Math.abs(rot) > 1e-4) {
+                    ctx.translate(x + w / 2, y + h / 2);
+                    ctx.rotate(rot * Math.PI / 180);
+                    ctx.translate(-(x + w / 2), -(y + h / 2));
+                }
                 ctx.imageSmoothingEnabled = (e.detail || 1) > 1;
                 ctx.drawImage(img, x, y, w, h);
                 ctx.restore();
@@ -2655,9 +2661,9 @@
         root[mySlot] = { type: 'panel', size: ['100%', '100%'], controls: wrapperControls };
         root.kz_dlg_forms = Object.assign({}, KZ_FORM_BRANCH_STUB);
 
-        const hasMouse = p.menus.some(m => m.javaMode === 'mouse');
+        const hasBhud = p.menus.some(usesBhudMenu);
         let hudScreenJson = null;
-        if (hasMouse) {
+        if (hasBhud) {
             const bhud = buildBedrockHudUi();
             uiDefs.push('ui/kz_bhud.json');
             files.push({ path: 'ui/kz_bhud.json', text: bhud.kzBhudJson });
@@ -2684,6 +2690,12 @@
     }
 
     /* ───────────── Bedrock: Dynamic HUD Menu Renderer (hud_screen.json + kz_bhud.json) ───────────── */
+
+    function usesBhudMenu(menu) {
+        if (!menu) return false;
+        if (menu.javaMode === 'mouse') return true;
+        return Array.isArray(menu.elements) && menu.elements.some(e => !e.hidden && e.fanGroup);
+    }
 
     const BHUD_SLOT_COUNT = 128;
     const BEDROCK_TOOLTIP_STYLES = Object.freeze({
@@ -2749,6 +2761,7 @@
         }
         return [
             { path: 'textures/kz_bhud/white.png', base64: 'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAADklEQVR4nGP4DwUMMAYAj4IP8TylVlEAAAAASUVORK5CYII=' },
+            { path: 'textures/kz_bhud/solid_dark.png', base64: 'iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAYAAACp8Z5+AAAAEklEQVR4nGPg4Bb5j4wZSBcAAFmyEmGH0XV2AAAAAElFTkSuQmCC' },
             { path: 'textures/kz_bhud/tip_bg.png', base64: tipB64 },
             { path: 'textures/kz_bhud/tip_bg.json', text: JSON.stringify({ nineslice_size: tipSlice, base_size: tipSize }) + '\n' },
             { path: 'textures/kz_bhud/input_bg.png', base64: 'iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAI0lEQVR4nGMIWvDhPyWYAUSISGt8IgePGjBqwKgB1DaAEgwAcWOosBMmKxUAAAAASUVORK5CYII=' },
@@ -2774,10 +2787,7 @@
                 bindings: [
                     { binding_type: 'collection', binding_collection_name: 'boss_bars', binding_name: '#bar_visible', binding_condition: 'always' },
                     bossBindAlways,
-                    { binding_type: 'view', source_property_name: "('%.3s' * #bossName)", target_property_name: '#kz_p3', binding_condition: 'always' },
-                    { binding_type: 'view', source_property_name: "('%.6s' * #bossName)", target_property_name: '#kz_p6', binding_condition: 'always' },
-                    { binding_type: 'view', source_property_name: '(#kz_p6 - #kz_p3)', target_property_name: '#kz_sig', binding_condition: 'always' },
-                    { binding_type: 'view', source_property_name: "(#bar_visible and (not (#bossName = '')) and (not (#kz_sig = 'KZH')))", target_property_name: '#visible', binding_condition: 'always' }
+                    { binding_type: 'view', source_property_name: "(#bar_visible and (not ((((#bossName - '§r') - '§f') - ' ') = '')) and ((#bossName - 'KZH') = #bossName))", target_property_name: '#visible', binding_condition: 'always' }
                 ]
             },
             hotbar_chooser: {
@@ -2983,6 +2993,9 @@
                                             textBranch('txt_sl', 't', 'left', 0.75),
                                             textBranch('txt_sc', 'c', 'center', 0.75),
                                             textBranch('txt_sr', 'r', 'right', 0.75),
+                                            textBranch('txt_xl', 'l', 'left', 0.48),
+                                            textBranch('txt_xc', 'x', 'center', 0.48),
+                                            textBranch('txt_xr', 'y', 'right', 0.48),
                                             textBranch('txt_lg', 'B', 'center', 1.25)
                                         ]
                                     }
@@ -3499,21 +3512,28 @@
         const bakedBgIds = new Set();
         const hasThinScript = (s) => /[\u0E00-\u109F]/.test(String(s || ''));
         let nativeScriptCount = 0;
+        const fanRoots = new Set(visible.filter(e => e.fanGroup).map(e => e.id));
+        const isFanEl = (e) => !!(e.fanGroup || (e.parent && fanRoots.has(e.parent)));
+        const isMousePage = menu.javaMode === 'mouse';
         const boxOf = (e) => ({ x: M().int(e.x, 0), y: M().int(e.y, 0), w: Math.max(1, M().int(e.w, 1)), h: Math.max(1, M().int(e.h, 1)) });
         const overlapsAny = (b) => dynBoxes.some(d => b.x < d.x + d.w && b.x + b.w > d.x && b.y < d.y + d.h && b.y + b.h > d.y);
         for (const e of visible) {
             const b = boxOf(e);
+            if (isFanEl(e)) {
+                dynBoxes.push(b);
+                continue;
+            }
             const hasVis = hasVisibility(e);
             const isTog = isToggleBtn(e);
-            const liveTxt = GS.Mouse ? GS.Mouse.isLiveText(e) : false;
+            const liveTxt = GS.Mouse ? GS.Mouse.isLiveText(e) : (!!e.live || /[%{}]/.test(String(e.text || e.label || '')));
             const rawItem = String(e.item || '').trim();
-            const isDynItem = e.type === 'item' && isDynamicItemSpec(rawItem);
+            const isDynItem = e.type === 'item' && (!isMousePage || isDynamicItemSpec(rawItem));
             const hasAnim = (e.type === 'image' || e.type === 'button') && Array.isArray(e.frames) && e.frames.some(id => id && p.images[id]);
             const keepTextNative = nativeScriptCount < 24 && (
                 (e.type === 'text' && hasThinScript(e.text)) ||
                 (e.type === 'button' && hasThinScript(e.label))
             );
-            if (e.type === 'button' && !hasVis && !isTog && !hasAnim && (liveTxt || keepTextNative)) {
+            if (e.type === 'button' && !hasVis && !isTog && !hasAnim && (liveTxt || keepTextNative || (!isMousePage && String(e.label || '').length > 0))) {
                 if (keepTextNative && !liveTxt) nativeScriptCount++;
                 if (e.image && p.images[e.image] && !overlapsAny(b)) {
                     items.push({ el: e, faceOnly: true });
@@ -3522,8 +3542,8 @@
                 dynBoxes.push(b);
                 continue;
             }
-            if (e.type === 'text' && keepTextNative && !liveTxt) {
-                nativeScriptCount++;
+            if (e.type === 'text' && (!isMousePage || (keepTextNative && !liveTxt))) {
+                if (keepTextNative && !liveTxt) nativeScriptCount++;
                 dynBoxes.push(b);
                 continue;
             }
@@ -3565,9 +3585,13 @@
         L.push(`open-sound: ${q(menu.openSound || '')}`);
         L.push(`bedrock-title: ${q(bedrockMarker(p.namespace, menu.id) + (menu.title || ''))}`);
         L.push(`bedrock-slots: ${slots._total != null ? slots._total : slots.size}`);
-        const bhudSheet = mouseInfo ? planBedrockHudSheet(p, menu) : null;
+        const isBhudMenu = !!(mouseInfo || usesBhudMenu(menu));
+        const bhudSheet = isBhudMenu ? planBedrockHudSheet(p, menu) : null;
         if (bhudSheet && bhudSheet.sheetPath) L.push(`bedrock-sheet: ${q(bhudSheet.sheetPath)}`);
+        if (isBhudMenu && !mouseInfo) L.push('bedrock-dynamic: true');
         L.push(`fullscreen: ${!!menu.fullscreen}`);
+        if (menu.fovLock) L.push('fov-lock: true');
+        if (menu.hideVanillaHud) L.push('hide-vanilla-hud: true');
         L.push(`backdrop: ${q(menu.backdrop || '#000000')}`);
         L.push(`backdrop-alpha: ${M().clamp(M().num(menu.backdropAlpha, 0.6), 0, 1)}`);
         if (mouseInfo) {
@@ -3596,11 +3620,16 @@
             L.push('vars:');
             startVars.forEach(([k, v]) => L.push(`  ${q(k)}: ${q(v)}`));
         }
+        const kbEntries = Object.entries(menu.keybinds || {}).filter(([, arr]) => Array.isArray(arr) && arr.length);
+        if (kbEntries.length) {
+            L.push('keybinds:');
+            kbEntries.forEach(([k, arr]) => L.push(`  ${q(k)}: ${flow(arr)}`));
+        }
         if (menu.prevPage) L.push(`prev-page: ${q(menu.prevPage)}`);
         if (menu.nextPage) L.push(`next-page: ${q(menu.nextPage)}`);
         if (clips.open) L.push(`motion: ${flow({ open: clips.open })}`);
         L.push('elements:');
-        const visible = menu.elements.filter(e => !e.hidden && !(e.type === 'image' && !p.images[e.image]) && !(e.type === 'item' && !String(e.item || '').trim()) && !(e.type === 'custom_model' && !String(e.modelId || '').trim()) && !(e.type === 'input' && !String(e.varName || '').trim()));
+        const visible = menu.elements.filter(e => !e.hidden && !(e.type === 'image' && !p.images[e.image] && !e.boxBg) && !(e.type === 'item' && !String(e.item || '').trim()) && !(e.type === 'custom_model' && !String(e.modelId || '').trim()) && !(e.type === 'input' && !String(e.varName || '').trim()));
         if (!visible.length) L[L.length - 1] = 'elements: []';
         visible.forEach(e => {
             L.push(`  - id: ${q(e.id)}`);
@@ -3610,11 +3639,24 @@
             L.push(`    y: ${M().int(e.y, 0)}`);
             L.push(`    w: ${M().int(e.w, 1)}`);
             L.push(`    h: ${M().int(e.h, 1)}`);
+            if (Math.abs(M().num(e.rotation, 0)) > 1e-4) L.push(`    rotation: ${M().num(e.rotation, 0)}`);
+            if (e.opacity != null && M().num(e.opacity, 1) < 0.999) L.push(`    opacity: ${M().clamp(M().num(e.opacity, 1), 0, 1)}`);
+            if (e.parent) L.push(`    parent: ${q(e.parent)}`);
+            if (e.fanGroup) L.push(`    fan-group: ${q(e.fanGroup)}`);
             if (bhudSheet) {
                 if (bhudSheet.bakedIds.has(e.id)) L.push('    bedrock-baked: true');
                 else if (bhudSheet.bakedBgIds.has(e.id)) L.push('    bedrock-baked-bg: true');
             }
             if (e.scrollGroup) L.push(`    scroll-group: ${q(e.scrollGroup)}`);
+            if ((e.type === 'image' || e.type === 'button') && e.boxBg) {
+                L.push(`    box-bg: ${q(e.boxBg)}`);
+                L.push(`    box-bg-alpha: ${M().clamp(M().num(e.boxBgAlpha, 0.94), 0, 1)}`);
+                if (e.boxBorder) {
+                    L.push(`    box-border: ${q(e.boxBorder)}`);
+                    L.push(`    box-border-width: ${M().clamp(M().num(e.boxBorderWidth, 1.5), 0.5, 8)}`);
+                }
+                if (e.hoverBorder) L.push(`    hover-border: ${q(e.hoverBorder)}`);
+            }
             const pictureYaml = (imageId, key, tilesKey) => {
                 const ts = tilesOf(imageId, M().int(e.w, 1), M().int(e.h, 1), e.detail || 1);
                 if (ts.length === 1) {
@@ -3630,7 +3672,7 @@
             if (e.type === 'image' || e.type === 'button') {
                 if (e.image && p.images[e.image]) {
                     pictureYaml(e.image, 'glyph');
-                    if (mouseInfo) L.push(`    bedrock-image: ${q(`textures/${p.namespace}_gui/${e.image}`)}`);
+                    if (isBhudMenu) L.push(`    bedrock-image: ${q(`textures/${p.namespace}_gui/${e.image}`)}`);
                 }
                 const frames = [e.image].concat(e.frames || []).filter(id => id && p.images[id]);
                 if (e.image && p.images[e.image] && frames.length > 1) {
@@ -3658,6 +3700,10 @@
                 const acts = (e.actions || []).map(a => String(a).trim()).filter(Boolean);
                 if (acts.length) { L.push('    actions:'); acts.forEach(a => L.push(`      - ${q(a)}`)); }
                 else L.push('    actions: []');
+                const hActs = (e.hoverActions || []).map(a => String(a).trim()).filter(Boolean);
+                if (hActs.length) { L.push('    hover-actions:'); hActs.forEach(a => L.push(`      - ${q(a)}`)); }
+                const uhActs = (e.unhoverActions || []).map(a => String(a).trim()).filter(Boolean);
+                if (uhActs.length) { L.push('    unhover-actions:'); uhActs.forEach(a => L.push(`      - ${q(a)}`)); }
                 if (isToggleBtn(e)) {
                     if (e.toggleVar) L.push(`    toggle-var: ${q(e.toggleVar)}`);
                     if (e.togglePapi) L.push(`    toggle-papi: ${q(e.togglePapi)}`);
@@ -3665,7 +3711,7 @@
                     L.push(`    toggle-default: ${e.toggleDefault !== false}`);
                     if (e.offImage && p.images[e.offImage]) {
                         pictureYaml(e.offImage, 'off-glyph', 'off-tiles');
-                        if (mouseInfo) L.push(`    bedrock-off-image: ${q(`textures/${p.namespace}_gui/${e.offImage}`)}`);
+                        if (isBhudMenu) L.push(`    bedrock-off-image: ${q(`textures/${p.namespace}_gui/${e.offImage}`)}`);
                     }
                     if (e.offHoverImage && p.images[e.offHoverImage]) pictureYaml(e.offHoverImage, 'off-hover-glyph', 'off-hover-tiles');
                     const onActs = (e.onActions || []).map(a => String(a).trim()).filter(Boolean);
@@ -3699,7 +3745,7 @@
                     // or the Bedrock texture override): the plugin cannot know these paths by itself
                     const tex = GS.Items ? GS.Items.bedrockTexture(e) : null;
                     if (tex && (String(e.bedrockTexture || '').trim() || tex.startsWith('textures/kaizerui/'))) L.push(`    bedrock-texture: ${q(tex)}`);
-                } else if (mouseInfo) {
+                } else if (isBhudMenu) {
                     const tex = GS.Items ? GS.Items.bedrockTexture(e) : null;
                     if (tex && (String(e.bedrockTexture || '').trim() || tex.startsWith('textures/kaizerui/'))) L.push(`    bedrock-texture: ${q(tex)}`);
                 }
@@ -3762,6 +3808,10 @@
                 const acts = (e.actions || []).map(a => String(a).trim()).filter(Boolean);
                 if (acts.length) { L.push('    actions:'); acts.forEach(a => L.push(`      - ${q(a)}`)); }
                 else L.push('    actions: []');
+                const hActs = (e.hoverActions || []).map(a => String(a).trim()).filter(Boolean);
+                if (hActs.length) { L.push('    hover-actions:'); hActs.forEach(a => L.push(`      - ${q(a)}`)); }
+                const uhActs = (e.unhoverActions || []).map(a => String(a).trim()).filter(Boolean);
+                if (uhActs.length) { L.push('    unhover-actions:'); uhActs.forEach(a => L.push(`      - ${q(a)}`)); }
             }
             if (e.type === 'control') {
                 const cvals = GS.Controls ? GS.Controls.valuesOf(e) : [];
@@ -3807,6 +3857,10 @@
                 const acts = (e.actions || []).map(a => String(a).trim()).filter(Boolean);
                 if (acts.length) { L.push('    actions:'); acts.forEach(a => L.push(`      - ${q(a)}`)); }
                 else L.push('    actions: []');
+                const hActs = (e.hoverActions || []).map(a => String(a).trim()).filter(Boolean);
+                if (hActs.length) { L.push('    hover-actions:'); hActs.forEach(a => L.push(`      - ${q(a)}`)); }
+                const uhActs = (e.unhoverActions || []).map(a => String(a).trim()).filter(Boolean);
+                if (uhActs.length) { L.push('    unhover-actions:'); uhActs.forEach(a => L.push(`      - ${q(a)}`)); }
             }
             if (e.type === 'text') {
                 L.push(`    text: ${q(e.text || '')}`);
@@ -4242,7 +4296,217 @@ ${creditText}`;
                 });
             }
         }
+        if (p.menus.some(m => m.fovLock)) {
+            fovLockShaderFiles().forEach(sf => out.push(sf));
+        }
         return out;
+    }
+
+    function fovLockShaderFiles() {
+        const textVsh = [
+            '#version 330', '',
+            '#if !defined(IS_GUI) && !defined(IS_SEE_THROUGH)',
+            '#moj_import <minecraft:fog.glsl>',
+            '#moj_import <minecraft:sample_lightmap.glsl>',
+            '#endif', '',
+            '#moj_import <minecraft:dynamictransforms.glsl>',
+            '#moj_import <minecraft:projection.glsl>', '',
+            'in vec3 Position;', 'in vec4 Color;', 'in vec2 UV0;',
+            '#if !defined(IS_GUI) && !defined(IS_SEE_THROUGH)',
+            'in ivec2 UV2;',
+            '#endif', '',
+            '#if !defined(IS_GUI) && !defined(IS_SEE_THROUGH)',
+            'uniform sampler2D Sampler2;',
+            'out float sphericalVertexDistance;',
+            'out float cylindricalVertexDistance;',
+            '#endif', '',
+            'out vec4 vertexColor;', 'out vec2 texCoord0;', '',
+            'void main() {',
+            '    gl_Position = ProjMat * ModelViewMat * vec4(Position, 1.0);', '',
+            '#if !defined(IS_GUI) && !defined(IS_SEE_THROUGH)',
+            '    if (ProjMat[3][3] == 0.0 && UV2 == ivec2(240, 224) && abs(ProjMat[1][1]) > 0.001) {',
+            '        gl_Position.xy *= (1.428148 / ProjMat[1][1]);',
+            '        sphericalVertexDistance = 0.0;',
+            '        cylindricalVertexDistance = 0.0;',
+            '        vertexColor = Color * sample_lightmap(Sampler2, ivec2(240, 240));',
+            '    } else {',
+            '        sphericalVertexDistance = fog_spherical_distance(Position);',
+            '        cylindricalVertexDistance = fog_cylindrical_distance(Position);',
+            '        vertexColor = Color * sample_lightmap(Sampler2, UV2);',
+            '    }',
+            '#else',
+            '    vertexColor = Color;',
+            '#endif',
+            '    texCoord0 = UV0;', '}'
+        ].join('\n') + '\n';
+        const textBgVsh = [
+            '#version 330', '',
+            '#ifndef IS_SEE_THROUGH',
+            '#moj_import <minecraft:fog.glsl>',
+            '#moj_import <minecraft:sample_lightmap.glsl>',
+            '#endif', '',
+            '#moj_import <minecraft:dynamictransforms.glsl>',
+            '#moj_import <minecraft:projection.glsl>', '',
+            'in vec3 Position;', 'in vec4 Color;',
+            '#ifndef IS_SEE_THROUGH',
+            'in ivec2 UV2;',
+            'uniform sampler2D Sampler2;',
+            'out float sphericalVertexDistance;',
+            'out float cylindricalVertexDistance;',
+            '#endif', '',
+            'out vec4 vertexColor;', '',
+            'void main() {',
+            '    gl_Position = ProjMat * ModelViewMat * vec4(Position, 1.0);', '',
+            '#ifndef IS_SEE_THROUGH',
+            '    if (ProjMat[3][3] == 0.0 && UV2 == ivec2(240, 224) && abs(ProjMat[1][1]) > 0.001) {',
+            '        gl_Position.xy *= (1.428148 / ProjMat[1][1]);',
+            '        sphericalVertexDistance = 0.0;',
+            '        cylindricalVertexDistance = 0.0;',
+            '        vertexColor = Color * sample_lightmap(Sampler2, ivec2(240, 240));',
+            '    } else {',
+            '        sphericalVertexDistance = fog_spherical_distance(Position);',
+            '        cylindricalVertexDistance = fog_cylindrical_distance(Position);',
+            '        vertexColor = Color * sample_lightmap(Sampler2, UV2);',
+            '    }',
+            '#else',
+            '    vertexColor = Color;',
+            '#endif', '}'
+        ].join('\n') + '\n';
+        const itemVsh = [
+            '#version 330', '',
+            '#moj_import <minecraft:light.glsl>',
+            '#moj_import <minecraft:fog.glsl>',
+            '#moj_import <minecraft:dynamictransforms.glsl>',
+            '#moj_import <minecraft:projection.glsl>',
+            '#moj_import <minecraft:sample_lightmap.glsl>', '',
+            'in vec3 Position;', 'in vec4 Color;', 'in vec2 UV0;',
+            'in ivec2 UV1;', 'in ivec2 UV2;', 'in vec3 Normal;', '',
+            'uniform sampler2D Sampler1;', 'uniform sampler2D Sampler2;', '',
+            'out float sphericalVertexDistance;', 'out float cylindricalVertexDistance;',
+            'out vec4 vertexColor;', 'out vec4 lightMapColor;', 'out vec4 overlayColor;', '',
+            'out vec2 texCoord0;', '',
+            'void main() {',
+            '    gl_Position = ProjMat * ModelViewMat * vec4(Position, 1.0);', '',
+            '    bool fovLock = ProjMat[3][3] == 0.0 && UV2 == ivec2(240, 224) && abs(ProjMat[1][1]) > 0.001;',
+            '    if (fovLock) {',
+            '        gl_Position.xy *= (1.428148 / ProjMat[1][1]);',
+            '        sphericalVertexDistance = 0.0;',
+            '        cylindricalVertexDistance = 0.0;',
+            '    } else {',
+            '        sphericalVertexDistance = fog_spherical_distance(Position);',
+            '        cylindricalVertexDistance = fog_cylindrical_distance(Position);',
+            '    }', '',
+            '    vertexColor = minecraft_mix_light(Light0_Direction, Light1_Direction, Normal, Color);',
+            '    lightMapColor = sample_lightmap(Sampler2, fovLock ? ivec2(240, 240) : UV2);',
+            '    overlayColor = texelFetch(Sampler1, UV1, 0);', '',
+            '    texCoord0 = UV0;', '}'
+        ].join('\n') + '\n';
+        const entityVsh = [
+            '#version 330', '',
+            '#if defined(PER_FACE_LIGHTING) || !defined(NO_CARDINAL_LIGHTING)',
+            '#moj_import <minecraft:light.glsl>',
+            '#endif',
+            '#moj_import <minecraft:fog.glsl>',
+            '#moj_import <minecraft:dynamictransforms.glsl>',
+            '#moj_import <minecraft:projection.glsl>',
+            '#moj_import <minecraft:sample_lightmap.glsl>', '',
+            'in vec3 Position;', 'in vec4 Color;', 'in vec2 UV0;',
+            'in ivec2 UV1;', 'in ivec2 UV2;', 'in vec3 Normal;', '',
+            '#ifndef NO_OVERLAY', 'uniform sampler2D Sampler1;', '#endif', '',
+            '#ifndef EMISSIVE', 'uniform sampler2D Sampler2;', '#endif', '',
+            'out float sphericalVertexDistance;', 'out float cylindricalVertexDistance;', '',
+            '#ifdef PER_FACE_LIGHTING',
+            'out vec4 vertexPerFaceColorBack;', 'out vec4 vertexPerFaceColorFront;',
+            '#else', 'out vec4 vertexColor;', '#endif', '',
+            '#ifndef EMISSIVE', 'out vec4 lightMapColor;', '#endif', '',
+            '#ifndef NO_OVERLAY', 'out vec4 overlayColor;', '#endif', '',
+            'out vec2 texCoord0;', '',
+            'void main() {',
+            '    gl_Position = ProjMat * ModelViewMat * vec4(Position, 1.0);', '',
+            '    bool fovLock = ProjMat[3][3] == 0.0 && UV2 == ivec2(240, 224) && abs(ProjMat[1][1]) > 0.001;',
+            '    if (fovLock) {',
+            '        gl_Position.xy *= (1.428148 / ProjMat[1][1]);',
+            '        sphericalVertexDistance = 0.0;',
+            '        cylindricalVertexDistance = 0.0;',
+            '    } else {',
+            '        sphericalVertexDistance = fog_spherical_distance(Position);',
+            '        cylindricalVertexDistance = fog_cylindrical_distance(Position);',
+            '    }', '',
+            '#ifdef PER_FACE_LIGHTING',
+            '    vec2 light = minecraft_compute_light(Light0_Direction, Light1_Direction, Normal);',
+            '    vertexPerFaceColorBack = minecraft_mix_light_separate(-light, Color);',
+            '    vertexPerFaceColorFront = minecraft_mix_light_separate(light, Color);',
+            '#elif defined(NO_CARDINAL_LIGHTING)',
+            '    vertexColor = Color;',
+            '#else',
+            '    vertexColor = minecraft_mix_light(Light0_Direction, Light1_Direction, Normal, Color);',
+            '#endif', '',
+            '#ifndef EMISSIVE',
+            '    lightMapColor = sample_lightmap(Sampler2, fovLock ? ivec2(240, 240) : UV2);',
+            '#endif', '',
+            '#ifndef NO_OVERLAY',
+            '    overlayColor = texelFetch(Sampler1, UV1, 0);',
+            '#endif', '',
+            '    texCoord0 = UV0;', '',
+            '#ifdef APPLY_TEXTURE_MATRIX',
+            '    texCoord0 = (TextureMat * vec4(UV0, 0.0, 1.0)).xy;',
+            '#endif', '}'
+        ].join('\n') + '\n';
+        const rtTextVsh = [
+            '#version 330', '',
+            '#moj_import <minecraft:fog.glsl>',
+            '#moj_import <minecraft:dynamictransforms.glsl>',
+            '#moj_import <minecraft:projection.glsl>',
+            '#moj_import <minecraft:sample_lightmap.glsl>', '',
+            'in vec3 Position;', 'in vec4 Color;', 'in vec2 UV0;', 'in ivec2 UV2;', '',
+            'uniform sampler2D Sampler2;', '',
+            'out float sphericalVertexDistance;', 'out float cylindricalVertexDistance;',
+            'out vec4 vertexColor;', 'out vec2 texCoord0;', '',
+            'void main() {',
+            '    gl_Position = ProjMat * ModelViewMat * vec4(Position, 1.0);', '',
+            '    if (ProjMat[3][3] == 0.0 && UV2 == ivec2(240, 224) && abs(ProjMat[1][1]) > 0.001) {',
+            '        gl_Position.xy *= (1.428148 / ProjMat[1][1]);',
+            '        sphericalVertexDistance = 0.0;',
+            '        cylindricalVertexDistance = 0.0;',
+            '        vertexColor = Color * sample_lightmap(Sampler2, ivec2(240, 240));',
+            '    } else {',
+            '        sphericalVertexDistance = fog_spherical_distance(Position);',
+            '        cylindricalVertexDistance = fog_cylindrical_distance(Position);',
+            '        vertexColor = Color * sample_lightmap(Sampler2, UV2);',
+            '    }',
+            '    texCoord0 = UV0;', '}'
+        ].join('\n') + '\n';
+        const rtTextBgVsh = [
+            '#version 330', '',
+            '#moj_import <minecraft:fog.glsl>',
+            '#moj_import <minecraft:dynamictransforms.glsl>',
+            '#moj_import <minecraft:projection.glsl>',
+            '#moj_import <minecraft:sample_lightmap.glsl>', '',
+            'in vec3 Position;', 'in vec4 Color;', 'in ivec2 UV2;', '',
+            'uniform sampler2D Sampler2;', '',
+            'out float sphericalVertexDistance;', 'out float cylindricalVertexDistance;',
+            'out vec4 vertexColor;', '',
+            'void main() {',
+            '    gl_Position = ProjMat * ModelViewMat * vec4(Position, 1.0);', '',
+            '    if (ProjMat[3][3] == 0.0 && UV2 == ivec2(240, 224) && abs(ProjMat[1][1]) > 0.001) {',
+            '        gl_Position.xy *= (1.428148 / ProjMat[1][1]);',
+            '        sphericalVertexDistance = 0.0;',
+            '        cylindricalVertexDistance = 0.0;',
+            '        vertexColor = Color * sample_lightmap(Sampler2, ivec2(240, 240));',
+            '    } else {',
+            '        sphericalVertexDistance = fog_spherical_distance(Position);',
+            '        cylindricalVertexDistance = fog_cylindrical_distance(Position);',
+            '        vertexColor = Color * sample_lightmap(Sampler2, UV2);',
+            '    }', '}'
+        ].join('\n') + '\n';
+        return [
+            { path: 'assets/minecraft/shaders/core/text.vsh', text: textVsh },
+            { path: 'assets/minecraft/shaders/core/text_background.vsh', text: textBgVsh },
+            { path: 'assets/minecraft/shaders/core/item.vsh', text: itemVsh },
+            { path: 'assets/minecraft/shaders/core/entity.vsh', text: entityVsh },
+            { path: 'assets/minecraft/shaders/core/rendertype_text.vsh', text: rtTextVsh },
+            { path: 'assets/minecraft/shaders/core/rendertype_text_background.vsh', text: rtTextBgVsh }
+        ];
     }
 
     /** Live Sync: the Java pack (standalone, with pack.mcmeta) for the menus as they are now — draft pictures */
@@ -4391,7 +4655,7 @@ ${creditText}`;
                     try { await document.fonts.ready; } catch (err) { /* ignore */ }
                 }
                 for (const m of p.menus) {
-                    if (!GS.Mouse || !GS.Mouse.isMouse(m)) continue;
+                    if (!usesBhudMenu(m)) continue;
                     const plan = planBedrockHudSheet(p, m);
                     if (!plan.items.length || !plan.sheetPath) continue;
                     const mw = Math.max(1, M().int(m.width, 320)), mh = Math.max(1, M().int(m.height, 200));

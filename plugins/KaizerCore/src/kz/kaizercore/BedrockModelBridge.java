@@ -1121,7 +1121,7 @@ final class BedrockModelBridge implements Listener {
 
         World world = loc.getWorld();
         double x = loc.getX();
-        double y = loc.getY();
+        double y = resolveSafeRenderY(world, x, loc.getY(), loc.getZ());
         double z = loc.getZ();
 
         boolean moved = !tm.hasLoc || tm.lastWorld != world
@@ -1500,6 +1500,27 @@ final class BedrockModelBridge implements Listener {
                 destroyForViewer(tm, p);
             }
         }
+    }
+
+    /**
+     * Bedrock RenderDragon samples world lighting at a custom entity's exact feet/origin (0x0 hitbox).
+     * When a model's origin dips slightly into a solid floor block (e.g. orbitals, uneven ground, slabs),
+     * light reads as (0, 0) and the entire model turns pitch-black. Nudge render Y just above the block
+     * top when barely embedded in an occluding block with open air immediately above.
+     */
+    private static double resolveSafeRenderY(World world, double x, double y, double z) {
+        if (world == null) return y;
+        int bx = (int) Math.floor(x);
+        int by = (int) Math.floor(y);
+        int bz = (int) Math.floor(z);
+        double depth = (by + 1.0) - y;
+        if (depth <= 0.0 || depth > 0.45) return y;
+        if (!world.isChunkLoaded(bx >> 4, bz >> 4)) return y;
+        if (world.getBlockAt(bx, by, bz).getType().isOccluding()
+                && !world.getBlockAt(bx, by + 1, bz).getType().isOccluding()) {
+            return by + 1.02;
+        }
+        return y;
     }
 
     private static double sq(double d) {

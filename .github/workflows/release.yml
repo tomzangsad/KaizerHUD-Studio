@@ -123,6 +123,66 @@ jobs:
           name: kaizerhud-linux
           path: dist-linux/*
 
+  build-desktop-macos:
+    name: Build macOS Universal Desktop App (.dmg — Apple Silicon & Intel)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Sync version from tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          node -e '
+            const fs = require("fs");
+            const ver = (process.env.TAG_NAME || "").replace(/^v/, "");
+            if (!/^\d+\.\d+\.\d+$/.test(ver)) process.exit(0);
+            const conf = fs.readFileSync("src-tauri/tauri.conf.json", "utf8")
+              .replace(/"version"\s*:\s*"[^"]+"/, `"version": "${ver}"`);
+            fs.writeFileSync("src-tauri/tauri.conf.json", conf, "utf8");
+            const cargo = fs.readFileSync("src-tauri/Cargo.toml", "utf8")
+              .replace(/^version\s*=\s*"[^"]+"/m, `version = "${ver}"`);
+            fs.writeFileSync("src-tauri/Cargo.toml", cargo, "utf8");
+            console.log("Synced app version to " + ver);
+          '
+      - name: Build Universal macOS App (.dmg & .app)
+        working-directory: src-tauri
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: npx --yes @tauri-apps/cli@2 build --target universal-apple-darwin --bundles dmg,app
+      - name: Collect macOS artifacts
+        run: |
+          mkdir -p dist-macos
+          shopt -s nullglob
+          for f in \
+            src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg \
+            src-tauri/target/universal-apple-darwin/release/bundle/macos/*.app.tar.gz \
+            src-tauri/target/universal-apple-darwin/release/bundle/macos/*.app.tar.gz.sig; do
+            base="$(basename "$f")"
+            clean="${base// /-}"
+            cp "$f" "dist-macos/$clean"
+          done
+          if ! ls dist-macos/*.dmg >/dev/null 2>&1; then
+            echo "macOS DMG bundle not found!" >&2
+            exit 1
+          fi
+          ls -la dist-macos/
+      - name: Upload macOS artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: kaizerhud-macos
+          path: dist-macos/*
+
   build-plugins:
     name: Build Server Plugins
     runs-on: ubuntu-latest
@@ -206,7 +266,7 @@ jobs:
 
   release:
     name: Publish GitHub Release
-    needs: [build-desktop, build-desktop-linux, build-plugins]
+    needs: [build-desktop, build-desktop-linux, build-desktop-macos, build-plugins]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
@@ -242,6 +302,7 @@ jobs:
           files: |
             dist/kaizerhud-windows/*
             dist/kaizerhud-linux/*
+            dist/kaizerhud-macos/*
             dist/latest.json
             dist/kaizer-plugins/**/*.jar
       - name: Notify Discord

@@ -128,7 +128,7 @@ final class HudMap {
             plugin.getLogger().info("Minimap: ready (minimap.enabled). The Bedrock HUD shows it once the HUD from HUD Studio has a Minimap element;"
                     + " GUI Studio menus with a Map element use it too.");
         }
-        // the renderer also feeds the Java off-hand map and the menus' maps
+        // the renderer feeds Bedrock HUD minimap, Java HUD (BetterHud), and GUI Studio Map elements
         renderer.start(cfg.chunksPerTick(), cfg.refreshSeconds());
     }
 
@@ -167,7 +167,7 @@ final class HudMap {
     String whyNot(Player p) {
         if (!running()) return "the minimap is off on this server (minimap.enabled)";
         if (!bedrockDrawn) return "the HUD has no Minimap element (add one in HUD Studio and export the HUD)";
-        if (!plugin.isBedrock(p)) return JavaHudMap.drawing(p) ? "Java: BetterHud draws it on the HUD" : "Java players get the map in their off hand (minimap.java), or on the HUD with BetterHud";
+        if (!plugin.isBedrock(p)) return JavaHudMap.drawing(p) ? "Java: BetterHud draws it on the HUD" : "Java: shown only when a HUD Minimap element (BetterHud) or GUI Map element is added";
         if (!p.isOnline() || p.isDead()) return "dead";
         if (!p.hasPermission("kaizerui.minimap")) return "no permission kaizerui.minimap";
         if (p.getGameMode() == GameMode.SPECTATOR) return "spectator mode";
@@ -183,7 +183,7 @@ final class HudMap {
         return null;
     }
 
-    /** a map colour for the Java off-hand map */
+    /** a map colour for HUD / menu maps */
     int pixel(World w, int x, int z, int band) {
         return renderer.pixel(w, x, z, band);
     }

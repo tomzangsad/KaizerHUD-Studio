@@ -175,12 +175,24 @@ final class JavaSession {
     private ScheduledTask refreshTask;
     private long lastClick;
     private long lastScrollMs;
+    private boolean inFwd, inBack, inLeft, inRight, inJump;
+    private long lastKeyMs;
     boolean closed;
 
     /* motion */
     private static final int ANIM_LEAD = 1;           // ticks before the first frame: the client has the displays by then
     private final List<Anim> anims = new ArrayList<>();
     private final Map<String, Anim> animById = new HashMap<>();
+    private static final class FanState {
+        double curDx, curDy, curDRot;
+        double tgtDx, tgtDy, tgtDRot;
+        boolean initialized;
+        boolean moving() {
+            return Math.abs(tgtDx - curDx) > 0.04 || Math.abs(tgtDy - curDy) > 0.04 || Math.abs(tgtDRot - curDRot) > 0.04;
+        }
+    }
+    private final Map<String, FanState> fanStates = new HashMap<>();
+    private final Map<String, List<Part>> boxBorders = new HashMap<>();
     private Motion.Clip openClip;
     private double[] menuState = Motion.rest();
     private ScheduledTask animTask;
@@ -192,10 +204,27 @@ final class JavaSession {
     private static final class Part {
         final DisplayHandle d;
         final double ox, oy;
-        final float k;
+        final float kx, ky, kz;
         final double sd;
+        final boolean isItem;
+        Color baseBg;
         int opacity = 255;
-        Part(DisplayHandle d, double ox, double oy, float k, double sd) { this.d = d; this.ox = ox; this.oy = oy; this.k = k; this.sd = sd; }
+        int bgAlphaSent = -1;
+        int lastAlphaPct = 100;
+        Part(DisplayHandle d, double ox, double oy, float k, double sd) {
+            this(d, ox, oy, k, k, k, sd, false, null);
+        }
+        Part(DisplayHandle d, double ox, double oy, float kx, float ky, float kz, double sd, boolean isItem, Color baseBg) {
+            this.d = d;
+            this.ox = ox;
+            this.oy = oy;
+            this.kx = kx;
+            this.ky = ky;
+            this.kz = kz;
+            this.sd = sd;
+            this.isItem = isItem;
+            this.baseBg = baseBg;
+        }
     }
 
     /** Motion state of one element */
@@ -509,6 +538,8 @@ final class JavaSession {
         dragShown.clear();
         anims.clear();
         animById.clear();
+        fanStates.clear();
+        boxBorders.clear();
         backdrop = null;
         openClip = null;
         deferredVisuals.clear();
@@ -557,7 +588,7 @@ final class JavaSession {
     private void build(MenuDef m, boolean skipIntro) {
         double d = studio.distance;
         menuDist = Math.max(0.25, d);
-        double fov = Math.max(30, Math.min(110, plugin.fovOf(player)));
+        double fov = m.fovLock ? 70.0 : Math.max(30, Math.min(110, plugin.fovOf(player)));
         double visH = 2 * d * Math.tan(Math.toRadians(fov / 2));
         double visW = visH * 16.0 / 9.0;
         // full screen: as big as a 16:9 screen allows, keeping a small safe edge
@@ -578,11 +609,18 @@ final class JavaSession {
         // a minute in: every entrance has finished, loops are mid-cycle
         animTick = skipIntro ? 20L * 60 : 0;
         menuState = openClip != null ? openClip.sample(0) : Motion.rest();
+        Set<String> parentIds = new HashSet<>();
         for (MenuDef.Element e : m.elements) {
-            if (openClip != null || e.animated()) {
+            if (!e.parent.isEmpty()) parentIds.add(e.parent);
+        }
+        for (MenuDef.Element e : m.elements) {
+            if (openClip != null || e.animated() || parentIds.contains(e.id) || !e.fanGroup.isEmpty()) {
                 Anim a = new Anim(e);
                 anims.add(a);
                 animById.put(e.id, a);
+            }
+            if (!e.fanGroup.isEmpty()) {
+                fanStates.put(e.id, new FanState());
             }
         }
         double halfDeg = Math.toDegrees(Math.atan((m.height * s / 2) / d));
@@ -590,22 +628,26 @@ final class JavaSession {
         pxPerDeg = (m.height / 2.0) / Math.max(1, halfDeg) * plugin.speedOf(player) * studio.sensitivity * sensScale;
 
         PacketDisplays.beginBatch(player);
+        PacketDisplays.setFovLockContext(m.fovLock);
         try {
+            if (locked) CameraHook.setHideVanillaHud(player, m.hideVanillaHud);
             if (m.fullscreen && m.backdropAlpha > 0) backdrop(m, d);
             boolean deferVisuals = openClip != null;
             visualsShown = !deferVisuals;
             int layer = 1;
             for (MenuDef.Element e : m.elements) {
                 double depth = layer++ * LAYER;
-                Anim a = animById.get(e.id);
+                Anim a = !e.parent.isEmpty() && animById.containsKey(e.parent) ? animById.get(e.parent) : animById.get(e.id);
                 int startIdx = menuVisuals.size();
                 switch (e.type) {
                     case IMAGE -> {
-                        if (!e.tiles.isEmpty()) pictures.put(e.id, picture(a, e.tiles, e.x, e.y, depth));
+                        if (!e.tiles.isEmpty()) pictures.put(e.id, picture(a, e, e.tiles, e.x, e.y, depth));
+                        else if (!e.boxBgColor.isEmpty()) boxParts(a, e, depth);
                     }
                     case BUTTON -> {
                         List<MenuDef.Tile> bt = buttonTiles(e, false);
-                        if (!bt.isEmpty()) pictures.put(e.id, picture(a, bt, e.x, e.y, depth));
+                        if (!bt.isEmpty()) pictures.put(e.id, picture(a, e, bt, e.x, e.y, depth));
+                        else if (!e.boxBgColor.isEmpty()) boxParts(a, e, depth);
                         String rawLabel = plugin.dynamicText(player, e.id);
                         if (rawLabel == null) rawLabel = e.label;
                         if (!rawLabel.isEmpty()) {
@@ -624,7 +666,7 @@ final class JavaSession {
                         if (e.java3d && plugin.models3d() && ModelPart.available()) model3d(e, depth, !deferVisuals);
                         else playerPart(a, e, depth);
                     }
-                    case ITEM -> itemPart(e, depth, !deferVisuals);
+                    case ITEM -> itemPart(a, e, depth, !deferVisuals);
                     case CUSTOM_MODEL -> customModelPart(e, depth, !deferVisuals);
                     case INPUT -> inputPart(a, e, depth);
                     case ROULETTE -> roulettes.put(e.id, new RoulettePart(this, e, depth));
@@ -664,7 +706,7 @@ final class JavaSession {
                 animTask = Sched.entityRepeat(plugin, player, 1, this::animate);
             }
 
-            if (locked && studio.cursorGlyph != null) {
+            if (locked) {
                 // the cursor keeps its place between pages; it is respawned because the scale may change
                 cursorEntityId = -1;
                 if (cursor != null) { cursor.destroy(); cursor = null; }
@@ -672,7 +714,11 @@ final class JavaSession {
                 cx = clamp(cx, minX, maxX);
                 cy = clamp(cy, minY, maxY);
                 double cursorDepth = (menu.elements.size() + 3) * LAYER;
-                cursor = spawnText(cursorOrigin(), glyphComponent(studio.cursorGlyph), (float) (sAt(cursorDepth) / TEXT_PX), false);
+                if (studio.cursorGlyph != null) {
+                    cursor = spawnText(cursorOrigin(), glyphComponent(studio.cursorGlyph), (float) (sAt(cursorDepth) / TEXT_PX), false);
+                } else {
+                    cursor = spawnText(cursorOrigin(), Component.text("↖").color(NamedTextColor.WHITE), (float) (sAt(cursorDepth) * 1.15 / TEXT_PX), true);
+                }
                 cursor.setTeleportDuration(1);
                 cursorYaw = cursor.location().getYaw();
                 cursorEntityId = cursor.entityId();
@@ -682,6 +728,7 @@ final class JavaSession {
             }
             updateHover();
         } finally {
+            PacketDisplays.setFovLockContext(false);
             PacketDisplays.endBatch(player);
         }
     }
@@ -780,8 +827,76 @@ final class JavaSession {
                     else if (visualsShown && !isClippedOut(ent)) ent.show();
                 }
             }
+            updateFanTargets(animTick <= ANIM_LEAD);
         } finally {
             PacketDisplays.endBatch(player);
+        }
+    }
+
+    /** Recomputes centered curved-fan targets for every fan-group so hidden cards never leave gaps. */
+    private void updateFanTargets(boolean snap) {
+        if (fanStates.isEmpty() || menu == null) return;
+        Map<String, List<MenuDef.Element>> groups = new java.util.LinkedHashMap<>();
+        for (MenuDef.Element e : menu.elements) {
+            if (!e.fanGroup.isEmpty()) groups.computeIfAbsent(e.fanGroup, k -> new ArrayList<>()).add(e);
+        }
+        for (List<MenuDef.Element> grp : groups.values()) {
+            int total = grp.size();
+            if (total < 2) continue;
+            double sumCx = 0, minY = Double.MAX_VALUE, maxY = -Double.MAX_VALUE;
+            for (MenuDef.Element e : grp) {
+                sumCx += e.x + e.w / 2.0;
+                if (e.y < minY) minY = e.y;
+                if (e.y > maxY) maxY = e.y;
+            }
+            double centerX = sumCx / total;
+            double spacing = 0;
+            for (int i = 1; i < total; i++) {
+                MenuDef.Element prev = grp.get(i - 1), cur = grp.get(i);
+                spacing += (cur.x + cur.w / 2.0) - (prev.x + prev.w / 2.0);
+            }
+            spacing /= (total - 1);
+            double angleStep = (grp.get(total - 1).rotation - grp.get(0).rotation) / (total - 1.0);
+            double maxU = (total - 1.0) / 2.0;
+            double arcDrop = maxU > 0.01 ? (maxY - minY) / (maxU * maxU) : 0.0;
+
+            List<MenuDef.Element> active = new ArrayList<>();
+            for (MenuDef.Element e : grp) {
+                boolean vis = !hiddenElems.contains(e.id);
+                if (!vis) {
+                    for (MenuDef.Element ch : menu.elements) {
+                        if (ch.parent.equals(e.id) && !hiddenElems.contains(ch.id)) { vis = true; break; }
+                    }
+                }
+                if (vis) active.add(e);
+            }
+            int n = active.size();
+            for (int k = 0; k < n; k++) {
+                MenuDef.Element e = active.get(k);
+                FanState fs = fanStates.get(e.id);
+                if (fs == null) continue;
+                double u = k - (n - 1.0) / 2.0;
+                double tgtX = centerX + u * spacing - e.w / 2.0;
+                double tgtY = minY + u * u * arcDrop;
+                double tgtRot = u * angleStep;
+                fs.tgtDx = tgtX - e.x;
+                fs.tgtDy = tgtY - e.y;
+                fs.tgtDRot = tgtRot - e.rotation;
+                if (snap || !fs.initialized) {
+                    fs.curDx = fs.tgtDx;
+                    fs.curDy = fs.tgtDy;
+                    fs.curDRot = fs.tgtDRot;
+                    fs.initialized = true;
+                    Anim a = animById.get(e.id);
+                    if (a != null && !a.parts.isEmpty()) {
+                        double[] es = elementState(a, now());
+                        a.last = es;
+                        int op = opacity(es, menuState);
+                        double alphaFactor = Math.max(0.0, Math.min(1.0, es[Motion.ALPHA] * menuState[Motion.ALPHA] / 10000.0));
+                        for (Part p : a.parts) push(p, transform(p, e, es, menuState, 0.0), op, 0, alphaFactor);
+                    }
+                }
+            }
         }
     }
 
@@ -910,7 +1025,7 @@ final class JavaSession {
                     else {
                         if (oldDir != pic.dir()) ar.d.setText(MapText.arrow(pic.dir(), font));
                         Transformation tf = new Transformation(new Vector3f((float) (left * mv.p * ar.sd), (float) (-top * mv.p * ar.sd), 0f),
-                                new AxisAngle4f(), new Vector3f(ar.k, ar.k, ar.k), new AxisAngle4f());
+                                new AxisAngle4f(), new Vector3f(ar.kx, ar.ky, ar.kz), new AxisAngle4f());
                         ar.d.setTransformationAnimated(tf, 0, mv.arrowKey < 0 ? 0 : 3);
                     }
                     mv.arrowKey = key;
@@ -1162,23 +1277,38 @@ final class JavaSession {
      * Item element: the real item (ItemDisplay). Flat = drawn like in the inventory and pressed
      * flat so it stays in front of the menu; 3D = the item model, brought forward by its depth.
      */
-    private void itemPart(MenuDef.Element e, double depth, boolean showNow) {
+    private void itemPart(Anim a, MenuDef.Element e, double depth, boolean showNow) {
         ItemStack dyn = plugin.dynamicItem(player, e.id);
         ItemStack stack = dyn != null ? dyn : Items.resolve(plugin, player, e.item, e.glint);
         double baseDepth = depth + LAYER / 2;
         double dEff = baseDepth + (e.item3d ? Math.min(e.w, e.h) * sAt(baseDepth) * 0.5 : 0);
-        float k = (float) (Math.min(e.w, e.h) * sAt(dEff));
-        Vector pos = world(e.x + e.w / 2.0, e.y + e.h / 2.0, dEff);
+        double sd = sAt(dEff);
+        float k = (float) (Math.min(e.w, e.h) * sd);
+        float kz = e.item3d ? k : k * 0.05f;
+        double ox = e.x + e.w / 2.0;
+        double oy = e.y + e.h / 2.0;
+        Part part = new Part(null, ox, oy, k, k, kz, sd, true, null);
+        Transformation tf;
+        if (a != null) {
+            double[] es = elementState(a, 0);
+            tf = transform(part, a.el, es, menuState, 0.0);
+            if (a.last == null) a.last = es;
+        } else {
+            tf = new Transformation(new Vector3f(), new AxisAngle4f(), new Vector3f(k, k, kz), new AxisAngle4f());
+        }
+        Vector pos = world(ox, oy, dEff);
         float yaw = facingYaw() + (plugin.itemFlip() ? 0f : 180f);
         DisplayHandle d = PacketDisplays.spawnItem(
                 plugin, player, new Location(world, pos.getX(), pos.getY(), pos.getZ(), yaw, 0f),
                 stack,
                 e.item3d ? ItemDisplay.ItemDisplayTransform.NONE : ItemDisplay.ItemDisplayTransform.GUI,
-                new Transformation(new Vector3f(), new AxisAngle4f(), new Vector3f(k, k, e.item3d ? k : k * 0.05f), new AxisAngle4f()),
+                tf,
                 0, showNow);
+        Part real = new Part(d, ox, oy, k, k, kz, sd, true, null);
         if (!showNow) deferredVisuals.add(d);
         menuVisuals.add(d);
         items.put(e.id, d);
+        if (a != null) a.parts.add(real);
     }
 
     private void customModelPart(MenuDef.Element e, double depth, boolean showNow) {
@@ -1381,10 +1511,21 @@ final class JavaSession {
 
     private boolean containsEffective(MenuDef.Element e, double px, double py) {
         MenuDef.Element area = scrollAreaOf(menu, e);
-        if (area == null) return e.contains(px, py);
-        if (!area.contains(px, py)) return false;
-        double[] off = scrollOffsets.getOrDefault(area.id, new double[]{0, 0});
-        return e.contains(px + off[0], py + off[1]);
+        double qx = px, qy = py;
+        if (area != null) {
+            if (!area.contains(px, py)) return false;
+            double[] off = scrollOffsets.getOrDefault(area.id, new double[]{0, 0});
+            qx += off[0];
+            qy += off[1];
+        }
+        String fanKey = !e.parent.isEmpty() && fanStates.containsKey(e.parent) ? e.parent : e.id;
+        FanState fs = fanStates.get(fanKey);
+        if (fs != null && fs.initialized) {
+            Anim fa = animById.get(fanKey);
+            double baseRot = (fa != null ? fa.el.rotation : e.rotation);
+            return e.containsAt(qx, qy, fs.curDx, fs.curDy, baseRot + fs.curDRot);
+        }
+        return e.contains(qx, qy);
     }
 
     private MenuDef.Element hoveredButtonAt(double px, double py) {
@@ -1523,20 +1664,74 @@ final class JavaSession {
     }
 
     private Vector cursorOrigin() {
+        double cursorDepth = (menu.elements.size() + 3) * LAYER;
+        if (studio.cursorGlyph == null) {
+            return world(cx + 3.0, cy + 5.0, cursorDepth);
+        }
         double gx = cx - studio.hotX + studio.cursorW / 2.0;
         double gy = cy - studio.hotY + studio.cursorH / 2.0;
-        return glyphOrigin(gx, gy, studio.cursorH, studio.cursorAscent, (menu.elements.size() + 3) * LAYER);
+        return glyphOrigin(gx, gy, studio.cursorH, studio.cursorAscent, cursorDepth);
+    }
+
+    /** Zero-RP box background + optional 4 border strips for IMAGE / BUTTON elements */
+    private void boxParts(Anim a, MenuDef.Element e, double depth) {
+        int baseAlpha = (int) Math.round(e.boxBgAlpha * 255);
+        Color fillCol = parseArgb(e.boxBgColor, baseAlpha);
+        spawnBoxQuad(a, e.x, e.y, e.w, e.h, depth, fillCol);
+        if (!e.boxBorderColor.isEmpty()) {
+            Color brCol = parseArgb(e.boxBorderColor, Math.max(baseAlpha, 235));
+            double bw = e.boxBorderWidth;
+            double bd = depth + LAYER * 0.25;
+            List<Part> borders = new ArrayList<>(4);
+            borders.add(spawnBoxQuad(a, e.x, e.y, e.w, bw, bd, brCol));
+            borders.add(spawnBoxQuad(a, e.x, e.y + e.h - bw, e.w, bw, bd, brCol));
+            borders.add(spawnBoxQuad(a, e.x, e.y + bw, bw, Math.max(1.0, e.h - 2 * bw), bd, brCol));
+            borders.add(spawnBoxQuad(a, e.x + e.w - bw, e.y + bw, bw, Math.max(1.0, e.h - 2 * bw), bd, brCol));
+            boxBorders.put(e.id, borders);
+        }
+    }
+
+    private Part spawnBoxQuad(Anim a, double bx, double by, double bw, double bh, double depth, Color col) {
+        double sd = sAt(depth);
+        double boxW = Math.max(0.5, bw) * sd;
+        double boxH = Math.max(0.5, bh) * sd;
+        float sx = (float) (boxW / (5 * TEXT_PX));
+        float sy = (float) (boxH / (11 * TEXT_PX));
+        double cxBox = bx + bw / 2.0, cyBox = by + bh / 2.0;
+        double ox = cxBox - 0.5 * TEXT_PX * sx / sd;
+        double oy = cyBox + 5.5 * TEXT_PX * sy / sd;
+        Part part = new Part(null, ox, oy, sx, sy, 1f, sd, false, col);
+        Transformation tf;
+        double af = 1.0;
+        if (a != null) {
+            double[] es = elementState(a, 0);
+            tf = transform(part, a.el, es, menuState, 0.0);
+            af = Math.max(0.0, Math.min(1.0, es[Motion.ALPHA] * menuState[Motion.ALPHA] / 10000.0));
+            if (a.last == null) a.last = es;
+        } else {
+            tf = new Transformation(new Vector3f(), new AxisAngle4f(), new Vector3f(sx, sy, 1f), new AxisAngle4f());
+        }
+        Color initial = withAlpha(col, af);
+        DisplayHandle box = PacketDisplays.spawnText(
+                plugin, player, toLocation(world(ox, oy, depth)), Component.text(" "),
+                tf, (byte) -1, initial, false, TextDisplay.TextAlignment.CENTER, 200, 0, true);
+        Part real = new Part(box, ox, oy, sx, sy, 1f, sd, false, col);
+        real.bgAlphaSent = initial.getAlpha();
+        real.lastAlphaPct = (int) Math.round(af * 100.0);
+        menuVisuals.add(box);
+        if (a != null) a.parts.add(real);
+        return real;
     }
 
     /** One TextDisplay per tile of the picture at x, y */
-    private List<DisplayHandle> picture(Anim a, List<MenuDef.Tile> tiles, int x, int y, double depth) {
+    private List<DisplayHandle> picture(Anim a, MenuDef.Element owner, List<MenuDef.Tile> tiles, int x, int y, double depth) {
         List<DisplayHandle> out = new ArrayList<>(tiles.size());
         for (MenuDef.Tile t : tiles) {
             // entity origin (GUI px) that puts the glyph's centre on the tile's centre
             double ox = x + t.x() + t.w() / 2.0 - 0.5;
             double oy = y + t.y() + t.h() / 2.0 + (3 + t.ascent() - t.h() / 2.0 - plugin.offsetY());
             Part part = spawnPart(a, ox, oy, depth, glyphComponent(t.glyph()), (float) (s / TEXT_PX), false);
-            if (a != null) a.picture.add(part);
+            if (a != null && a.el == owner) a.picture.add(part);
             out.add(part.d);
         }
         return out;
@@ -1551,9 +1746,9 @@ final class JavaSession {
         int op = 255;
         if (a != null) {
             double[] es = elementState(a, 0);
-            tf = transform(part, a.el, es, menuState);
+            tf = transform(part, a.el, es, menuState, 0.0);
             op = opacity(es, menuState);
-            a.last = es;
+            if (a.last == null) a.last = es;
         } else {
             tf = new Transformation(new Vector3f(), new AxisAngle4f(), new Vector3f(kd, kd, kd), new AxisAngle4f());
         }
@@ -1635,10 +1830,16 @@ final class JavaSession {
 
     private double now() { return Math.max(0, animTick - ANIM_LEAD) / 20.0; }
 
-    /** The element's own state at t (entrance, loop, hover, click) */
+    /** The element's own state at t (static rotation/opacity + entrance, loop, hover, click) */
     private double[] elementState(Anim a, double t) {
         MenuDef.Element e = a.el;
-        double[] st = Motion.rest();
+        double[] st = {0, 0, 100, 100, 100, e.rotation, e.opacity * 100.0};
+        FanState fs = fanStates.get(e.id);
+        if (fs != null && fs.initialized) {
+            st[Motion.X] += fs.curDx;
+            st[Motion.Y] += fs.curDy;
+            st[Motion.ROT] += fs.curDRot;
+        }
         if (e.intro != null) st = Motion.combine(st, e.intro.sample(t));
         if (e.loop != null && t >= e.loop.delay) st = Motion.combine(st, e.loop.sample(t));
         if (e.hover != null && a.hoverW > 0) st = Motion.combine(st, e.hover.at(a.hoverW));
@@ -1655,6 +1856,8 @@ final class JavaSession {
         MenuDef.Element e = a.el;
         if (e.intro != null && !e.intro.finished(t)) return true;
         if (a.pressAt >= 0) return true;
+        FanState fs = fanStates.get(e.id);
+        if (fs != null && fs.moving()) return true;
         return e.hover != null && (a.hoverOn ? a.hoverW < 1 : a.hoverW > 0);
     }
 
@@ -1684,6 +1887,15 @@ final class JavaSession {
             if (menuMoved && backdrop != null && backdrop.isValid() && backdropColor != null) {
                 backdrop.setBackgroundColorAnimated(withAlpha(backdropColor, ms[Motion.ALPHA] / 100), 0, 1);
             }
+            for (FanState fs : fanStates.values()) {
+                if (!fs.initialized || !fs.moving()) continue;
+                fs.curDx += (fs.tgtDx - fs.curDx) * 0.38;
+                fs.curDy += (fs.tgtDy - fs.curDy) * 0.38;
+                fs.curDRot += (fs.tgtDRot - fs.curDRot) * 0.38;
+                if (Math.abs(fs.tgtDx - fs.curDx) <= 0.04) fs.curDx = fs.tgtDx;
+                if (Math.abs(fs.tgtDy - fs.curDy) <= 0.04) fs.curDy = fs.tgtDy;
+                if (Math.abs(fs.tgtDRot - fs.curDRot) <= 0.04) fs.curDRot = fs.tgtDRot;
+            }
             for (Anim a : anims) {
                 MenuDef.Element e = a.el;
                 if (e.hover != null) {
@@ -1698,7 +1910,9 @@ final class JavaSession {
                         a.last = es;
                         int dur = fast ? 1 : 2;
                         int op = opacity(es, ms);
-                        for (Part p : a.parts) push(p, transform(p, e, es, ms), op, dur);
+                        double alphaFactor = Math.max(0.0, Math.min(1.0, es[Motion.ALPHA] * ms[Motion.ALPHA] / 10000.0));
+                        double hoverZ = (e.hover != null && a.hoverW > 0) ? 0.018 * a.hoverW : 0.0;
+                        for (Part p : a.parts) push(p, transform(p, e, es, ms, hoverZ), op, dur, alphaFactor);
                     }
                 }
                 // animated picture (the hover picture wins while the cursor is on it)
@@ -1716,8 +1930,22 @@ final class JavaSession {
         }
     }
 
-    private void push(Part p, Transformation tf, int op, int dur) {
+    private void push(Part p, Transformation tf, int op, int dur, double alphaFactor) {
         if (!p.d.isValid()) return;
+        p.lastAlphaPct = (int) Math.round(alphaFactor * 100.0);
+        if (p.isItem) {
+            p.d.setTransformationAnimated(tf, 0, dur);
+            return;
+        }
+        if (p.baseBg != null) {
+            p.d.setTransformationAnimated(tf, 0, dur);
+            Color nextBg = withAlpha(p.baseBg, alphaFactor);
+            if (nextBg.getAlpha() != p.bgAlphaSent) {
+                p.bgAlphaSent = nextBg.getAlpha();
+                p.d.setBackgroundColorAnimated(nextBg, 0, dur);
+            }
+            return;
+        }
         // opacity is a signed byte on the client and is interpolated as one: crossing 127 ↔ 128
         // would sweep through every value in between, so that one step is sent without a glide
         boolean flip = (p.opacity > 127) != (op > 127);
@@ -1737,7 +1965,7 @@ final class JavaSession {
      * opening state around the menu pivot. Worked out in the display's own plane (blocks, x to the
      * player's right, y up, origin = the entity), then split into rotation · scale · rotation.
      */
-    private Transformation transform(Part p, MenuDef.Element e, double[] es, double[] ms) {
+    private Transformation transform(Part p, MenuDef.Element e, double[] es, double[] ms, double hoverZ) {
         double epx = e.x + e.w * (e.intro != null ? e.intro.px : 0.5);
         double epy = e.y + e.h * (e.intro != null ? e.intro.py : 0.5);
         double mpx = menu.width * (openClip != null ? openClip.px : 0.5);
@@ -1751,14 +1979,26 @@ final class JavaSession {
         double vy = pey - (ae[2] * pex + ae[3] * pey) - es[Motion.Y] * p.sd - cy0;
         double tx = cx0 + am[0] * vx + am[1] * vy + ms[Motion.X] * p.sd;
         double ty = cy0 + am[2] * vx + am[3] * vy - ms[Motion.Y] * p.sd;
-        // 2×2 SVD: a = R(phi) · diag(s1, s2) · R(theta)
-        double E = (a[0] + a[3]) / 2, F = (a[0] - a[3]) / 2, G = (a[2] + a[1]) / 2, H = (a[2] - a[1]) / 2;
+        double m0 = a[0] * p.kx, m1 = a[1] * p.ky, m2 = a[2] * p.kx, m3 = a[3] * p.ky;
+        // 2×2 SVD: m = R(phi) · diag(s1, s2) · R(theta)
+        double E = (m0 + m3) / 2, F = (m0 - m3) / 2, G = (m2 + m1) / 2, H = (m2 - m1) / 2;
         double Q = Math.hypot(E, H), R = Math.hypot(F, G);
         double s1 = Math.max(1e-4, Q + R), s2 = Math.max(1e-4, Q - R);
         double a1 = Math.atan2(G, F), a2 = Math.atan2(H, E);
         float theta = (float) ((a2 - a1) / 2), phi = (float) ((a2 + a1) / 2);
-        return new Transformation(new Vector3f((float) tx, (float) ty, 0f), new Quaternionf().rotateZ(phi),
-                new Vector3f((float) (p.k * s1), (float) (p.k * s2), p.k), new Quaternionf().rotateZ(theta));
+        float zTextSign = plugin.flipFacing() ? -1f : 1f;
+        float zBoost = (float) hoverZ;
+        if (!p.isItem) {
+            return new Transformation(new Vector3f((float) tx, (float) ty, zBoost * zTextSign),
+                    new Quaternionf().rotateZ(phi), new Vector3f((float) s1, (float) s2, p.kz), new Quaternionf().rotateZ(theta));
+        }
+        boolean flipped = !plugin.itemFlip();
+        float ix = flipped ? (float) -tx : (float) tx;
+        float iz = (flipped ? -zTextSign : zTextSign) * zBoost;
+        float iphi = flipped ? -phi : phi;
+        float itheta = flipped ? -theta : theta;
+        return new Transformation(new Vector3f(ix, (float) ty, iz),
+                new Quaternionf().rotateZ(iphi), new Vector3f((float) s1, (float) s2, p.kz), new Quaternionf().rotateZ(itheta));
     }
 
     /** Rotation · stretch of a state as a 2×2 matrix [a b; c d] in a y-up plane (rot is clockwise on screen) */
@@ -1873,6 +2113,41 @@ final class JavaSession {
         }
     }
 
+    /** Keyboard WASD / Space packet while riding the invisible anchor (may run on Netty IO thread). */
+    void onPacketInput(boolean fwd, boolean back, boolean left, boolean right, boolean jump) {
+        if (closed || !locked || menu == null || menu.keybinds.isEmpty()) return;
+        String[] aliases = null;
+        long now = System.currentTimeMillis();
+        synchronized (inputLock) {
+            boolean pf = inFwd, pb = inBack, pl = inLeft, pr = inRight, pj = inJump;
+            inFwd = fwd; inBack = back; inLeft = left; inRight = right; inJump = jump;
+            if (now - lastKeyMs < 120L) return;
+            if (left && !pl) aliases = new String[]{"a", "left"};
+            else if (right && !pr) aliases = new String[]{"d", "right"};
+            else if (fwd && !pf) aliases = new String[]{"w", "up"};
+            else if (back && !pb) aliases = new String[]{"s", "down"};
+            else if (jump && !pj) aliases = new String[]{"space", "jump"};
+            if (aliases != null) lastKeyMs = now;
+        }
+        if (aliases != null) {
+            final String[] trigger = aliases;
+            Sched.entity(plugin, player, () -> onKeybind(trigger));
+        }
+    }
+
+    boolean hasKeybind(String... aliases) {
+        return menu != null && !menu.keybind(aliases).isEmpty();
+    }
+
+    void onKeybind(String... aliases) {
+        if (closed || menu == null) return;
+        List<String> acts = menu.keybind(aliases);
+        if (acts.isEmpty()) return;
+        Actions.After after = Actions.runList(plugin, player, menu, acts, false);
+        if (after == Actions.After.CLOSE) plugin.java().close(player, MenuCloseEvent.Reason.BUTTON_CLOSE);
+        else if (after == Actions.After.STAY) refreshTexts();
+    }
+
     private void syncHoverAndTooltip() {
         hoverSyncQueued.set(false);
         if (closed) return;
@@ -1982,16 +2257,26 @@ final class JavaSession {
     }
 
     private void updateHover() {
+        boolean ranHoverActions = false;
         PacketDisplays.beginBatch(player);
         try {
             MenuDef.Element now = hoveredButtonAt(cx, cy);
             if (now != hovered) {
-                if (hovered != null) setHover(hovered, false);
+                MenuDef.Element old = hovered;
+                if (old != null) setHover(old, false);
                 hovered = now;
                 if (now != null) {
                     setHover(now, true);
                     String snd = !now.hoverSound.isBlank() ? now.hoverSound : studio.hoverSound;
                     Actions.playSound(player, snd);
+                }
+                if (old != null && !old.unhoverActions.isEmpty()) {
+                    Actions.runList(plugin, player, menu, old.unhoverActions, false);
+                    ranHoverActions = true;
+                }
+                if (now != null && !now.hoverActions.isEmpty()) {
+                    Actions.runList(plugin, player, menu, now.hoverActions, false);
+                    ranHoverActions = true;
                 }
             }
             MenuDef.Element tip = hoveredTooltipAt(cx, cy);
@@ -2004,10 +2289,15 @@ final class JavaSession {
                     if (tooltipDisplay == null || !tooltipDisplay.isValid()) {
                         float scale = (float) (sAt((menu.elements.size() + 2) * LAYER) * 0.85 / TEXT_PX);
                         Vector pos = tooltipWorldPos();
-                        tooltipDisplay = PacketDisplays.spawnText(
-                                plugin, player, toLocation(pos), txt,
-                                new Transformation(new Vector3f(), new AxisAngle4f(), new Vector3f(scale, scale, scale), new AxisAngle4f()),
-                                (byte) -1, Color.fromARGB(235, 16, 0, 16), true, TextDisplay.TextAlignment.LEFT, 220, 1, true);
+                        PacketDisplays.setFovLockContext(menu != null && menu.fovLock);
+                        try {
+                            tooltipDisplay = PacketDisplays.spawnText(
+                                    plugin, player, toLocation(pos), txt,
+                                    new Transformation(new Vector3f(), new AxisAngle4f(), new Vector3f(scale, scale, scale), new AxisAngle4f()),
+                                    (byte) -1, Color.fromARGB(235, 16, 0, 16), true, TextDisplay.TextAlignment.LEFT, 220, 1, true);
+                        } finally {
+                            PacketDisplays.setFovLockContext(false);
+                        }
                     } else {
                         tooltipDisplay.setText(txt);
                         updateTooltipPosition();
@@ -2017,6 +2307,7 @@ final class JavaSession {
         } finally {
             PacketDisplays.endBatch(player);
         }
+        if (ranHoverActions && !closed) refreshTexts();
     }
 
     private Vector tooltipWorldPos() {
@@ -2034,10 +2325,14 @@ final class JavaSession {
     }
 
     private void setCursorGrabbing(boolean on) {
-        if (cursor == null || !cursor.isValid() || studio.cursorGlyph == null) return;
-        cursor.setText(Component.text(studio.cursorGlyph)
-                .font(Key.key(studio.font))
-                .color(on ? NamedTextColor.GOLD : NamedTextColor.WHITE));
+        if (cursor == null || !cursor.isValid()) return;
+        if (studio.cursorGlyph != null) {
+            cursor.setText(Component.text(studio.cursorGlyph)
+                    .font(Key.key(studio.font))
+                    .color(on ? NamedTextColor.GOLD : NamedTextColor.WHITE));
+        } else {
+            cursor.setText(Component.text("↖").color(on ? NamedTextColor.GOLD : NamedTextColor.WHITE));
+        }
     }
 
     private List<MenuDef.Tile> buttonTiles(MenuDef.Element e, boolean hover) {
@@ -2054,10 +2349,26 @@ final class JavaSession {
     private void setHover(MenuDef.Element e, boolean on) {
         Anim a = animById.get(e.id);
         if (a != null) a.hoverOn = on;
+        if (!e.parent.isEmpty() && fanStates.containsKey(e.parent)) {
+            Anim pa = animById.get(e.parent);
+            if (pa != null) pa.hoverOn = on;
+        }
         List<DisplayHandle> pic = pictures.get(e.id);
         if (pic != null && (e.hasHover() || e.isToggle())) {
             List<MenuDef.Tile> tiles = buttonTiles(e, on);
             for (int i = 0; i < pic.size() && i < tiles.size(); i++) pic.get(i).setText(glyphComponent(tiles.get(i).glyph()));
+        }
+        List<Part> borders = boxBorders.get(e.id);
+        if (borders != null && !e.hoverBorderColor.isEmpty()) {
+            String hex = on ? e.hoverBorderColor : e.boxBorderColor;
+            int baseAlpha = Math.max((int) Math.round(e.boxBgAlpha * 255), 235);
+            Color col = parseArgb(hex, baseAlpha);
+            for (Part bp : borders) {
+                bp.baseBg = col;
+                Color applied = withAlpha(col, bp.lastAlphaPct / 100.0);
+                bp.bgAlphaSent = applied.getAlpha();
+                bp.d.setBackgroundColor(applied);
+            }
         }
         DisplayHandle lab = labels.get(e.id);
         if (lab != null && !e.hasHover()) {

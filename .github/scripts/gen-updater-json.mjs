@@ -71,6 +71,7 @@ function main() {
 
   const winArtifact = findSignedBundle(allFiles, [/-setup\.exe$/i, /\.nsis\.zip$/i]);
   const linuxArtifact = findSignedBundle(allFiles, [/\.AppImage\.tar\.gz$/i, /\.AppImage$/i]);
+  const macArtifact = findSignedBundle(allFiles, [/\.app\.tar\.gz$/i]);
 
   const platforms = {};
   if (winArtifact) {
@@ -86,6 +87,15 @@ function main() {
       signature: fs.readFileSync(`${linuxArtifact}.sig`, 'utf8').trim(),
       url: `${dlPrefix}/${encodeURIComponent(name)}`,
     };
+  }
+  if (macArtifact) {
+    const name = path.basename(macArtifact);
+    const macEntry = {
+      signature: fs.readFileSync(`${macArtifact}.sig`, 'utf8').trim(),
+      url: `${dlPrefix}/${encodeURIComponent(name)}`,
+    };
+    platforms['darwin-aarch64'] = macEntry;
+    platforms['darwin-x86_64'] = macEntry;
   }
 
   const keys = Object.keys(platforms);

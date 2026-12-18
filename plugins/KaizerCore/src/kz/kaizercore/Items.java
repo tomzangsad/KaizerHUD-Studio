@@ -277,7 +277,11 @@ final class Items {
             Map.entry("armor_stand", "wooden_armorstand"), Map.entry("heart_of_the_sea", "heartofthesea_closed"),
             Map.entry("minecart", "minecart_normal"), Map.entry("chest_minecart", "minecart_chest"),
             Map.entry("oak_boat", "boat_oak"), Map.entry("map", "map_empty"), Map.entry("filled_map", "map_filled"),
-            Map.entry("music_disc_cat", "record_cat"), Map.entry("shield", "empty_armor_slot_shield")
+            Map.entry("music_disc_cat", "record_cat"), Map.entry("shield", "empty_armor_slot_shield"),
+            Map.entry("dragon_head", "dragons_breath"), Map.entry("player_head", "totem"),
+            Map.entry("skeleton_skull", "bone"), Map.entry("wither_skeleton_skull", "coal"),
+            Map.entry("zombie_head", "rotten_flesh"), Map.entry("creeper_head", "gunpowder"),
+            Map.entry("piglin_head", "gold_ingot")
     );
 
     private static final Map<String, String> BEDROCK_BLOCKS = Map.ofEntries(

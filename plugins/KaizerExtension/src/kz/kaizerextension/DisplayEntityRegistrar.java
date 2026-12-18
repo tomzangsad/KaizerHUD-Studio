@@ -70,8 +70,8 @@ final class DisplayEntityRegistrar {
         propTint = event.registerIntegerProperty(ENTITY_ID, Identifier.of("kaizer:tint"), 0, TINT_MAX, 0);
         // Billboard constraint: 0=FIXED, 1=VERTICAL, 2=HORIZONTAL, 3=CENTER (client-side 60fps MoLang)
         propBillboard = event.registerIntegerProperty(ENTITY_ID, Identifier.of("kaizer:bb"), 0, 3, 0);
-        // Render calibration mode: 0=custom attachable, 1=vanilla block, 2=vanilla flat item, 3=vanilla tool/sword
-        propMode = event.registerIntegerProperty(ENTITY_ID, Identifier.of("kaizer:mode"), 0, 3, 0);
+        // Render calibration mode: 0=custom attachable (raw/NONE), 1=vanilla block, 2=vanilla flat item, 3=vanilla tool/sword, 4=custom attachable (FIXED display transform)
+        propMode = event.registerIntegerProperty(ENTITY_ID, Identifier.of("kaizer:mode"), 0, 4, 0);
     }
 
     boolean handleSpawn(ServerSpawnEntityEvent event) {

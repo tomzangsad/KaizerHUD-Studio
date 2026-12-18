@@ -6,7 +6,7 @@
 
     <groupId>kz.kaizercore</groupId>
     <artifactId>KaizerCore</artifactId>
-    <version>1.1.5</version>
+    <version>1.1.6</version>
     <packaging>jar</packaging>
 
     <name>KaizerCore</name>
@@ -96,7 +96,7 @@
         <dependency>
             <groupId>com.github.retrooper</groupId>
             <artifactId>packetevents-spigot</artifactId>
-            <version>2.14.0</version>
+            <version>2.15.1</version>
             <scope>provided</scope>
         </dependency>
         <dependency>
@@ -108,7 +108,7 @@
         <dependency>
             <groupId>org.geysermc.geyser</groupId>
             <artifactId>api</artifactId>
-            <version>2.12.1-SNAPSHOT</version>
+            <version>2.12.2-SNAPSHOT</version>
             <scope>provided</scope>
         </dependency>
         <dependency>

@@ -698,13 +698,13 @@
     <header class="wiki-header">
         <div class="header-inner">
             <div class="header-brand">
-                <img src="img/favicon.png" alt="Logo" onerror="this.style.display='none'" />
+                <img src="img/favicon.png" alt="Logo" data-hide-broken />
                 <h1>KaizerHUD Studio — HUD Wiki</h1>
             </div>
             <div style="display:flex;gap:10px;align-items:center">
                 <div class="lang-toggle">
-                    <button class="lang-btn active" onclick="setLang('en')">EN</button>
-                    <button class="lang-btn" onclick="setLang('th')">TH</button>
+                    <button class="lang-btn active" data-set-lang="en">EN</button>
+                    <button class="lang-btn" data-set-lang="th">TH</button>
                 </div>
                 <a href="index.html" class="back-btn" id="wiki-back-btn">← Editor</a>
             </div>
@@ -784,7 +784,7 @@
                             Images)</span><span class="lang-th">หลักการทำงาน (ข้อความรูปภาพ)</span></div>
                     <img src="img/customnameplate.png" alt="HUD Example"
                         style="max-width: 100%; border-radius: 8px; margin-bottom: 12px; border: 1px solid var(--border);"
-                        onerror="this.style.display='none'">
+                        data-hide-broken>
 
                     <div class="lang-en">
                         <p>The plugin takes advantage of the ability to create <strong>text-based images</strong>,
@@ -1271,7 +1271,7 @@
                     <div class="card-title"><span class="badge badge-np">Nameplate</span></div>
                     <img src="img/customnameplate.png" alt="Nameplate Example"
                         style="max-width: 100%; border-radius: 8px; margin-bottom: 16px; border: 1px solid var(--border);"
-                        onerror="this.style.display='none'">
+                        data-hide-broken>
                     <div class="lang-en">
                         <p>A text slot fixed to <strong>top-right</strong>, designed for right-side HUD info (party
                             members, stats). Has same text properties as Text but position is <strong>locked to
@@ -1789,7 +1789,7 @@
                 <div class="card">
                     <img src="img/widgets.png" alt="Widgets Texture Example"
                         style="max-width: 100%; border-radius: 8px; margin-bottom: 16px; border: 1px solid var(--border);"
-                        onerror="this.style.display='none'">
+                        data-hide-broken>
 
                     <div class="lang-en">
                         <p>Upload a custom texture to replace the hotbar slots and selection outline in the resource
@@ -1996,7 +1996,7 @@
                             Tool</span><span class="lang-th">เครื่องมือรูปภาพ</span></div>
                     <div class="tutorial-gif">
                         <img src="img/gift/1_image.gif" alt="Image Tool Tutorial" loading="lazy">
-                        <button class="fullscreen-btn" onclick="openFullscreen('img/gift/1_image.gif')"
+                        <button class="fullscreen-btn" data-fullscreen="img/gift/1_image.gif"
                             title="Fullscreen">
                             <svg viewBox="0 0 24 24">
                                 <path
@@ -2019,7 +2019,7 @@
                             Tool</span><span class="lang-th">เครื่องมือแถบสถานะ</span></div>
                     <div class="tutorial-gif">
                         <img src="img/gift/2_bar.gif" alt="Bar Tool Tutorial" loading="lazy">
-                        <button class="fullscreen-btn" onclick="openFullscreen('img/gift/2_bar.gif')"
+                        <button class="fullscreen-btn" data-fullscreen="img/gift/2_bar.gif"
                             title="Fullscreen">
                             <svg viewBox="0 0 24 24">
                                 <path
@@ -2042,7 +2042,7 @@
                             Tool</span><span class="lang-th">เครื่องมือข้อความ</span></div>
                     <div class="tutorial-gif">
                         <img src="img/gift/3_text.gif" alt="Text Tool Tutorial" loading="lazy">
-                        <button class="fullscreen-btn" onclick="openFullscreen('img/gift/3_text.gif')"
+                        <button class="fullscreen-btn" data-fullscreen="img/gift/3_text.gif"
                             title="Fullscreen">
                             <svg viewBox="0 0 24 24">
                                 <path
@@ -2065,7 +2065,7 @@
                             Tool</span><span class="lang-th">เครื่องมือหัวผู้เล่น</span></div>
                     <div class="tutorial-gif">
                         <img src="img/gift/4_head.gif" alt="Player Head Tutorial" loading="lazy">
-                        <button class="fullscreen-btn" onclick="openFullscreen('img/gift/4_head.gif')"
+                        <button class="fullscreen-btn" data-fullscreen="img/gift/4_head.gif"
                             title="Fullscreen">
                             <svg viewBox="0 0 24 24">
                                 <path
@@ -2087,7 +2087,7 @@
                             Tool</span><span class="lang-th">เครื่องมือป้าย XP</span></div>
                     <div class="tutorial-gif">
                         <img src="img/gift/5_.gif" alt="XP Label Tutorial" loading="lazy">
-                        <button class="fullscreen-btn" onclick="openFullscreen('img/gift/5_.gif')" title="Fullscreen">
+                        <button class="fullscreen-btn" data-fullscreen="img/gift/5_.gif" title="Fullscreen">
                             <svg viewBox="0 0 24 24">
                                 <path
                                     d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z" />
@@ -2108,7 +2108,7 @@
                             Tool</span><span class="lang-th">เครื่องมือ Nameplate</span></div>
                     <div class="tutorial-gif">
                         <img src="img/gift/6_nameplate.gif" alt="Nameplate Tutorial" loading="lazy">
-                        <button class="fullscreen-btn" onclick="openFullscreen('img/gift/6_nameplate.gif')"
+                        <button class="fullscreen-btn" data-fullscreen="img/gift/6_nameplate.gif"
                             title="Fullscreen">
                             <svg viewBox="0 0 24 24">
                                 <path
@@ -2132,7 +2132,7 @@
                             class="lang-th">ทดสอบเวิร์กโฟลว์แบบเต็ม</span></div>
                     <div class="tutorial-gif">
                         <img src="img/gift/7_TestAllTool.gif" alt="Complete Workflow Tutorial" loading="lazy">
-                        <button class="fullscreen-btn" onclick="openFullscreen('img/gift/7_TestAllTool.gif')"
+                        <button class="fullscreen-btn" data-fullscreen="img/gift/7_TestAllTool.gif"
                             title="Fullscreen">
                             <svg viewBox="0 0 24 24">
                                 <path
@@ -3116,8 +3116,8 @@
     </div>
 
     <!-- Fullscreen GIF Overlay -->
-    <div class="gif-overlay" id="gifOverlay" onclick="closeFullscreen(event)">
-        <button class="close-btn" onclick="closeFullscreen()">&times;</button>
+    <div class="gif-overlay" id="gifOverlay">
+        <button class="close-btn">&times;</button>
         <img src="" alt="Fullscreen GIF" id="fullscreenImg">
     </div>
 
@@ -3156,7 +3156,7 @@
                     const sec = document.getElementById(id);
                     if (!sec) return;
                     const label = labels[id] || id;
-                    html += `<a class="sidebar-link" href="#${id}" onclick="document.querySelectorAll('.sidebar-link').forEach(l=>l.classList.remove('active'));this.classList.add('active')"><span class="ico">${icons[id] || '•'}</span>${label}</a>`;
+                    html += `<a class="sidebar-link" href="#${id}"><span class="ico">${icons[id] || '•'}</span>${label}</a>`;
                 });
                 html += `</div>`;
             }
@@ -3172,12 +3172,27 @@
             document.body.style.overflow = 'hidden';
         }
 
-        function closeFullscreen(event) {
-            if (event && event.target !== event.currentTarget) return;
+        function closeFullscreen() {
             const overlay = document.getElementById('gifOverlay');
             overlay.classList.remove('active');
             document.body.style.overflow = '';
         }
+
+        // No inline on...= attributes here: the program's content security policy blocks them
+        document.addEventListener('click', (e) => {
+            const lang = e.target.closest('[data-set-lang]');
+            if (lang) { setLang(lang.dataset.setLang); return; }
+            const full = e.target.closest('[data-fullscreen]');
+            if (full) { openFullscreen(full.dataset.fullscreen); return; }
+            if (e.target.id === 'gifOverlay' || e.target.closest('#gifOverlay .close-btn')) { closeFullscreen(); return; }
+            const link = e.target.closest('.sidebar-link');
+            if (link) document.querySelectorAll('.sidebar-link').forEach(l => l.classList.toggle('active', l === link));
+        });
+        document.querySelectorAll('img[data-hide-broken]').forEach((img) => {
+            const hide = () => { img.style.display = 'none'; };
+            if (img.complete && !img.naturalWidth) hide();
+            else img.addEventListener('error', hide);
+        });
 
         // Close on Escape key
         document.addEventListener('keydown', (e) => {

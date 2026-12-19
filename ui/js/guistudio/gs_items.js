@@ -559,20 +559,83 @@
         return { items: [...items].filter(n => !/_\d\d$/.test(n) || !items.has(n.replace(/_\d\d$/, ''))).sort(), blocks: [...blocks].sort() };
     }
 
-    const cell = (n) => `<button class="gsi-cell" data-item="minecraft:${n}" title="minecraft:${n}"><img src="${url(n)}" alt="" loading="lazy"><span>${esc(n)}</span></button>`;
+    const CREATIVE_TABS = [
+        { id: 'mc_combat',      label: 'Combat' },
+        { id: 'mc_tools',       label: 'Tools' },
+        { id: 'mc_food',        label: 'Food' },
+        { id: 'mc_ingredients', label: 'Ingredients' },
+        { id: 'mc_building',    label: 'Building' },
+        { id: 'mc_nature',      label: 'Nature' },
+        { id: 'mc_functional',  label: 'Functional' },
+        { id: 'mc_eggs',        label: 'Spawn Eggs' },
+    ];
+    function classifyVanilla(rawId, isBlock) {
+        const n = String(rawId || '').toLowerCase();
+        if (n.endsWith('_spawn_egg')) return 'mc_eggs';
+        if (/(^|_)(sword|bow|crossbow|trident|mace|spear|shield|helmet|chestplate|leggings|boots|horse_armor|wolf_armor|totem_of_undying|arrow|wind_charge|tnt|end_crystal|snowball|egg)$/.test(n)
+            || n.endsWith('_harness')) return 'mc_combat';
+        if (/(^|_)(pickaxe|axe|shovel|hoe|fishing_rod|flint_and_steel|shears|brush|spyglass|compass|clock|bucket|boat|raft|minecart|saddle|lead|name_tag|elytra|firework_rocket|goat_horn|bundle|written_book|writable_book|filled_map|map|bone_meal|fire_charge|ender_pearl|ender_eye)$/.test(n)
+            || n.startsWith('music_disc_') || n.endsWith('_on_a_stick')) return 'mc_tools';
+        if (/(^|_)(apple|bread|beef|porkchop|chicken|mutton|rabbit|cod|salmon|tropical_fish|pufferfish|potato|carrot|beetroot|melon_slice|berries|chorus_fruit|cookie|cake|pie|stew|soup|honey_bottle|potion|ominous_bottle|rotten_flesh|spider_eye|dried_kelp)$/.test(n)
+            || n === 'milk_bucket' || n === 'cooked_beef' || n === 'steak') return 'mc_food';
+        if (/(^|_)(redstone|repeater|comparator|piston|observer|hopper|dispenser|dropper|crafter|lever|button|pressure_plate|tripwire|daylight_detector|lightning_rod|target|note_block|jukebox|rail|lectern|bell|chest|barrel|shulker_box|furnace|smoker|crafting_table|loom|cartography_table|fletching_table|smithing_table|grindstone|stonecutter|anvil|enchanting_table|brewing_stand|cauldron|beacon|conduit|respawn_anchor|lodestone|composter|campfire|torch|lantern|candle|end_rod|chain|iron_bars|ladder|scaffolding|bed|banner|sign|item_frame|painting|armor_stand|decorated_pot|flower_pot|bookshelf|head|skull|vault|spawner|command_block|structure_block|barrier|light|jigsaw)$/.test(n)
+            || n.includes('redstone_') || n.endsWith('_rail') || n.includes('campfire') || n.endsWith('_bed') || n.endsWith('_banner') || n.endsWith('_sign')) return 'mc_functional';
+        if (/(^|_)(ingot|nugget|diamond|emerald|coal|charcoal|quartz|shard|lapis_lazuli|scrap|dust|sugar|gunpowder|blaze_rod|blaze_powder|breeze_rod|heavy_core|nether_star|disc_fragment|shulker_shell|heart_of_the_sea|nautilus_shell|phantom_membrane|prismarine_crystals|resin_clump|resin_brick|scute|clay_ball|brick|flint|leather|rabbit_hide|rabbit_foot|feather|string|bone|slime_ball|magma_cream|ghast_tear|dragon_breath|glass_bottle|paper|book|experience_bottle|bowl|stick|wheat|cocoa_beans|honeycomb|dye|pottery_sherd|smithing_template|banner_pattern|trial_key|firework_star|ink_sac|popped_chorus_fruit)$/.test(n)
+            || n.startsWith('raw_') || n.endsWith('_dye') || n.endsWith('_sherd') || n.endsWith('_template') || n.endsWith('_pattern')) return 'mc_ingredients';
+        if (/(^|_)(grass|dirt|podzol|mycelium|farmland|sand|gravel|clay|snow|ice|leaves|sapling|propagule|azalea|moss|allium|tulip|poppy|dandelion|orchid|cornflower|lily|rose|peony|lilac|sunflower|eyeblossom|pitcher|torchflower|pink_petals|bush|cactus|sugar_cane|bamboo|kelp|seagrass|vine|lichen|roots|dripleaf|spore_blossom|mushroom|fungus|nylium|wart|shroomlight|coral|sea_pickle|sponge|cobweb|hay_block|pumpkin|melon|beehive|bee_nest|ore|ancient_debris|cluster|bud|dripstone|sculk|frogspawn|sniffer_egg|turtle_egg|dragon_egg|seeds|fern|bluet|daisy|wither_rose|wildflowers|leaf_litter|tall_grass|short_grass)$/.test(n)
+            || n.endsWith('_ore') || n.endsWith('_sapling') || n.endsWith('_leaves') || n.endsWith('_seeds') || n.endsWith('_coral') || n.endsWith('_coral_fan')) return 'mc_nature';
+        if (isBlock || /(^|_)(planks|log|wood|stem|hyphae|stone|cobblestone|bricks|deepslate|blackstone|basalt|granite|diorite|andesite|tuff|calcite|sandstone|prismarine|purpur|copper|concrete|terracotta|wool|carpet|glass|pane|stairs|slab|wall|fence|fence_gate|door|trapdoor|pillar|obsidian|bedrock|mud|netherrack|glowstone|block|grate|bulb|bars)$/.test(n)) return 'mc_building';
+        return 'mc_ingredients';
+    }
+    function vanillaPriority(id) {
+        const n = String(id || '').toLowerCase();
+        if (n.startsWith('netherite_')) return 1;
+        if (n.startsWith('diamond_')) return 2;
+        if (n === 'mace' || n === 'trident' || n === 'bow' || n === 'crossbow' || n === 'shield' || n === 'elytra' || n === 'totem_of_undying') return 3;
+        if (n.startsWith('golden_')) return 4;
+        if (n.startsWith('iron_')) return 5;
+        if (n.startsWith('copper_')) return 6;
+        if (n.startsWith('stone_')) return 7;
+        if (n.startsWith('wooden_') || n.startsWith('leather_')) return 8;
+        return 20;
+    }
+    function prettyMcName(id) {
+        return String(id || '').replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
+    }
+
+    const cell = (n) => `<button class="gsi-cell" data-item="minecraft:${n}" title="${esc(prettyMcName(n))} (minecraft:${n})"><img src="${url(n)}" alt="" loading="lazy"><span>${esc(prettyMcName(n))}</span></button>`;
     const customCell = (it) => {
         const u = url(it.id);
         const badge = it.provider === 'itemsadder' ? 'IA' : it.provider === 'nexo' ? 'Nexo' : it.provider === 'oraxen' ? 'Oraxen' : it.provider === 'craftengine' ? 'CE' : it.provider === 'bettermodel' ? 'BM' : it.provider === 'modelengine' ? 'MEG' : 'Pack';
         return `<button class="gsi-cell custom" data-item="${esc(it.id)}" title="${esc(it.id)} (${badge})">${u ? `<img src="${u}" alt="" loading="lazy">` : `<span class="gsi-ph">${badge}</span>`}<span>${esc(it.name || it.id)}</span></button>`;
     };
 
+    function bucketVanilla(cat, s) {
+        const seen = new Set();
+        const buckets = {};
+        for (const ct of CREATIVE_TABS) buckets[ct.id] = [];
+        let total = 0;
+        const add = (n, isBlock) => {
+            if (seen.has(n)) return;
+            seen.add(n);
+            if (s && !n.includes(s)) return;
+            buckets[classifyVanilla(n, isBlock)].push(n);
+            total++;
+        };
+        for (const n of cat.items) add(n, false);
+        for (const n of cat.blocks) add(n, true);
+        for (const k of Object.keys(buckets)) {
+            buckets[k].sort((a, b) => (vanillaPriority(a) - vanillaPriority(b)) || a.localeCompare(b));
+        }
+        return { buckets, total };
+    }
+
     /** Grid of every item (no limit), filtered by the search text and the tab */
-    function gridHtml(q, tab) {
+    function gridHtml(q, tab, root) {
         const rawQ = String(q || '').trim().toLowerCase();
         const s = rawQ.replace(/^minecraft:/, '').replace(/\s+/g, '_');
         const cat = catalog();
-        const hit = (n) => !s || n.includes(s);
-        const its = cat.items.filter(hit), bls = cat.blocks.filter(hit);
+        const { buckets, total: vanillaTotal } = bucketVanilla(cat, s);
         const slots = SLOTS.filter(([id, l]) => !s || id.includes(s) || l.toLowerCase().includes(s));
         const t = tab || 'all';
         const customAll = GS.CustomAssets ? GS.CustomAssets.list({ q: rawQ }) : [];
@@ -581,6 +644,25 @@
         const customCe = customAll.filter(x => x.provider === 'craftengine');
         const customModels = customAll.filter(x => x.kind === 'custom_model' || x.provider === 'modelengine' || x.provider === 'bettermodel');
         const customItems = customAll.filter(x => x.kind !== 'custom_model');
+
+        if (root) {
+            const counts = {
+                all: vanillaTotal + customAll.length + slots.length,
+                worn: slots.length,
+                itemsadder: customIa.length,
+                nexo: customNexo.length,
+                craftengine: customCe.length,
+                models: customModels.length,
+            };
+            for (const ct of CREATIVE_TABS) counts[ct.id] = buckets[ct.id].length;
+            root.querySelectorAll('.gsi-tabs [data-tab]').forEach(btn => {
+                const k = btn.dataset.tab;
+                if (!btn.dataset.baseLabel) btn.dataset.baseLabel = btn.textContent.trim();
+                const cnt = counts[k] || 0;
+                btn.innerHTML = `${esc(btn.dataset.baseLabel)}${cnt > 0 ? `<em>${cnt}</em>` : ''}`;
+            });
+        }
+
         let h = '';
         if (t === 'itemsadder') {
             if (customIa.length) h += `<div class="gsi-head">ItemsAdder <em>${customIa.length}</em></div>` + customIa.map(customCell).join('');
@@ -602,14 +684,28 @@
             else h += '<div class="gs-hint gsi-empty">No 3D models imported yet. Click <b>Import plugins folder…</b> above and pick the <code>plugins</code> folder of your server, or <b>Plugin Packs…</b> for a <code>.bbmodel</code> file.</div>';
             return h;
         }
+        const creativeDef = CREATIVE_TABS.find(ct => ct.id === t);
+        if (creativeDef) {
+            const list = buckets[t] || [];
+            if (list.length) h += `<div class="gsi-head">${esc(creativeDef.label)} <em>${list.length}</em></div>` + list.map(cell).join('');
+            else if (!cat.items.length && !cat.blocks.length) h += '<div class="gs-hint gsi-empty">No item pictures yet. Press <b>Download Minecraft assets</b> (from Mojang, ~40 MB once) or <b>Minecraft .jar / .zip…</b>.</div>';
+            else h += `<div class="gs-hint gsi-empty">No ${esc(creativeDef.label)} items matching "${esc(q)}".</div>`;
+            return h;
+        }
         if ((t === 'all' || t === 'worn') && slots.length) {
             h += `<div class="gsi-head">What the player wears / holds <em>Java only</em></div>`;
             h += slots.map(([id, l]) => `<button class="gsi-cell slot" data-item="${id}" title="${esc(l)} — Java only"><span>${esc(l)}</span></button>`).join('');
         }
         if (t === 'all' && customItems.length) h += `<div class="gsi-head">Plugin Custom Items <em>${customItems.length}</em></div>` + customItems.map(customCell).join('');
         if (t === 'all' && customModels.length) h += `<div class="gsi-head">3D Models (MEG / BM) <em>${customModels.length}</em></div>` + customModels.map(customCell).join('');
-        if ((t === 'all' || t === 'items') && its.length) h += `<div class="gsi-head">Items <em>${its.length}</em></div>` + its.map(cell).join('');
-        if ((t === 'all' || t === 'blocks') && bls.length) h += `<div class="gsi-head">Blocks <em>${bls.length}</em></div>` + bls.map(cell).join('');
+        if (t === 'all') {
+            for (const ct of CREATIVE_TABS) {
+                const list = buckets[ct.id];
+                if (list && list.length) {
+                    h += `<div class="gsi-head">${esc(ct.label)} <em>${list.length}</em></div>` + list.map(cell).join('');
+                }
+            }
+        }
         if (!cat.items.length && !cat.blocks.length && !customAll.length) {
             h += '<div class="gs-hint gsi-empty">No item pictures yet. Press <b>Download Minecraft assets</b> (from Mojang, ~40 MB once), <b>Minecraft .jar / .zip…</b>, or <b>Import plugins folder…</b> for ItemsAdder / Nexo / ModelEngine / BetterModel. You can still type an id below.</div>';
         } else if (!h) h = `<div class="gs-hint gsi-empty">Nothing matches "${esc(q)}".</div>`;
@@ -628,29 +724,30 @@
 
     /** Opens the item picker; resolves to an item id or null */
     function pick(current, opts) {
-        const defaultTab = (opts && opts.tab) || 'all';
+        const rawTab = (opts && opts.tab) || 'all';
+        const defaultTab = rawTab === 'items' ? 'mc_combat' : (rawTab === 'blocks' ? 'mc_building' : rawTab);
         return GS.modal((opts && opts.title) || 'Choose an item or custom model', `
             <div class="gsi">
               <div class="gsi-top">
                 <input type="text" class="gsi-search" placeholder="Search (diamond, sword, itemsadder, craftengine…)" spellcheck="false">
+                <button class="primary-btn" data-load="plugins" data-for="plugin">Import plugins folder…</button>
+                <button class="primary-btn" data-load="mojang" data-for="vanilla">Download Minecraft assets</button>
+                <button class="ghost-btn" data-load="file" data-for="vanilla">Minecraft .jar / .zip…</button>
+                <button class="ghost-btn" data-load="dir" data-for="vanilla">Minecraft pack folder…</button>
+                <button class="ghost-btn" data-load="custom">Plugin Packs…</button>
                 <div class="gsi-tabs">
                   <button class="${defaultTab === 'all' ? 'active' : ''}" data-tab="all">All</button>
-                  <button class="${defaultTab === 'items' ? 'active' : ''}" data-tab="items">Items</button>
-                  <button class="${defaultTab === 'blocks' ? 'active' : ''}" data-tab="blocks">Blocks</button>
+                  ${CREATIVE_TABS.map(ct => `<button class="${defaultTab === ct.id ? 'active' : ''}" data-tab="${ct.id}">${esc(ct.label)}</button>`).join('')}
+                  <span class="gsi-tabs-sep" aria-hidden="true"></span>
                   <button class="${defaultTab === 'worn' ? 'active' : ''}" data-tab="worn">Worn</button>
                   <button class="${defaultTab === 'itemsadder' ? 'active' : ''}" data-tab="itemsadder">ItemsAdder</button>
                   <button class="${defaultTab === 'nexo' ? 'active' : ''}" data-tab="nexo">Nexo</button>
                   <button class="${defaultTab === 'craftengine' ? 'active' : ''}" data-tab="craftengine">CraftEngine</button>
                   <button class="${defaultTab === 'models' ? 'active' : ''}" data-tab="models">3D Models</button>
                 </div>
-                <button class="primary-btn" data-load="plugins" data-for="plugin">Import plugins folder…</button>
-                <button class="primary-btn" data-load="mojang" data-for="vanilla">Download Minecraft assets</button>
-                <button class="ghost-btn" data-load="file" data-for="vanilla">Minecraft .jar / .zip…</button>
-                <button class="ghost-btn" data-load="dir" data-for="vanilla">Minecraft pack folder…</button>
-                <button class="ghost-btn" data-load="custom">Plugin Packs…</button>
               </div>
               <div class="gs-hint gsi-src">${esc(srcText())}</div>
-              <div class="gsi-grid">${gridHtml('', defaultTab)}</div>
+              <div class="gsi-grid"></div>
               <div class="gs-field wide"><label>Or type an id</label><input type="text" class="gsi-id" value="${esc(current || '')}" placeholder="minecraft:diamond_sword · itemsadder:ns:id · nexo:id · craftengine:ns:id · meg:id" spellcheck="false"></div>
               <input type="file" class="gsi-file" accept=".jar,.zip" hidden><input type="file" class="gsi-dir" webkitdirectory hidden>
             </div>`, [['cancel', 'Cancel'], ['ok', 'Use this id', 'primary']], {
@@ -667,9 +764,10 @@
                 showButtons();
                 const refresh = () => {
                     if (!document.body.contains(root)) { if (unsubItems) unsubItems(); return; }
-                    grid.innerHTML = gridHtml(search.value, tab);
+                    grid.innerHTML = gridHtml(search.value, tab, root);
                     root.querySelector('.gsi-src').textContent = srcText();
                 };
+                refresh();
                 // pictures that arrive while the picker is open (automatic download) show at once
                 unsubItems = onUpdate(refresh);
                 const unsub = GS.CustomAssets ? GS.CustomAssets.onUpdate(refresh) : null;

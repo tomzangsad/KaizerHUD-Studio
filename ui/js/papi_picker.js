@@ -121,7 +121,7 @@
         close();
         const cat = (Array.isArray(extraGroups) ? extraGroups : []).concat(window.PAPI_CATALOG || []);
         let group = Math.min(+(lsGet(LS_GROUP) || 0), Math.max(0, cat.length - 1));
-        const closeIcon = document.getElementById('i-close') ? '#i-close' : '#g-close';
+        const closeIcon = document.getElementById('i-close') ? '#i-close' : (document.getElementById('g-close') ? '#g-close' : '#t-close');
 
         back = document.createElement('div');
         back.className = 'kz-modal';

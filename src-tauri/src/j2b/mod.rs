@@ -34,12 +34,12 @@ use crate::j2b::atlas::{
     bake_2d_animated_frames, build_atlases, encode_rgba_png, png_dimensions_fast, slice_frame0_png,
 };
 use crate::j2b::attachable::{
-    build_2d_spear_attachable, build_2d_spear_pack_files, build_animated_elytra_attachable,
-    build_armor_player_attachable, build_elytra_attachable, build_elytra_slot_ui_json,
-    build_item_attachable, build_player_animation_controllers,
-    build_player_first_person_animations, build_vanilla_elytra_override, find_armor_layer,
-    AttachableSpec, DisplayAnimationRegistry, ElytraOverrideEntry, RenderControllerRegistry,
-    StateVariantSpec,
+    build_2d_bow_attachable, build_2d_bow_pack_files, build_2d_spear_attachable,
+    build_2d_spear_pack_files, build_animated_elytra_attachable, build_armor_player_attachable,
+    build_elytra_attachable, build_elytra_slot_ui_json, build_item_attachable,
+    build_player_animation_controllers, build_player_first_person_animations,
+    build_vanilla_elytra_override, find_armor_layer, AttachableSpec, DisplayAnimationRegistry,
+    ElytraOverrideEntry, RenderControllerRegistry, StateVariantSpec,
 };
 use crate::j2b::bedrock_hex::inject_bedrock_hex;
 use crate::j2b::chest_gui::{
@@ -52,7 +52,7 @@ use crate::j2b::geometry::{
 use crate::j2b::mappings::{build_item_mappings, build_report_text, MappingEntryInput};
 use crate::j2b::model::{parse_animation_meta, resolve_item_model};
 use crate::j2b::pack::{
-    build_manifest, build_server_bundle_zip, deduplicate_icon_textures,
+    build_manifest, build_server_bundle_zip, deduplicate_icon_textures, deduplicate_model_textures,
     inject_kaizer_display_entity_assets, merge_bedrock_packs_to_file, merge_existing_bedrock_pack,
     shorten_pack_paths, zip_entries,
 };
@@ -132,6 +132,7 @@ struct BuiltOutput {
 
 pub struct J2BState {
     session: Arc<Mutex<Option<ActiveSession>>>,
+    standalone_tooltips: Arc<Mutex<tooltip::TooltipConfig>>,
     vanilla_assets: Arc<Mutex<Option<Arc<VanillaAssets>>>>,
     vanilla_auto_checked: Arc<Mutex<bool>>,
 }
@@ -140,6 +141,7 @@ impl Default for J2BState {
     fn default() -> Self {
         Self {
             session: Arc::new(Mutex::new(None)),
+            standalone_tooltips: Arc::new(Mutex::new(tooltip::TooltipConfig::default())),
             vanilla_assets: Arc::new(Mutex::new(None)),
             vanilla_auto_checked: Arc::new(Mutex::new(false)),
         }
@@ -549,6 +551,7 @@ fn run_conversion(
     let mut custom_trident_ids: Vec<String> = Vec::new();
     let mut custom_spear_ids: Vec<String> = Vec::new();
     let mut has_2d_spears = false;
+    let mut has_2d_bows = false;
     let mut copied_armor_tex: HashMap<String, String> = HashMap::new();
     let mut copied_elytra_wings: HashMap<String, (Vec<String>, u32)> = HashMap::new();
     let mut compiled_3d_elytra_geos: HashMap<String, String> = HashMap::new();
@@ -899,7 +902,69 @@ fn run_conversion(
         } else {
             None
         };
-        let is_2d_anim = baked_2d_opt.is_some();
+        let is_2d_bow = !is_3d
+            && item.kind == ItemKind::Bow
+            && is_independent_state
+            && !has_armor_layer;
+        if is_2d_bow {
+            let standby_tex = icon_targets
+                .get(&icon_key)
+                .cloned()
+                .unwrap_or_else(|| format!("textures/zicons/{}", icon_key));
+            let mut pull0: Option<String> = None;
+            let mut pull1: Option<String> = None;
+            let mut pull2: Option<String> = None;
+            for st_item in &states_for_item {
+                let Some(tag) = st_item.state_tag.as_deref() else { continue };
+                if !matches!(tag, "pulling_0" | "pulling_1" | "pulling_2") {
+                    continue;
+                }
+                if let Some(st_m) = session.resolved_models.get(&st_item.key) {
+                    if let Some(ptex) = st_m.primary_texture.as_deref() {
+                        if let Some((_, b)) = session.vfs.get_texture(ptex) {
+                            let f0 = slice_frame0_png(b, &session.vfs, ptex)
+                                .unwrap_or_else(|| b.to_vec());
+                            let (tns, tpath) = split_ns(ptex);
+                            let st_rel = format!(
+                                "textures/zitems/{}/{}",
+                                sanitize_id(&tns),
+                                tpath.strip_suffix(".png").unwrap_or(&tpath)
+                            );
+                            rp_entries.entry(format!("{}.png", st_rel)).or_insert(f0);
+                            match tag {
+                                "pulling_0" => pull0 = Some(st_rel),
+                                "pulling_1" => pull1 = Some(st_rel),
+                                "pulling_2" => pull2 = Some(st_rel),
+                                _ => {}
+                            }
+                        }
+                    }
+                }
+            }
+            let default_disp = crate::j2b::types::DisplayMap::default();
+            let bow_disp = resolved.map(|m| &m.display).unwrap_or(&default_disp);
+            let bow_att = build_2d_bow_attachable(
+                &ns,
+                &item.bedrock_id,
+                &standby_tex,
+                pull0.as_deref(),
+                pull1.as_deref(),
+                pull2.as_deref(),
+                bow_disp,
+                opts.normalize_firstperson,
+                &mut anim_reg,
+            );
+            let ap = format!("attachables/{}.attachable.json", item.bedrock_id);
+            rp_entries.insert(
+                ap.clone(),
+                serde_json::to_vec(&bow_att).map_err(|e| e.to_string())?,
+            );
+            att_path_opt = Some(ap);
+            attachables_generated += 1;
+            has_2d_bows = true;
+        }
+
+        let is_2d_anim = !is_2d_bow && baked_2d_opt.is_some();
         let needs_attachable = (is_3d || is_2d_anim)
             && is_independent_state
             && !has_armor_layer
@@ -1226,6 +1291,11 @@ fn run_conversion(
             rp_entries.insert(spath, serde_json::to_vec(&sval).map_err(|e| e.to_string())?);
         }
     }
+    if has_2d_bows {
+        for (bpath, bval) in build_2d_bow_pack_files() {
+            rp_entries.insert(bpath, serde_json::to_vec(&bval).map_err(|e| e.to_string())?);
+        }
+    }
     if !custom_bow_ids.is_empty()
         || !custom_crossbow_ids.is_empty()
         || !custom_shield_ids.is_empty()
@@ -1363,12 +1433,13 @@ fn run_conversion(
         }
     }
 
-    // 8b-2. Java font-art item tooltips (pixel-exact Bedrock rebuild driven by KaizerCore BedrockTooltipBridge)
-    let tooltip_parts = tooltip::apply_to_pack(
+    // 8b-2. Java custom item tooltips (v2 font-art rows + v3 9-slice tooltip_style + full-card PNGs + per-icon anims)
+    let tooltip_parts = tooltip::apply_to_pack_with_vfs(
         &mut rp_entries,
         &session.tooltips,
         &session.tooltip_fonts,
         &session.space_advances,
+        Some(&session.vfs),
     );
     add_glyph_remap_to_tooltip_manifest(&mut rp_entries, &session.glyphs);
     if tooltip_parts > 0 {
@@ -1485,6 +1556,7 @@ fn run_conversion(
         }
     }
     deduplicate_icon_textures(&mut rp_entries);
+    deduplicate_model_textures(&mut rp_entries);
     if opts.shorten_paths {
         shorten_pack_paths(&mut rp_entries);
     }
@@ -2599,41 +2671,65 @@ fn session_yamls(session: &ActiveSession) -> Vec<(String, String)> {
     y
 }
 
-/// Tooltip tab payload: detected art parts, Java/Bedrock layout, sample items, generated JSON preview.
+/// Tooltip tab payload: detected art parts, v3 9-slice styles, full cards + icon FX, tooltips.yml, and JSON previews.
 #[tauri::command]
 pub async fn j2b_get_tooltips(state: State<'_, J2BState>) -> Result<Value, String> {
     let session_arc = state.session.clone();
+    let standalone_arc = state.standalone_tooltips.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let guard = session_arc.lock().unwrap();
         let Some(session) = guard.as_ref() else {
-            return Ok(json!({ "empty": true, "config": tooltip::TooltipConfig::default(), "parts": [], "samples": [] }));
+            let cfg = standalone_arc.lock().unwrap().clone();
+            let empty_fonts = BTreeMap::new();
+            let empty_space = HashMap::new();
+            let mut val = tooltip::ui_payload_with_vfs(&cfg, &empty_fonts, &empty_space, &[], None);
+            if let Some(o) = val.as_object_mut() {
+                o.insert("standalone".into(), json!(true));
+            }
+            return Ok(val);
         };
-        Ok::<_, String>(tooltip::ui_payload(
+        Ok::<_, String>(tooltip::ui_payload_with_vfs(
             &session.tooltips,
             &session.tooltip_fonts,
             &session.space_advances,
             &session_yamls(session),
+            Some(&session.vfs),
         ))
     })
     .await
     .map_err(|e| e.to_string())?
 }
 
-/// Save the tooltip config, patch the already-built pack live and return the refreshed tab payload.
+/// Save the tooltip config (including v3 custom styles, full cards, and tooltips.yml rules), patch the built pack live,
+/// and return the refreshed tab payload. Works both with an active J2B session AND standalone (before scanning a pack).
 #[tauri::command]
 pub async fn j2b_save_tooltips(
     state: State<'_, J2BState>,
     config: tooltip::TooltipConfig,
 ) -> Result<Value, String> {
     let session_arc = state.session.clone();
+    let standalone_arc = state.standalone_tooltips.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let mut guard = session_arc.lock().unwrap();
         let Some(session) = guard.as_mut() else {
-            return Err("Scan a Java resource pack first.".to_string());
+            let mut cfg = config;
+            cfg.rows = cfg.rows.clamp(1, tooltip::MAX_ROWS);
+            *standalone_arc.lock().unwrap() = cfg.clone();
+            let empty_fonts = BTreeMap::new();
+            let empty_space = HashMap::new();
+            let mut val = tooltip::ui_payload_with_vfs(&cfg, &empty_fonts, &empty_space, &[], None);
+            if let Some(o) = val.as_object_mut() {
+                o.insert("standalone".into(), json!(true));
+            }
+            return Ok(val);
         };
-        // An empty, uninitialized config = "Auto Detect" from the tab
+        // An empty, uninitialized config = "Auto Detect" from the tab (preserve designer styles/cards/rules)
         let mut config = if !config.initialized && config.parts.is_empty() {
-            tooltip::auto_config(&session.tooltip_fonts, &session.space_advances, &session_yamls(session))
+            let mut auto = tooltip::auto_config(&session.tooltip_fonts, &session.space_advances, &session_yamls(session));
+            auto.custom_styles = config.custom_styles;
+            auto.custom_cards = config.custom_cards;
+            auto.rules = config.rules;
+            auto
         } else {
             config
         };
@@ -2642,23 +2738,116 @@ pub async fn j2b_save_tooltips(
         exclude_tooltip_glyphs(&mut session.glyphs, &config, &session.tooltip_fonts, &session.space_advances);
         session.tooltips = config;
         if let Some(built) = session.built.as_mut() {
-            tooltip::apply_to_pack(
+            tooltip::apply_to_pack_with_vfs(
                 &mut built.rp_entries,
                 &session.tooltips,
                 &session.tooltip_fonts,
                 &session.space_advances,
+                Some(&session.vfs),
             );
             add_glyph_remap_to_tooltip_manifest(&mut built.rp_entries, &session.glyphs);
         }
         if session.built.is_some() {
             recompile_glyph_sheets_live(session);
         }
-        Ok(tooltip::ui_payload(
+        Ok(tooltip::ui_payload_with_vfs(
             &session.tooltips,
             &session.tooltip_fonts,
             &session.space_advances,
             &session_yamls(session),
+            Some(&session.vfs),
         ))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Export a complete cross-platform tooltip bundle (Java target plugin RP + Bedrock `.mcpack` + `KaizerCore/tooltips.yml`
+/// + `/minecraft:give` commands) for `"vanilla" | "itemsadder" | "craftengine" | "nexo" | "oraxen"`.
+#[tauri::command]
+pub async fn j2b_export_tooltip_bundle(
+    app: tauri::AppHandle,
+    state: State<'_, J2BState>,
+    target_plugin: String,
+    out_dir: Option<String>,
+    geyser_platform: Option<String>,
+    as_zip: Option<bool>,
+    file_name: Option<String>,
+) -> Result<Value, String> {
+    let want_zip = as_zip.unwrap_or(false);
+    let dest = match out_dir {
+        Some(p) if !p.trim().is_empty() => PathBuf::from(p),
+        _ if want_zip => {
+            let def_name = file_name
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or_else(|| format!("KaizerTooltips_{}.zip", target_plugin.trim().to_ascii_lowercase()));
+            let picked = app
+                .dialog()
+                .file()
+                .set_title("Export Tooltip Bundle (.zip)")
+                .set_file_name(&def_name)
+                .add_filter("ZIP archive", &["zip"])
+                .blocking_save_file();
+            let Some(fp) = picked else {
+                return Ok(json!({ "cancelled": true }));
+            };
+            fp.into_path().map_err(|e| e.to_string())?
+        }
+        _ => {
+            let picked = app
+                .dialog()
+                .file()
+                .set_title("Choose Tooltip Bundle Export Folder")
+                .blocking_pick_folder();
+            let Some(fp) = picked else {
+                return Ok(json!({ "cancelled": true }));
+            };
+            fp.into_path().map_err(|e| e.to_string())?
+        }
+    };
+    let session_arc = state.session.clone();
+    let standalone_arc = state.standalone_tooltips.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let guard = session_arc.lock().unwrap();
+        if let Some(session) = guard.as_ref() {
+            if want_zip {
+                tooltip::export_tooltip_bundle_zip(
+                    &session.tooltips,
+                    &session.tooltip_fonts,
+                    &session.space_advances,
+                    Some(&session.vfs),
+                    &target_plugin,
+                    geyser_platform.as_deref(),
+                    &dest,
+                )
+            } else {
+                tooltip::export_tooltip_bundle(
+                    &session.tooltips,
+                    &session.tooltip_fonts,
+                    &session.space_advances,
+                    Some(&session.vfs),
+                    &target_plugin,
+                    &dest,
+                )
+            }
+        } else {
+            let cfg = standalone_arc.lock().unwrap().clone();
+            let empty_fonts = BTreeMap::new();
+            let empty_space = HashMap::new();
+            if want_zip {
+                tooltip::export_tooltip_bundle_zip(
+                    &cfg,
+                    &empty_fonts,
+                    &empty_space,
+                    None,
+                    &target_plugin,
+                    geyser_platform.as_deref(),
+                    &dest,
+                )
+            } else {
+                tooltip::export_tooltip_bundle(&cfg, &empty_fonts, &empty_space, None, &target_plugin, &dest)
+            }
+        }
     })
     .await
     .map_err(|e| e.to_string())?
@@ -2797,6 +2986,7 @@ pub async fn j2b_export_zip(
         };
         let mut rp_for_zip = built.rp_entries.clone();
         deduplicate_icon_textures(&mut rp_for_zip);
+        deduplicate_model_textures(&mut rp_for_zip);
         let mcpack = zip_entries(&rp_for_zip, true)?;
         let bundle = build_server_bundle_zip(
             &built.opts,
@@ -5622,5 +5812,99 @@ equipments:
         if let Ok(out) = std::env::var("KZ_J2B_OUT") {
             std::fs::write(std::path::Path::new(&out).join("j2b.mcpack"), &mcpack).unwrap();
         }
+    }
+
+    #[test]
+    fn emits_2d_bow_pull_attachable_and_fixed_display_mode_4() {
+        let png = dummy_png(16, 16, [180, 90, 40, 255]);
+        let png0 = dummy_png(16, 16, [200, 100, 40, 255]);
+        let png1 = dummy_png(16, 16, [220, 120, 40, 255]);
+        let png2 = dummy_png(16, 16, [255, 160, 40, 255]);
+        let bow_item = json!({
+            "model": {
+                "type": "minecraft:condition",
+                "property": "minecraft:using_item",
+                "on_false": { "type": "minecraft:model", "model": "myns:item/ruby_bow" },
+                "on_true": {
+                    "type": "minecraft:range_dispatch",
+                    "property": "minecraft:use_duration",
+                    "scale": 0.05,
+                    "fallback": { "type": "minecraft:model", "model": "myns:item/ruby_bow_pulling_0" },
+                    "entries": [
+                        { "threshold": 0.65, "model": { "type": "minecraft:model", "model": "myns:item/ruby_bow_pulling_1" } },
+                        { "threshold": 0.9, "model": { "type": "minecraft:model", "model": "myns:item/ruby_bow_pulling_2" } }
+                    ]
+                }
+            }
+        });
+        let chair_item = json!({
+            "model": { "type": "minecraft:model", "model": "myns:item/fixed_chair" }
+        });
+        let chair_model = json!({
+            "textures": { "0": "myns:item/ruby_bow" },
+            "display": { "fixed": { "translation": [0, 8, 0], "scale": [1, 1, 1] } },
+            "elements": [{
+                "from": [2, 0, 2], "to": [14, 14, 14],
+                "faces": { "north": { "uv": [0, 0, 16, 16], "texture": "#0" } }
+            }]
+        });
+        let vfs = PackVfs::from_entries(
+            "ParityBowFixed",
+            vec![
+                ("assets/myns/items/ruby_bow.json".into(), serde_json::to_vec(&bow_item).unwrap()),
+                ("assets/myns/models/item/ruby_bow.json".into(), br#"{"parent":"minecraft:item/bow","textures":{"layer0":"myns:item/ruby_bow"}}"#.to_vec()),
+                ("assets/myns/models/item/ruby_bow_pulling_0.json".into(), br#"{"parent":"minecraft:item/bow","textures":{"layer0":"myns:item/ruby_bow_pulling_0"}}"#.to_vec()),
+                ("assets/myns/models/item/ruby_bow_pulling_1.json".into(), br#"{"parent":"minecraft:item/bow","textures":{"layer0":"myns:item/ruby_bow_pulling_1"}}"#.to_vec()),
+                ("assets/myns/models/item/ruby_bow_pulling_2.json".into(), br#"{"parent":"minecraft:item/bow","textures":{"layer0":"myns:item/ruby_bow_pulling_2"}}"#.to_vec()),
+                ("assets/myns/textures/item/ruby_bow.png".into(), png),
+                ("assets/myns/textures/item/ruby_bow_pulling_0.png".into(), png0),
+                ("assets/myns/textures/item/ruby_bow_pulling_1.png".into(), png1),
+                ("assets/myns/textures/item/ruby_bow_pulling_2.png".into(), png2),
+                ("assets/myns/items/fixed_chair.json".into(), serde_json::to_vec(&chair_item).unwrap()),
+                ("assets/myns/models/item/fixed_chair.json".into(), serde_json::to_vec(&chair_model).unwrap()),
+            ],
+        );
+
+        let (mut session, _) = run_scan(vfs, vec!["memory".into()], None);
+        run_conversion(&mut session, ConvertOptions::default(), None).unwrap();
+        let built = session.built.as_ref().unwrap();
+
+        // 1. 2D bow bundled assets & pulling attachable
+        assert!(built.rp_entries.contains_key("models/entity/kaizer_j2b_bow_2d.geo.json"));
+        assert!(built.rp_entries.contains_key("render_controllers/kaizer_j2b_bow_2d.render_controllers.json"));
+        let bow_att_bytes = built
+            .rp_entries
+            .iter()
+            .find(|(k, v)| {
+                k.starts_with("attachables/")
+                    && std::str::from_utf8(v)
+                        .map(|s| s.contains("geometry.kaizer.bow_2d"))
+                        .unwrap_or(false)
+            })
+            .map(|(_, v)| v)
+            .expect("2D bow attachable emitted");
+        let bow_att: Value = serde_json::from_slice(bow_att_bytes).unwrap();
+        let bdesc = &bow_att["minecraft:attachable"]["description"];
+        assert_eq!(bdesc["geometry"]["default"], "geometry.kaizer.bow_2d");
+        assert_eq!(bdesc["render_controllers"][0], "controller.render.kaizer_j2b_bow_2d");
+        assert!(bdesc["textures"]["bow_pulling_0"].as_str().unwrap().contains("ruby_bow_pulling_0"));
+        assert!(bdesc["textures"]["bow_pulling_1"].as_str().unwrap().contains("ruby_bow_pulling_1"));
+        assert!(bdesc["textures"]["bow_pulling_2"].as_str().unwrap().contains("ruby_bow_pulling_2"));
+
+        // 2. 3D chair with `display.fixed` emits `thirdperson_display_fixed` gated on `kaizer:mode == 4`
+        let chair_att_bytes = built
+            .rp_entries
+            .iter()
+            .find(|(k, v)| {
+                k.starts_with("attachables/")
+                    && std::str::from_utf8(v)
+                        .map(|s| s.contains("thirdperson_display_fixed"))
+                        .unwrap_or(false)
+            })
+            .map(|(_, v)| v)
+            .expect("chair attachable with thirdperson_display_fixed emitted");
+        let chair_str = std::str::from_utf8(chair_att_bytes).unwrap();
+        assert!(chair_str.contains("q.property('kaizer:mode') == 4"));
+        assert!(chair_str.contains("q.property('kaizer:mode') != 4"));
     }
 }

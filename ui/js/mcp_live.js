@@ -990,7 +990,7 @@
       }
       if (method === 'hud.open_project') {
         if (typeof window.loadProject !== 'function') throw new Error('loadProject unavailable');
-        await window.loadProject(params.project_id);
+        if (!(await window.loadProject(params.project_id))) throw new Error('The project was not opened');
         notify('Opened HUD project');
         return { opened: params.project_id, name: localStorage.getItem('current_project_name') };
       }

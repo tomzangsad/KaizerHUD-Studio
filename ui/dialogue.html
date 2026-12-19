@@ -48,12 +48,15 @@
         <div class="menu">
           <button class="menu-trigger">File</button>
           <div class="menu-pop">
-            <button data-cmd="new"><span>New Dialogue</span><kbd>Ctrl+N</kbd></button>
-            <button data-cmd="open-project"><span>Open Dialogue Projects…</span><kbd>Ctrl+O</kbd></button>
+            <button data-cmd="new"><span>New Dialogue Project</span><kbd>Ctrl+N</kbd></button>
+            <button data-cmd="open-project"><span>Open Dialogue Project…</span><kbd>Ctrl+O</kbd></button>
+            <button data-cmd="import-json"><span>Import JSON Project…</span></button>
+            <button data-cmd="export-json"><span>Download JSON Project</span></button>
             <div class="menu-sep"></div>
             <button data-cmd="save"><span>Save</span><kbd>Ctrl+S</kbd></button>
             <button data-cmd="save-as"><span>Save As…</span><kbd>Ctrl+Shift+S</kbd></button>
             <button data-cmd="toggle-autosave" id="dlg-autosave-item" title="Save every change by itself (off = save with Ctrl+S, like other programs)"><span>Auto Save</span><span class="menu-check" id="dlg-autosave-check"></span></button>
+            <button data-cmd="projects-folder"><span>Show Dialogue Projects Folder</span></button>
             <div class="menu-sep"></div>
             <button data-cmd="templates"><span>Dialogue Templates…</span><kbd>M</kbd></button>
             <button data-cmd="import-lux"><span>Import LuxDialogues (.yml)…</span><kbd>Ctrl+I</kbd></button>
@@ -63,6 +66,7 @@
             <button data-cmd="to-hud"><span>Switch to HUD Editor</span></button>
             <button data-cmd="to-gui"><span>Switch to GUI Studio</span></button>
             <button data-cmd="to-j2b"><span>Switch to J2B Pack Converter</span></button>
+            <button data-cmd="to-tt"><span>Switch to Tooltip Studio</span></button>
             <div class="menu-sep"></div>
             <button data-cmd="exit"><span>Exit</span><kbd>Alt+F4</kbd></button>
           </div>
@@ -108,6 +112,7 @@
         <button data-ws="gui" title="GUI Studio">GUI</button>
         <button data-ws="j2b" title="J2B Pack Converter">J2B</button>
         <button data-ws="dlg" class="active" title="Dialogue Studio">DLG</button>
+        <button data-ws="tt" title="Tooltip Studio">TT</button>
       </div>
     </div>
     <div class="tb-title">

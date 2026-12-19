@@ -666,6 +666,82 @@ pub fn deduplicate_icon_textures(rp_entries: &mut IndexMap<String, Vec<u8>>) {
     }
 }
 
+fn fnv1a64(bytes: &[u8]) -> u64 {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for &b in bytes {
+        h ^= b as u64;
+        h = h.wrapping_mul(0x0100_0000_01b3);
+    }
+    h
+}
+
+/// Content-hash deduplicates `textures/zmodels/*.png` (static sheets, single-native `m_*`, and
+/// baked animated `_f*` frames) inside a Bedrock RP: merges exact byte-identical PNGs into one
+/// canonical file, rewrites all JSON string references across the pack (`attachables/`, `entity/`,
+/// `textures/item_texture.json`, `kaizer_elytras.json`, etc.), and drops duplicate `.png` entries.
+pub fn deduplicate_model_textures(rp_entries: &mut IndexMap<String, Vec<u8>>) {
+    let mut by_hash: HashMap<(u64, usize), Vec<String>> = HashMap::new();
+    let mut remap: HashMap<String, String> = HashMap::new();
+    let mut to_remove: Vec<String> = Vec::new();
+
+    for (key, bytes) in rp_entries.iter() {
+        if !key.starts_with("textures/zmodels/") || !key.ends_with(".png") {
+            continue;
+        }
+        let h = (fnv1a64(bytes), bytes.len());
+        let existing_canon = by_hash.get(&h).and_then(|cands| {
+            cands
+                .iter()
+                .find(|c| rp_entries.get(c.as_str()).map(|b| b.as_slice()) == Some(bytes.as_slice()))
+                .cloned()
+        });
+        if let Some(canon_png) = existing_canon {
+            if canon_png != *key {
+                if let (Some(old_no_ext), Some(canon_no_ext)) =
+                    (key.strip_suffix(".png"), canon_png.strip_suffix(".png"))
+                {
+                    remap.insert(old_no_ext.to_string(), canon_no_ext.to_string());
+                }
+                remap.insert(key.clone(), canon_png);
+                to_remove.push(key.clone());
+            }
+        } else {
+            by_hash.entry(h).or_default().push(key.clone());
+        }
+    }
+
+    if remap.is_empty() {
+        return;
+    }
+
+    // Rewrite every JSON file that mentions `textures/zmodels/` (fast pre-filter avoids parsing unrelated JSONs).
+    let json_keys: Vec<String> = rp_entries
+        .iter()
+        .filter(|(k, v)| {
+            k.ends_with(".json")
+                && std::str::from_utf8(v)
+                    .map(|s| s.contains("textures/zmodels/"))
+                    .unwrap_or(false)
+        })
+        .map(|(k, _)| k.clone())
+        .collect();
+
+    for jk in json_keys {
+        if let Some(raw) = rp_entries.get(&jk).cloned() {
+            if let Ok(mut val) = serde_json::from_slice::<Value>(&raw) {
+                rewrite_json_strings(&mut val, &remap);
+                if let Ok(b) = serde_json::to_vec(&val) {
+                    rp_entries.insert(jk, b);
+                }
+            }
+        }
+    }
+
+    for dup_png in to_remove {
+        rp_entries.shift_remove(&dup_png);
+    }
+}
+
 fn is_precompressed_asset(name: &str) -> bool {
     let lo = name.to_ascii_lowercase();
     lo.ends_with(".png")
@@ -871,6 +947,67 @@ mod tests {
         assert_eq!(
             arc.by_name(&format!("{}.png", ta)).unwrap().compression(),
             zip::CompressionMethod::Stored
+        );
+    }
+
+    #[test]
+    fn deduplicates_identical_zmodel_pngs_and_rewrites_attachables() {
+        let mut rp: IndexMap<String, Vec<u8>> = IndexMap::new();
+        let img = image::RgbaImage::from_pixel(32, 32, image::Rgba([40, 180, 255, 255]));
+        let png = crate::j2b::atlas::encode_rgba_png(&img).unwrap();
+        let img2 = image::RgbaImage::from_pixel(32, 32, image::Rgba([255, 180, 40, 255]));
+        let png2 = crate::j2b::atlas::encode_rgba_png(&img2).unwrap();
+
+        rp.insert("textures/zmodels/s_0_f0.png".into(), png.clone());
+        rp.insert("textures/zmodels/s_1_f0.png".into(), png.clone());
+        rp.insert("textures/zmodels/m_2.png".into(), png);
+        rp.insert("textures/zmodels/s_0_f1.png".into(), png2);
+        rp.insert(
+            "attachables/sword_a.attachable.json".into(),
+            serde_json::to_vec(&json!({
+                "minecraft:attachable": {
+                    "description": {
+                        "textures": {
+                            "default": "textures/zmodels/s_0_f0",
+                            "af_0": "textures/zmodels/s_0_f0",
+                            "af_1": "textures/zmodels/s_0_f1"
+                        }
+                    }
+                }
+            }))
+            .unwrap(),
+        );
+        rp.insert(
+            "attachables/sword_b.attachable.json".into(),
+            serde_json::to_vec(&json!({
+                "minecraft:attachable": {
+                    "description": {
+                        "textures": {
+                            "default": "textures/zmodels/s_1_f0",
+                            "alt": "textures/zmodels/m_2"
+                        }
+                    }
+                }
+            }))
+            .unwrap(),
+        );
+
+        deduplicate_model_textures(&mut rp);
+        let zmodel_cnt = rp.keys().filter(|k| k.starts_with("textures/zmodels/")).count();
+        assert_eq!(zmodel_cnt, 2, "3 identical zmodel PNGs + 1 unique should collapse to 2 files");
+        assert!(rp.contains_key("textures/zmodels/s_0_f0.png"));
+        assert!(rp.contains_key("textures/zmodels/s_0_f1.png"));
+        assert!(!rp.contains_key("textures/zmodels/s_1_f0.png"));
+        assert!(!rp.contains_key("textures/zmodels/m_2.png"));
+
+        let att_b: Value = serde_json::from_slice(&rp["attachables/sword_b.attachable.json"]).unwrap();
+        assert_eq!(
+            att_b["minecraft:attachable"]["description"]["textures"]["default"].as_str(),
+            Some("textures/zmodels/s_0_f0")
+        );
+        assert_eq!(
+            att_b["minecraft:attachable"]["description"]["textures"]["alt"].as_str(),
+            Some("textures/zmodels/s_0_f0")
         );
     }
 }

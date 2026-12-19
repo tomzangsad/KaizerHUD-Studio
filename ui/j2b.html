@@ -77,6 +77,7 @@
         <button data-ws="gui" title="GUI Studio">GUI</button>
         <button data-ws="j2b" class="active" title="J2B Pack Converter">J2B</button>
         <button data-ws="dlg" title="Dialogue Studio">DLG</button>
+        <button data-ws="tt" title="Tooltip Studio">TT</button>
       </div>
     </div>
     <div class="tb-title">
@@ -389,51 +390,228 @@
         </div>
       </div>
 
-      <!-- CUSTOM ITEM TOOLTIPS (Java font-art tooltips rebuilt for Bedrock) -->
+      <!-- CUSTOM ITEM TOOLTIPS (v3 Unified: 9-Slice Frames + Full Cards & FX + Mode C RPG Rules + v2 Font-Art Rows) -->
       <div class="j2b-pane" data-pane="tooltip">
+        <div class="tt-top-bar">
+          <div class="emoji-subtabs tt-subtabs" id="tt-subtabs">
+            <button class="active" data-ttmode="styles">9-Slice Frames <span class="badge" id="tt-cnt-styles">0</span></button>
+            <button data-ttmode="cards">Full Cards + FX <span class="badge" id="tt-cnt-cards">0</span></button>
+            <button data-ttmode="rules">RPG Rules (MMOItems) <span class="badge" id="tt-cnt-rules">0</span></button>
+            <button data-ttmode="v2">Font-Art Rows (v2) <span class="badge" id="tt-cnt-parts">0</span></button>
+          </div>
+          <div class="tt-export-bar">
+            <label class="tt-target-label" title="Choose which Java server plugin receives the exported tooltip pack (RPEngine cards and Studio designs convert cleanly to every plugin)">
+              <span>Target Plugin</span>
+              <select id="tt-export-target">
+                <option value="itemsadder">ItemsAdder (IA)</option>
+                <option value="craftengine">CraftEngine (CE)</option>
+                <option value="nexo">Nexo</option>
+                <option value="oraxen">Oraxen</option>
+                <option value="vanilla">Vanilla Java RP</option>
+              </select>
+            </label>
+            <button class="j2b-btn small primary" id="tt-export-bundle" title="Export Java plugin assets + Bedrock .mcpack + KaizerCore tooltips.yml + /minecraft:give commands">Export Tooltip Bundle</button>
+          </div>
+        </div>
+
         <div class="cgui-layout">
           <div class="cgui-left">
-            <div class="cgui-head">
-              <span>Tooltip Parts</span>
-              <label class="j2b-toggle" title="Export the Bedrock tooltip (needs KaizerCore BedrockTooltipBridge on the server)"><input type="checkbox" id="tt-enabled" /> <span>Enabled</span></label>
+            <!-- Mode A sidebar: 9-Slice Styles -->
+            <div class="tt-side-panel" data-ttside="styles">
+              <div class="cgui-head">
+                <span>9-Slice Styles</span>
+                <button class="j2b-btn small ghost" id="tt-new-style">+ New Frame</button>
+              </div>
+              <div class="cgui-list tt-part-list" id="tt-styles-list">
+                <div class="j2b-muted" style="padding:8px">No 9-slice styles yet. Click "+ New Frame" or scan any Java 1.21.2+ pack.</div>
+              </div>
+              <div class="cgui-head" style="margin-top:6px"><span>Quick Presets</span></div>
+              <div class="tt-preset-row" id="tt-style-presets">
+                <button class="j2b-btn small ghost" data-stpreset="legendary">Obsidian Gold</button>
+                <button class="j2b-btn small ghost" data-stpreset="crimson">Crimson Raid</button>
+                <button class="j2b-btn small ghost" data-stpreset="frost">Arcane Frost</button>
+                <button class="j2b-btn small ghost" data-stpreset="emerald">Emerald</button>
+                <button class="j2b-btn small ghost" data-stpreset="amethyst">Royal Void</button>
+              </div>
             </div>
-            <div class="cgui-cfg-row">
-              <button class="j2b-btn small ghost" id="tt-load-configs" title="Load plugin config folders (MMOItems, ItemsAdder/contents, Nexo, Oraxen) to read item lore samples and font_images">+ Item Configs…</button>
-              <span class="cgui-cfg-status" id="tt-cfg-status">0 samples</span>
+
+            <!-- Mode B sidebar: Full Cards + Icon FX -->
+            <div class="tt-side-panel" data-ttside="cards" hidden>
+              <div class="cgui-head">
+                <span>Full Cards + FX</span>
+                <button class="j2b-btn small ghost" id="tt-new-card">+ New Card</button>
+              </div>
+              <div class="j2b-muted" style="font-size:10.5px;padding:0 2px">Auto-detects RPEngine / bitmap cards from scanned packs. Export to IA, CE, Nexo, Oraxen or Vanilla with zero shader clash.</div>
+              <div class="cgui-list tt-part-list" id="tt-cards-list">
+                <div class="j2b-muted" style="padding:8px">No full cards yet. Scan a pack (e.g. RPEngine studio.zip) or build one with "+ New Card".</div>
+              </div>
             </div>
-            <div class="cgui-list tt-part-list" id="tt-parts">
-              <div class="j2b-muted" style="padding:8px">Scan a pack that draws tooltips with font glyphs (MMOItems / ItemsAdder / Nexo / Oraxen).</div>
+
+            <!-- Mode C sidebar: RPG Rules (tooltips.yml) -->
+            <div class="tt-side-panel" data-ttside="rules" hidden>
+              <div class="cgui-head">
+                <span>Server Rules</span>
+                <button class="j2b-btn small ghost" id="tt-new-rule">+ Add Rule</button>
+              </div>
+              <div class="j2b-muted" style="font-size:10.5px;padding:0 2px">Matches MMOItems, MythicMobs, IA, CE, Nexo, Oraxen &amp; Vanilla via KaizerCore/tooltips.yml.</div>
+              <div class="cgui-list tt-part-list" id="tt-rules-list">
+                <div class="j2b-muted" style="padding:8px">No rules yet. Click "+ Add Rule" to bind a 9-slice frame, full card, or Mode C RPG card to MMOItems tiers.</div>
+              </div>
+              <div class="cgui-head" style="margin-top:6px"><span>Live Simulator</span><span class="badge" id="tt-sim-upg-lbl">+0</span></div>
+              <label style="font-size:11px;display:flex;flex-direction:column;gap:4px">
+                <span>MMOItems Upgrade Level</span>
+                <input type="range" id="tt-sim-upg" min="0" max="15" value="0" />
+              </label>
             </div>
-            <div class="cgui-head" style="margin-top:4px"><span>Sample Items</span><span class="badge" id="tt-sample-count">0</span></div>
-            <input type="search" id="tt-sample-search" class="cgui-cand-search" placeholder="Filter items…" />
-            <div class="cgui-candidates tt-sample-list" id="tt-samples"></div>
+
+            <!-- Legacy v2 sidebar: Font-Art Parts -->
+            <div class="tt-side-panel" data-ttside="v2" hidden>
+              <div class="cgui-head">
+                <span>Tooltip Parts (v2)</span>
+                <label class="j2b-toggle" title="Export legacy v2 font-art row tooltips (needs KaizerCore BedrockTooltipBridge)"><input type="checkbox" id="tt-enabled" /> <span>Enabled</span></label>
+              </div>
+              <div class="cgui-cfg-row">
+                <button class="j2b-btn small ghost" id="tt-load-configs" title="Load plugin config folders (MMOItems, ItemsAdder/contents, Nexo, Oraxen) to read item lore samples and font_images">+ Item Configs…</button>
+                <span class="cgui-cfg-status" id="tt-cfg-status">0 samples</span>
+              </div>
+              <div class="cgui-list tt-part-list" id="tt-parts">
+                <div class="j2b-muted" style="padding:8px">Scan a pack that draws tooltips with font glyphs (MMOItems / ItemsAdder / Nexo / Oraxen).</div>
+              </div>
+              <div class="cgui-head" style="margin-top:4px"><span>Sample Items</span><span class="badge" id="tt-sample-count">0</span></div>
+              <input type="search" id="tt-sample-search" class="cgui-cand-search" placeholder="Filter items…" />
+              <div class="cgui-candidates tt-sample-list" id="tt-samples"></div>
+            </div>
           </div>
 
           <div class="cgui-stage-col">
             <div class="cgui-controls-bar">
               <label>View
                 <select id="tt-view">
-                  <option value="both">Java + Bedrock</option>
-                  <option value="java">Java</option>
-                  <option value="bedrock">Bedrock</option>
+                  <option value="all3">Java + Bedrock PC + Mobile</option>
+                  <option value="both">Java + Bedrock PC</option>
+                  <option value="java">Java Only</option>
+                  <option value="bedrock">Bedrock PC Only</option>
+                  <option value="mobile">Bedrock Mobile Only</option>
                 </select>
               </label>
               <div class="cgui-zoom-group">
                 <button class="j2b-btn small ghost" id="tt-zoom-out" title="Zoom Out">−</button>
-                <span id="tt-zoom-label">300%</span>
+                <span id="tt-zoom-label">200%</span>
                 <button class="j2b-btn small ghost" id="tt-zoom-in" title="Zoom In">+</button>
               </div>
-              <label title="Draw the Bedrock row boxes and text origin"><input type="checkbox" id="tt-guides" /> Guides</label>
-              <button class="j2b-btn small ghost" id="tt-auto" title="Re-detect parts, positions and rows from the pack and configs">Auto Detect</button>
+              <label title="Draw guides / 9-slice borders / animated icon bbox"><input type="checkbox" id="tt-guides" /> Guides</label>
+              <label id="tt-stress-wrap" title="Switch between short 2-line and tall 9-line MMOItems lore"><input type="checkbox" id="tt-stress" checked /> Tall MMO Lore</label>
+              <button class="j2b-btn small ghost" id="tt-auto" title="Re-detect v2 font-art parts from the pack" hidden>Auto Detect</button>
               <span class="tt-cost" id="tt-cost"></span>
+              <span class="j2b-sync-pill ok" id="tt-sync-status">Ready</span>
             </div>
 
             <div class="cgui-canvas-wrap tt-canvas-wrap" id="tt-canvas-wrap">
-              <canvas id="tt-canvas" width="900" height="600"></canvas>
-              <div class="cgui-hint">Java = how the Java client draws the font art per line · Bedrock = what the exported JSON UI draws from KaizerCore's row header</div>
+              <canvas id="tt-canvas" width="900" height="420"></canvas>
+              <div class="cgui-hint" id="tt-canvas-hint">3-Way Live Preview: Java 1.21.2+ · Bedrock PC (1:1 crisp hover) · Bedrock Mobile (auto-fit &le; 200px)</div>
             </div>
 
-            <div class="cgui-form-grid tt-form" id="tt-form">
+            <!-- Mode A Editor: 9-Slice Frame Designer -->
+            <div class="cgui-form-grid tt-form tt-mode-form" id="tt-style-form" data-ttform="styles">
+              <label>Style ID (ns:name) <input type="text" id="tts-id" value="kaizer:legendary" /></label>
+              <label>Background <input type="color" id="tts-bg" value="#14101c" /></label>
+              <label>Border <input type="color" id="tts-border" value="#3e2f54" /></label>
+              <label>Top Accent <input type="color" id="tts-accent" value="#ffaa00" /></label>
+              <label>9-Slice Border (px) <input type="number" id="tts-bpx" min="1" max="12" value="4" /></label>
+              <label>Pad X (px) <input type="number" id="tts-padx" min="4" max="24" value="8" /></label>
+              <label>Pad Y (px) <input type="number" id="tts-pady" min="4" max="24" value="8" /></label>
+              <label>Custom Frame PNG <input type="file" id="tts-upload" accept="image/png" /></label>
+              <div class="tt-form-actions" style="grid-column:span 4">
+                <button class="j2b-btn small primary" id="tts-save">Save 9-Slice Frame</button>
+                <button class="j2b-btn small ghost" id="tts-delete">Remove Selected</button>
+                <span class="j2b-muted" style="font-size:11px">Auto-sizes dynamically around live MMOItems stats, enchants &amp; gems on Java + Bedrock.</span>
+              </div>
+            </div>
+
+            <!-- Mode B Editor: Full-Card + Icon FX Designer -->
+            <div class="cgui-form-grid tt-form tt-mode-form" id="tt-card-form" data-ttform="cards" hidden>
+              <label style="grid-column:span 2">Bind to Pack Item (auto-loads real icon &amp; item ID)
+                <select id="ttc-pack-item">
+                  <option value="">— Standalone / Custom Item —</option>
+                </select>
+              </label>
+              <label>Base Material <input type="text" id="ttc-material" value="NETHERITE_SWORD" placeholder="NETHERITE_SWORD" /></label>
+              <label>Card ID <input type="text" id="ttc-id" value="starfall_blade" /></label>
+              <label>Title <input type="text" id="ttc-title" value="Starfall Greatsword" /></label>
+              <label>Subtitle <input type="text" id="ttc-sub" value="Legendary · Obsidian" /></label>
+              <label>Stars (0-5) <input type="number" id="ttc-stars" min="0" max="5" value="5" /></label>
+              <label>Accent Color <input type="color" id="ttc-accent" value="#ffaa22" /></label>
+              <label>Stat 1 (Val | Label) <input type="text" id="ttc-s1" value="148|Damage" /></label>
+              <label>Stat 2 (Val | Label) <input type="text" id="ttc-s2" value="18%|Crit Chance" /></label>
+              <label>Stat 3 (Val | Label) <input type="text" id="ttc-s3" value="0.8|Atk Speed" /></label>
+              <label>Icon FX (item pixels only)
+                <select id="ttc-fx">
+                  <option value="shimmer">Shimmer Sweep</option>
+                  <option value="pulse">Pulse Glow</option>
+                  <option value="sparkle">Star Sparkle</option>
+                  <option value="hue">Rainbow Hue</option>
+                  <option value="flicker">Flame Flicker</option>
+                  <option value="none">None (Static)</option>
+                </select>
+              </label>
+              <label>Badge Left <input type="text" id="ttc-bleft" value="Level 60 Raid" /></label>
+              <label>Badge Right <input type="text" id="ttc-bright" value="Boss Drop" /></label>
+              <label>Skill Name <input type="text" id="ttc-skill" value="Dying Star · CD 16s" /></label>
+              <label>Skill Desc <input type="text" id="ttc-sdesc" value="Slam foes for 220% weapon damage." /></label>
+              <label>Flavor Lore <input type="text" id="ttc-lore" value="Forged in a dying star." /></label>
+              <label>Fallback Icon Preset
+                <select id="ttc-icon-preset">
+                  <option value="sword">Obsidian Sword</option>
+                  <option value="helm">Dragon Crown</option>
+                  <option value="staff">Arcane Staff</option>
+                  <option value="orb">Star Core</option>
+                </select>
+              </label>
+              <label>Custom Icon PNG <input type="file" id="ttc-icon-file" accept="image/png" /></label>
+              <label class="j2b-toggle"><input type="checkbox" id="ttc-auto-rule" checked /> <span>Auto-bind in tooltips.yml</span></label>
+              <div class="tt-form-actions" style="grid-column:span 4">
+                <button class="j2b-btn small primary" id="ttc-save">Bake Card + FX to Pack</button>
+                <button class="j2b-btn small ghost" id="ttc-import-png">Import Card PNG…</button>
+                <input type="file" id="ttc-import-file" accept="image/png" hidden />
+                <button class="j2b-btn small ghost" id="ttc-delete">Remove Selected</button>
+              </div>
+            </div>
+
+            <!-- Mode C Editor: Server Rules (KaizerCore tooltips.yml) -->
+            <div class="cgui-form-grid tt-form tt-mode-form" id="tt-rule-form" data-ttform="rules" hidden>
+              <label>Rule Name <input type="text" id="ttr-name" value="mmo_legendary_rpg" /></label>
+              <label>MMOItems Tier <input type="text" id="ttr-tier" placeholder="LEGENDARY" value="LEGENDARY" /></label>
+              <label>MMOItems Type <input type="text" id="ttr-type" placeholder="SWORD (optional)" /></label>
+              <label>MMOItems ID <input type="text" id="ttr-id" placeholder="STARFALL (optional)" /></label>
+              <label>Material <input type="text" id="ttr-mat" placeholder="NETHERITE_SWORD" /></label>
+              <label>Item Model <input type="text" id="ttr-model" placeholder="ns:model (optional)" /></label>
+              <label>Lore Contains <input type="text" id="ttr-lore" placeholder="Substring (optional)" /></label>
+              <label>Output Mode
+                <select id="ttr-mode">
+                  <option value="rpg-card">Mode C: Dynamic RPG Card</option>
+                  <option value="style">Mode A: 9-Slice Frame Only</option>
+                  <option value="card">Mode B: Full-Card Image</option>
+                </select>
+              </label>
+              <label>Frame Style ID <input type="text" id="ttr-style" value="kaizer:legendary" placeholder="kaizer:legendary" /></label>
+              <label>Full Card ID <input type="text" id="ttr-card" placeholder="starfall_blade" /></label>
+              <label>Accent Color <input type="color" id="ttr-accent" value="#ffaa00" /></label>
+              <label>Stars (0-5) <input type="number" id="ttr-stars" min="0" max="5" value="5" /></label>
+              <label style="grid-column:span 2">Live MMOItems Stats (comma separated) <input type="text" id="ttr-stats" value="ATTACK_DAMAGE, CRITICAL_STRIKE_CHANCE, ATTACK_SPEED" /></label>
+              <label>Badge Left <input type="text" id="ttr-bleft" value="Level {req_level} {tier}" /></label>
+              <label>Badge Right <input type="text" id="ttr-bright" value="{type}" /></label>
+              <label class="j2b-toggle" style="grid-column:span 2"><input type="checkbox" id="ttr-java" checked /> <span>Apply automatically to Java packets too (apply-to-java)</span></label>
+              <label class="j2b-toggle" style="grid-column:span 2"><input type="checkbox" id="ttr-keep-lore" checked /> <span>Preserve original item skills &amp; lore below stats</span></label>
+              <div class="tt-form-actions" style="grid-column:span 4">
+                <button class="j2b-btn small primary" id="ttr-save">Save Rule</button>
+                <button class="j2b-btn small ghost" id="ttr-delete">Delete Rule</button>
+                <button class="j2b-btn small ghost" id="ttr-copy-yml">Copy tooltips.yml</button>
+                <span class="j2b-muted" style="font-size:11px">Use <code>/kcore tooltip &lt;key&gt; &lt;value&gt;</code> in-game to update dynamic values on any plugin item!</span>
+              </div>
+            </div>
+
+            <!-- Legacy v2 Editor: Font-Art Rows -->
+            <div class="cgui-form-grid tt-form tt-mode-form" id="tt-form" data-ttform="v2" hidden>
               <label>Rows (max lines) <input type="number" id="tt-rows" min="1" max="48" step="1" /></label>
               <label>Text X <input type="number" id="tt-text-x" step="1" /></label>
               <label>Text Y <input type="number" id="tt-text-y" step="1" /></label>
@@ -458,14 +636,11 @@
               <label class="j2b-toggle"><input type="checkbox" id="tt-bg" /> <span>Java tooltip background</span></label>
               <label class="j2b-toggle"><input type="checkbox" id="tt-touch" /> <span>Touch / controller popup</span></label>
               <label class="j2b-toggle" title="Export only for testing: the card is always shown and two lines print what Bedrock received (section signs removed)"><input type="checkbox" id="tt-debug" /> <span>In-game debug overlay</span></label>
-              <div class="cgui-sync-wrap" style="grid-column:span 2">
-                <span class="j2b-sync-pill ok" id="tt-sync-status">Auto-synced</span>
-              </div>
             </div>
 
             <details class="cgui-json-details">
-              <summary>Preview generated <code>ui/ui_common.json</code> &amp; <code>kaizer_tooltips.json</code></summary>
-              <pre class="j2b-code-view" id="tt-json-preview" style="max-height:220px">// Enable a tooltip above to preview the generated files</pre>
+              <summary>Preview generated <code>tooltips.yml</code>, <code>ui/ui_common.json</code> &amp; <code>kaizer_tooltips.json</code> (v3)</summary>
+              <pre class="j2b-code-view" id="tt-json-preview" style="max-height:220px">// Configure a frame, card, or rule above to preview the generated files</pre>
             </details>
           </div>
         </div>

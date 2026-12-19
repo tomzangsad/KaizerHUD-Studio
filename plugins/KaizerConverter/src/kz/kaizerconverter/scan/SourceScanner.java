@@ -141,6 +141,13 @@ public final class SourceScanner {
                 packs.add(new DetectedPack("BetterModel:build", bmBuild, false));
             }
         }
+        // 4C. RPEngine pushed studio pack (full-card tooltips, custom sprites, etc.)
+        Path rpEngineOut = pluginsDir.resolve("RPEngine").resolve("output");
+        if (!addZipIfExists(packs, "RPEngine", rpEngineOut.resolve("studio.zip"))) {
+            if (Files.isDirectory(rpEngineOut)) {
+                findNewestZip(rpEngineOut).ifPresent(z -> packs.add(new DetectedPack("RPEngine", z, true)));
+            }
+        }
 
         // 5. Drop-in input/*.zip
         if (Files.isDirectory(inputDir)) {

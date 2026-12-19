@@ -125,9 +125,10 @@
         if (typeof window.loadProject === 'function') {
             const origLoad = window.loadProject;
             window.loadProject = async function (id) {
-                await origLoad(id);
-                Doc.markClean();
+                const opened = await origLoad(id);
+                if (opened) Doc.markClean();   // a failed or refused load keeps the unsaved mark
                 refreshSelectionUi();
+                return opened;
             };
         }
 
@@ -373,6 +374,8 @@
     const commands = {
         'new': newProject,
         'open': () => click('btn-load'),
+        'import-json': () => importJsonProject(),
+        'export-json': () => downloadJsonProject(),
         'save': () => quickSave(false),
         'toggle-autosave': () => setAutoSave(!autoSave),
         'save-as': () => click('btn-save'),

@@ -259,7 +259,10 @@
     function openProjectData(raw, fallbackName, id) {
         if (!raw || typeof raw !== 'object') throw new Error('Invalid JSON project file');
         const wrapped = raw.data && typeof raw.data === 'object' ? raw : null;
-        const data = wrapped ? wrapped.data : raw;
+        const data = { ...(wrapped ? wrapped.data : raw) };
+        // an imported set gets its own pack identity on its next export: Bedrock caches packs by UUID + version,
+        // so two sets made from one shared file must not use the same one
+        if (!id) { data.packUuids = null; data.packVersion = 0; }
         if (!Array.isArray(data.menus) && typeof data.namespace !== 'string') {
             throw new Error('This JSON file does not look like a GUI Studio project (missing "menus")');
         }
@@ -296,7 +299,7 @@
             if (!f) return;
             try {
                 const text = await f.text();
-                const parsed = JSON.parse(text);
+                const parsed = window.kzCheckImport(JSON.parse(text));
                 const stem = f.name.replace(/\.json$/i, '');
                 openProjectData(parsed, stem, null);
             } catch (err) {
@@ -329,6 +332,7 @@
         if (open >= 0) { switchTab(open); return true; }
         try {
             const p = await B.get(id);
+            if (!quiet && !(await window.kzConfirmOpen(p))) return false;   // quiet = a tab that was open last time
             const data = (p && p.data && typeof p.data === 'object') ? p.data : p;
             const name = (p && p.name) || (data && data.namespace) || id;
             const pid = (p && p._id) || id;
@@ -363,7 +367,7 @@
             ? `<ul class="gs-open-list">${list.map(p => `<li data-id="${esc(p._id)}"><span><b>${esc(p.name)}</b><em>${esc(fmt(p.updatedAt))}</em></span>
                  <button class="icon-btn small danger" data-del="${esc(p._id)}" title="Delete"><svg><use href="#g-trash"/></svg></button></li>`).join('')}</ul>`
             : '<p class="gs-muted">No GUI projects yet. Use File → Save or Import .json below.</p>';
-        const res = await modal('Open GUI Project', body, [['import', 'Import .json…', 'primary'], ['cancel', 'Cancel']], {
+        const res = await modal('Open GUI Project', body, [['folder', 'Open Projects Folder'], ['import', 'Import .json…'], ['close', 'Close', 'primary']], {
             wide: true,
             onOpen: (root, done) => {
                 root.addEventListener('click', async (e) => {
@@ -386,6 +390,7 @@
             }
         });
         if (res && res.button === 'import') importJsonProject();
+        else if (res && res.button === 'folder') run('projects-folder');
     }
 
     /* ───────────── export ───────────── */
@@ -730,6 +735,7 @@
         'to-hud': () => toWorkspace('index.html', 'the HUD editor'),
         'to-j2b': () => toWorkspace('j2b.html', 'J2B Pack Converter'),
         'to-dlg': () => toWorkspace('dialogue.html', 'Dialogue Studio'),
+        'to-tt': () => toWorkspace('tooltip.html', 'Tooltip Studio'),
         'exit': () => appWindow ? appWindow.close() : null,
         'undo': () => E.undo(),
         'redo': () => E.redo(),
@@ -856,6 +862,7 @@
             if (b.dataset.ws === 'hud') toWorkspace('index.html', 'the HUD editor');
             else if (b.dataset.ws === 'j2b') toWorkspace('j2b.html', 'J2B Pack Converter');
             else if (b.dataset.ws === 'dlg') toWorkspace('dialogue.html', 'Dialogue Studio');
+            else if (b.dataset.ws === 'tt') toWorkspace('tooltip.html', 'Tooltip Studio');
         });
     }
 

@@ -240,9 +240,11 @@ body.gs-body { overflow: hidden; }
 .gsi-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(70px, 1fr)); gap: 4px; height: min(60vh, 560px); align-content: start; overflow: auto; margin: 8px 0; }
 .gsi-head { grid-column: 1 / -1; position: sticky; top: 0; z-index: 1; padding: 6px 4px 4px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; background: var(--bg-panel, #1e1e22); }
 .gsi-head em { font-style: normal; opacity: .55; margin-left: 6px; text-transform: none; }
-.gsi-tabs { display: flex; gap: 2px; }
-.gsi-tabs button { padding: 4px 10px; border: 1px solid rgba(255, 255, 255, .12); background: transparent; color: inherit; border-radius: 4px; cursor: pointer; font-size: 12px; }
+.gsi-tabs { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; flex-basis: 100%; }
+.gsi-tabs button { padding: 4px 9px; border: 1px solid rgba(255, 255, 255, .12); background: transparent; color: inherit; border-radius: 4px; cursor: pointer; font-size: 11.5px; }
+.gsi-tabs button em { font-style: normal; font-size: 9.5px; opacity: .68; margin-left: 4px; }
 .gsi-tabs button.active { background: #52a0f0; border-color: #52a0f0; color: #fff; }
+.gsi-tabs-sep { width: 1px; height: 16px; background: rgba(255, 255, 255, .16); margin: 0 3px; }
 .gsi-cell { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 6px 2px; background: rgba(255, 255, 255, .04); border: 1px solid rgba(255, 255, 255, .08); border-radius: 4px; color: inherit; cursor: pointer; font-size: 10px; }
 .gsi-cell:hover { background: rgba(82, 160, 240, .18); border-color: #52a0f0; }
 .gsi-cell img { width: 32px; height: 32px; image-rendering: pixelated; }

@@ -26,6 +26,8 @@ pub struct RegisteredDisplayAnims {
     pub fp_head: String,
     /// Pose inside `kaizer:item_display` (Java item displays): `tp_m` with no hand transform.
     pub tp_display: String,
+    /// Pose inside `kaizer:item_display` when `kaizer:mode == 4` (`ItemDisplayTransform.FIXED`): uses Java `display.fixed`.
+    pub tp_display_fixed: Option<String>,
 }
 
 impl DisplayAnimationRegistry {
@@ -99,6 +101,11 @@ impl DisplayAnimationRegistry {
 
         let tp_main = self.insert_thirdperson("tp_m", &tp_r, false);
         let tp_display = self.insert_thirdperson("tp_m", &identity, false);
+        let tp_display_fixed = disp
+            .fixed
+            .as_ref()
+            .map(|f| self.insert_thirdperson("tp_d", f, false))
+            .filter(|id| id != &tp_display);
         let tp_off = self.insert_thirdperson("tp_o", &tp_l, true);
         let tp_head = self.insert_head("tp_h", head);
         let fp_main = self.insert_firstperson("fp_m", &fp_r, false, is_shield);
@@ -117,6 +124,7 @@ impl DisplayAnimationRegistry {
             fp_off,
             fp_head,
             tp_display,
+            tp_display_fixed,
         }
     }
 
@@ -958,6 +966,9 @@ pub fn build_item_attachable(
     animations.insert("firstperson_off_hand".into(), json!(anims.fp_off));
     animations.insert("firstperson_head".into(), json!(anims.fp_head));
     animations.insert("thirdperson_display".into(), json!(anims.tp_display));
+    if let Some(ref tp_df) = anims.tp_display_fixed {
+        animations.insert("thirdperson_display_fixed".into(), json!(tp_df));
+    }
 
     let mut animate_list: Vec<Value> = if is_shield {
         // Bedrock's native `first_person_shield_block`, `shield_block_main_hand`, and `shield_block_off_hand`
@@ -1046,7 +1057,16 @@ pub fn build_item_attachable(
             json!({ "firstperson_head": "v.head && c.is_first_person" }),
         ]
     };
-    animate_list.push(json!({ "thirdperson_display": "v.kz_disp && c.item_slot == 'main_hand'" }));
+    if anims.tp_display_fixed.is_some() {
+        animate_list.push(json!({
+            "thirdperson_display": "v.kz_disp && c.item_slot == 'main_hand' && q.property('kaizer:mode') != 4"
+        }));
+        animate_list.push(json!({
+            "thirdperson_display_fixed": "v.kz_disp && c.item_slot == 'main_hand' && q.property('kaizer:mode') == 4"
+        }));
+    } else {
+        animate_list.push(json!({ "thirdperson_display": "v.kz_disp && c.item_slot == 'main_hand'" }));
+    }
 
     json!({
         "format_version": "1.10.0",
@@ -2574,6 +2594,223 @@ pub fn build_2d_spear_pack_files() -> Vec<(String, Value)> {
         ("animation_controllers/kz_spear_2d.player.json".into(), player_ac),
         ("entity/player.entity.json".into(), player_entity),
     ]
+}
+
+/// Shared pack assets for 2D custom Bows (`models/entity/kaizer_j2b_bow_2d.geo.json` +
+/// `render_controllers/kaizer_j2b_bow_2d.render_controllers.json`), matching `KaizerConverter` 1:1.
+/// Uses a standard thin textured cube (`16x16x0.5`) inside `kz_root -> kz_x -> kz_y -> kz_z` so it
+/// renders reliably on Bedrock without `texture_meshes` invisibility while swapping pull textures!
+pub fn build_2d_bow_pack_files() -> Vec<(String, Value)> {
+    let bow_geo = json!({
+        "format_version": "1.21.0",
+        "minecraft:geometry": [{
+            "description": {
+                "identifier": "geometry.kaizer.bow_2d",
+                "texture_width": 16,
+                "texture_height": 16,
+                "visible_bounds_width": 2.0,
+                "visible_bounds_height": 2.0,
+                "visible_bounds_offset": [0.0, 0.5, 0.0]
+            },
+            "bones": [
+                {
+                    "name": "kz_root",
+                    "binding": "c.item_slot == 'head' ? 'head' : q.item_slot_to_bone_name(c.item_slot)",
+                    "pivot": [0.0, 8.0, 0.0]
+                },
+                { "name": "kz_x", "parent": "kz_root", "pivot": [0.0, 8.0, 0.0] },
+                { "name": "kz_y", "parent": "kz_x", "pivot": [0.0, 8.0, 0.0] },
+                {
+                    "name": "kz_z",
+                    "parent": "kz_y",
+                    "pivot": [0.0, 8.0, 0.0],
+                    "cubes": [{
+                        "origin": [-8.0, 0.0, -0.25],
+                        "size": [16.0, 16.0, 0.5],
+                        "uv": {
+                            "north": { "uv": [16.0, 0.0], "uv_size": [-16.0, 16.0] },
+                            "south": { "uv": [0.0, 0.0], "uv_size": [16.0, 16.0] }
+                        }
+                    }]
+                }
+            ]
+        }]
+    });
+
+    let bow_rc = json!({
+        "format_version": "1.10.0",
+        "render_controllers": {
+            "controller.render.kaizer_j2b_bow_2d": {
+                "arrays": {
+                    "textures": {
+                        "array.bow_tex": [
+                            "texture.default",
+                            "texture.bow_pulling_0",
+                            "texture.bow_pulling_1",
+                            "texture.bow_pulling_2"
+                        ]
+                    }
+                },
+                "geometry": "geometry.default",
+                "materials": [{ "*": "v.is_enchanted ? material.enchanted : material.default" }],
+                "textures": ["array.bow_tex[v.kz_bow_frame]", "texture.enchanted"],
+                "overlay_color": {
+                    "r": "v.kz_t > 0 ? math.floor((v.kz_t - 1) / 4096) / 63.0 : 0.0",
+                    "g": "v.kz_t > 0 ? math.mod(math.floor((v.kz_t - 1) / 64), 64) / 63.0 : 0.0",
+                    "b": "v.kz_t > 0 ? math.mod(v.kz_t - 1, 64) / 63.0 : 0.0",
+                    "a": "v.kz_t > 0 ? 0.52 : 0.0"
+                }
+            }
+        }
+    });
+
+    vec![
+        ("models/entity/kaizer_j2b_bow_2d.geo.json".into(), bow_geo),
+        ("render_controllers/kaizer_j2b_bow_2d.render_controllers.json".into(), bow_rc),
+    ]
+}
+
+/// Vanilla Java `item/bow.json` display transforms fallback for 2D custom bows without explicit `display`.
+pub fn default_2d_bow_display() -> DisplayMap {
+    DisplayMap {
+        thirdperson_righthand: Some(DisplayTransform {
+            rotation: [-80.0, 260.0, -40.0],
+            translation: [-1.0, -2.0, 2.5],
+            scale: [0.9, 0.9, 0.9],
+        }),
+        thirdperson_lefthand: Some(DisplayTransform {
+            rotation: [-80.0, -280.0, 40.0],
+            translation: [-1.0, -2.0, 2.5],
+            scale: [0.9, 0.9, 0.9],
+        }),
+        firstperson_righthand: Some(DisplayTransform {
+            rotation: [0.0, -90.0, 25.0],
+            translation: [1.13, 3.2, 1.13],
+            scale: [0.68, 0.68, 0.68],
+        }),
+        firstperson_lefthand: Some(DisplayTransform {
+            rotation: [0.0, 90.0, -25.0],
+            translation: [1.13, 3.2, 1.13],
+            scale: [0.68, 0.68, 0.68],
+        }),
+        ..DisplayMap::default()
+    }
+}
+
+/// Build a Bedrock `format_version: "1.10.0"` attachable for a 2D custom Bow with pull-stage texture swap
+/// (`default`, `bow_pulling_0..2`), 1st-person pull animation, and `kaizer:mode == 4` display support.
+#[allow(clippy::too_many_arguments)]
+pub fn build_2d_bow_attachable(
+    ns: &str,
+    bedrock_id: &str,
+    standby_tex: &str,
+    pull0_tex: Option<&str>,
+    pull1_tex: Option<&str>,
+    pull2_tex: Option<&str>,
+    display: &DisplayMap,
+    normalize_firstperson: bool,
+    anim_reg: &mut DisplayAnimationRegistry,
+) -> Value {
+    let eff_display = if display.thirdperson_righthand.is_none() && display.firstperson_righthand.is_none() {
+        let mut d = default_2d_bow_display();
+        d.head = display.head.clone();
+        d.fixed = display.fixed.clone();
+        d
+    } else {
+        display.clone()
+    };
+
+    let anims = anim_reg.register(
+        &eff_display,
+        false,
+        16.0,
+        [8.0, 8.0, 8.0],
+        normalize_firstperson,
+        false,
+        false,
+    );
+    let fp_pull_id = anim_reg.register_firstperson_pull(
+        &eff_display,
+        16.0,
+        [8.0, 8.0, 8.0],
+        normalize_firstperson,
+        false,
+    );
+
+    let p0 = pull0_tex.unwrap_or(standby_tex);
+    let p1 = pull1_tex.unwrap_or(p0);
+    let p2 = pull2_tex.unwrap_or(p1);
+
+    let mut animations = Map::new();
+    animations.insert("thirdperson_main_hand".into(), json!(anims.tp_main));
+    animations.insert("thirdperson_off_hand".into(), json!(anims.tp_off));
+    animations.insert("thirdperson_head".into(), json!(anims.tp_head));
+    animations.insert("firstperson_main_hand".into(), json!(anims.fp_main));
+    animations.insert("firstperson_off_hand".into(), json!(anims.fp_off));
+    animations.insert("firstperson_head".into(), json!(anims.fp_head));
+    animations.insert("firstperson_pull".into(), json!(fp_pull_id));
+    animations.insert("thirdperson_display".into(), json!(anims.tp_display));
+    if let Some(ref tp_df) = anims.tp_display_fixed {
+        animations.insert("thirdperson_display_fixed".into(), json!(tp_df));
+    }
+
+    let mut animate_list: Vec<Value> = vec![
+        json!({ "thirdperson_main_hand": "v.main_hand && !c.is_first_person" }),
+        json!({ "thirdperson_off_hand": "v.off_hand && !c.is_first_person" }),
+        json!({ "thirdperson_head": "v.head && !c.is_first_person" }),
+        json!({ "firstperson_main_hand": "v.main_hand && c.is_first_person && !q.is_using_item" }),
+        json!({ "firstperson_pull": "v.main_hand && c.is_first_person && q.is_using_item" }),
+        json!({ "firstperson_off_hand": "v.off_hand && c.is_first_person" }),
+        json!({ "firstperson_head": "v.head && c.is_first_person" }),
+    ];
+    if anims.tp_display_fixed.is_some() {
+        animate_list.push(json!({
+            "thirdperson_display": "v.kz_disp && c.item_slot == 'main_hand' && q.property('kaizer:mode') != 4"
+        }));
+        animate_list.push(json!({
+            "thirdperson_display_fixed": "v.kz_disp && c.item_slot == 'main_hand' && q.property('kaizer:mode') == 4"
+        }));
+    } else {
+        animate_list.push(json!({ "thirdperson_display": "v.kz_disp && c.item_slot == 'main_hand'" }));
+    }
+
+    json!({
+        "format_version": "1.10.0",
+        "minecraft:attachable": {
+            "description": {
+                "identifier": format!("{}:{}", ns, bedrock_id),
+                "materials": {
+                    "default": "entity_alphatest",
+                    "enchanted": "entity_alphatest_glint"
+                },
+                "textures": {
+                    "default": standby_tex,
+                    "bow_pulling_0": p0,
+                    "bow_pulling_1": p1,
+                    "bow_pulling_2": p2,
+                    "enchanted": "textures/misc/enchanted_item_glint"
+                },
+                "geometry": {
+                    "default": "geometry.kaizer.bow_2d"
+                },
+                "animations": Value::Object(animations),
+                "scripts": {
+                    "pre_animation": [
+                        "v.kz_disp = q.has_property('kaizer:mode');",
+                        "v.main_hand = c.item_slot == 'main_hand' && !v.kz_disp;",
+                        "v.off_hand = c.item_slot == 'off_hand';",
+                        "v.head = c.item_slot == 'head';",
+                        "v.is_enchanted = c.is_enchanted;",
+                        "v.kz_t = q.has_property('kaizer:tint') ? q.property('kaizer:tint') : 0;",
+                        "v.kz_pull = (!v.kz_disp && q.is_using_item) ? q.item_in_use_duration : 0.0;",
+                        "v.kz_bow_frame = (v.kz_disp || !q.is_using_item) ? 0 : (v.kz_pull >= 0.9 ? 3 : (v.kz_pull >= 0.65 ? 2 : 1));"
+                    ],
+                    "animate": animate_list
+                },
+                "render_controllers": ["controller.render.kaizer_j2b_bow_2d"]
+            }
+        }
+    })
 }
 
 fn r4(v: f32) -> f64 {

@@ -79,7 +79,7 @@ html.kz-pixel {
    pixel label: the pixel font at the small crisp size, no smoothing. */
 html.kz-pixel :is(
     .menu-trigger, .ws-switch button, .view-switch button, .gs-seg button, .dlg-flow-switch button,
-    .gs-prop-tab, .gs-tpl-tabs button, .hf2-seg button,
+    .gs-prop-tab, .gs-tpl-tabs button, .hf2-seg button, .tts-assets-tabs button, .tts-pill-grid button,
     .primary-btn, .ghost-btn, .btn, .j2b-btn, .dlg-play-btn, .kz-tour-btn, .icon-btn.with-label, .tb-mcp-pill,
     .dlg-rich-btn, .dlg-chip, .hf2-pill, .hf2-q, .hf-chip, .gs-page-pill,
     .dock-tab, .doc-tab, .kz-doc-tab, .j2b-tabs .doc-tab
@@ -299,7 +299,7 @@ html.kz-pixel :is(.tool.active, .tool:active) { background: var(--ore-key); bord
 html.kz-pixel .tool-sep { background: var(--ore-sep); height: 2px; }
 
 /* ───────────── panels ───────────── */
-html.kz-pixel :is(.dock-panel, #dock, .gs-pages, .j2b-left-dock, .dlg-left-dock) { background: var(--ore-panel); }
+html.kz-pixel :is(.dock-panel, #dock, .gs-pages, .j2b-left-dock, .dlg-left-dock, .tts-left-dock, .tts-inspector) { background: var(--ore-panel); }
 html.kz-pixel .dock-head { background: var(--ore-bar); border-bottom: 2px solid var(--ore-deep); }
 html.kz-pixel :is(.dock-splitter, .kz-resizer-v) { background: var(--ore-deep); }
 
@@ -309,7 +309,7 @@ html.kz-pixel .prop-group-title { background: var(--ore-bar); border-bottom: 2px
 html.kz-pixel .dlg-section { border-bottom: 2px solid var(--ore-deep); }
 
 /* Selected rows: raised with a green mark on the left. */
-html.kz-pixel :is(.element-item.selected, .gs-layer-list > li.active, .gs-page-list > li.active, .dlg-page-item.active, .j2b-source-list > li.active) {
+html.kz-pixel :is(.element-item.selected, .gs-layer-list > li.active, .gs-page-list > li.active, .dlg-page-item.active, .j2b-source-list > li.active, .tts-block-row.active) {
     background: var(--ore-raised) !important;
     box-shadow: inset 3px 0 0 var(--ore-green-hi);
     color: #fff;
@@ -329,7 +329,7 @@ html.kz-pixel [contenteditable="true"] { border-color: var(--ore-raised); }
 html.kz-pixel [contenteditable="true"]:focus { border-color: var(--ore-key) !important; outline: none; }
 
 /* ───────────── windows and dialogs ───────────── */
-html.kz-pixel :is(.kz-window, .gs-window, .dlg-window, .j2b-modal, .kz-tour-card) {
+html.kz-pixel :is(.kz-window, .gs-window, .dlg-window, .j2b-modal, .tts-modal, .kz-tour-card, .gsi-auto) {
     background: var(--ore-panel);
     border: 2px solid var(--ore-deep);
     box-shadow: 0 6px 0 rgba(0, 0, 0, 0.45);
@@ -340,11 +340,11 @@ html.kz-pixel :is(.kz-window-head, .gs-window-head, .dlg-window-head) {
     color: #fff;
 }
 html.kz-pixel :is(.kz-window-foot, .gs-window-foot, .dlg-window-foot) { background: var(--ore-bar); border-top: 2px solid var(--ore-deep); }
-html.kz-pixel :is(.kz-modal, .gs-modal, .dlg-wmodal, .j2b-modal-backdrop) { background: rgba(14, 14, 15, 0.72); }
+html.kz-pixel :is(.kz-modal, .gs-modal, .dlg-wmodal, .j2b-modal-backdrop, .tts-modal-bg) { background: rgba(14, 14, 15, 0.72); }
 html.kz-pixel :is(.kz-fieldset, .gs-fieldset, .dlg-fieldset) { border: 2px solid var(--ore-deep); }
 
 /* ───────────── canvas area ───────────── */
-html.kz-pixel :is(#pasteboard, .gs-pasteboard, .dlg-pasteboard, .j2b-pasteboard) { background: var(--ore-deep); }
+html.kz-pixel :is(#pasteboard, .gs-pasteboard, .dlg-pasteboard, .j2b-pasteboard, .tts-pasteboard) { background: var(--ore-deep); }
 
 /* ───────────── scrollbars ───────────── */
 html.kz-pixel ::-webkit-scrollbar { width: 10px; height: 10px; }

@@ -47,6 +47,7 @@
     /* Minecraft & colour codes → HTML for the canvas preview */
     const MC_COLORS = { 0: '#000000', 1: '#0000AA', 2: '#00AA00', 3: '#00AAAA', 4: '#AA0000', 5: '#AA00AA', 6: '#FFAA00', 7: '#AAAAAA', 8: '#555555', 9: '#5555FF', a: '#55FF55', b: '#55FFFF', c: '#FF5555', d: '#FF55FF', e: '#FFFF55', f: '#FFFFFF' };
     function mcToHtml(text, baseColor) {
+        baseColor = esc(baseColor);   // comes from the project file, which may be one somebody shared
         let out = '', runOpen = '', color = baseColor, bold = false, italic = false, under = false, strike = false;
         const s = String(text || '');
         for (let i = 0; i < s.length; i++) {
@@ -1534,6 +1535,7 @@
             opts = opts || {};
             const type = opts.type || 'text';
             const id = 'gsf-' + key.replace(/[^a-z0-9]/gi, '_');
+            key = esc(key);   // some keys hold an element id from the project file
             const off = opts.off ? String(opts.off) : '';
             const offCls = off ? ' is-off' : '';
             const offTitle = off ? ` title="${esc(off)}"` : '';

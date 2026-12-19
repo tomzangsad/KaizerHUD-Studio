@@ -587,6 +587,7 @@ const collapsedAnsKeys = new Set();
       if (open >= 0) { switchDlgTab(open); return true; }
       const p = await Backend.get(pid);
       if (!p || !p.data || !Array.isArray(p.data.pages) || !p.data.pages.length) throw new Error('Project file is corrupted');
+      if (!(await window.kzConfirmOpen(p))) return false;
       const next = p.data;
       splitLiteralNewlines(next);
       if (!isBuiltinTheme(next.theme)) next.theme = 'royal_kingdom';
@@ -606,10 +607,8 @@ const collapsedAnsKeys = new Set();
     const fmt = (d) => { try { return new Date(d).toLocaleString(); } catch { return d || ''; } };
     const body = list.length
       ? `<ul class="dlg-open-list">${list.map(p => `<li data-id="${escAttr(p._id)}"${p._id === Doc.pid ? ' class="current"' : ''}><span><b>${escAttr(p.name || 'dialogue')}${p._id === Doc.pid ? ' (current)' : ''}</b><em>${escAttr(fmt(p.updatedAt))}</em></span><button class="icon-btn small danger" data-del="${escAttr(p._id)}" title="Delete project"><svg><use href="#d-trash"/></svg></button></li>`).join('')}</ul>`
-      : '<p class="dlg-muted">No saved dialogue projects yet. Save your dialogue with File → Save (Ctrl+S), or tick File → Auto Save.</p>';
-    const buttons = Backend.native()
-      ? [['folder', 'Open Projects Folder'], ['close', 'Close', 'primary']]
-      : [['close', 'Close', 'primary']];
+      : '<p class="dlg-muted">No dialogue projects yet. Use File → Save or Import .json below.</p>';
+    const buttons = [['folder', 'Open Projects Folder'], ['import', 'Import .json…'], ['close', 'Close', 'primary']];
     const r = await dlgWindow('Open Dialogue Project', body, buttons, {
       onOpen: (root) => {
         root.addEventListener('click', async (e) => {
@@ -639,7 +638,70 @@ const collapsedAnsKeys = new Set();
         });
       },
     });
-    if (r && r.button === 'folder') Backend.openFolder().catch(() => {});
+    if (r && r.button === 'folder') openProjectsFolder();
+    else if (r && r.button === 'import') importJsonProject();
+  }
+
+  function openProjectsFolder() {
+    Backend.openFolder().catch(e => setStatus(`Could not open folder: ${e.message || e}`));
+  }
+
+  /** File → Import JSON Project: the raw dialogue or a saved project file ({ name, data }), in a new unsaved tab */
+  function importJsonProject() {
+    const inp = document.createElement('input');
+    inp.type = 'file';
+    inp.accept = '.json,application/json';
+    inp.onchange = async () => {
+      const f = inp.files && inp.files[0];
+      if (!f) return;
+      try {
+        openImportedProject(window.kzCheckImport(JSON.parse(await f.text())), f.name.replace(/\.json$/i, ''));
+      } catch (e) { setStatus(`Could not import JSON: ${e.message || e}`); }
+    };
+    inp.click();
+  }
+
+  function openImportedProject(raw, fallbackName) {
+    const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+    if (!isObj(raw)) throw new Error('Invalid JSON project file');
+    const wrapped = isObj(raw.data) ? raw : null;
+    const data = wrapped ? wrapped.data : raw;
+    if (!Array.isArray(data.pages) || !data.pages.length || !data.pages.every(isObj)) {
+      throw new Error('This JSON file does not look like a Dialogue Studio project (missing "pages")');
+    }
+    // fill in whatever an older or hand-written file leaves out
+    const base = defaultProject();
+    const next = { ...base, ...data };
+    for (const k of ['settings', 'sounds', 'colors', 'customTextures']) next[k] = { ...base[k], ...(isObj(data[k]) ? data[k] : {}) };
+    const list = (v) => (Array.isArray(v) ? v : []);
+    next.pages = data.pages.map((p, i) => ({
+      speaker: '', goto: '', ...p,
+      id: String(p.id || `page_${i + 1}`),
+      lines: list(p.lines), preActions: list(p.preActions), postActions: list(p.postActions), exitActions: list(p.exitActions),
+      answers: list(p.answers).filter(isObj).map((a, n) => ({ id: String(n + 1), text: '', goto: '', condition: '', sound: '', ...a, reply: list(a.reply), actions: list(a.actions) })),
+    }));
+    next.id = String(data.id || (wrapped && wrapped.name) || data.name || fallbackName || 'imported_dialogue').trim().replace(/\s+/g, '_') || 'imported_dialogue';
+    delete next.name;
+    splitLiteralNewlines(next);
+    if (!isBuiltinTheme(next.theme)) next.theme = 'royal_kingdom';
+    adoptProject(next);
+    setStatus(`Imported "${next.id}" (${next.pages.length} pages) — press Ctrl+S to save`);
+  }
+
+  /** File → Download JSON Project: one .json file to share; Import JSON Project opens it again */
+  function downloadJsonProject() {
+    finishInPlace();
+    try {
+      // letters, digits, _ and - only: the projects folder lists no other file names
+      const safe = projectName().replace(/[^a-zA-Z0-9_-]+/g, '_') || 'dialogue';
+      const url = URL.createObjectURL(new Blob([JSON.stringify({ name: projectName(), ...proj }, null, 2)], { type: 'application/json' }));
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${safe}.json`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setStatus(`Downloaded ${safe}.json`);
+    } catch (e) { setStatus(`Download failed: ${e.message || e}`); }
   }
 
   /** Boot-time project resolution: reopen the last project, or migrate the
@@ -2871,6 +2933,9 @@ const collapsedAnsKeys = new Set();
     switch (cmd) {
       case 'new': newDlgTab(); break;
       case 'open-project': openProjectDialog(); break;
+      case 'import-json': importJsonProject(); break;
+      case 'export-json': downloadJsonProject(); break;
+      case 'projects-folder': openProjectsFolder(); break;
       case 'save': saveProject(); break;
       case 'save-as': saveProjectAs(); break;
       case 'toggle-autosave': setAutoSave(!autoSave); break;
@@ -2896,6 +2961,7 @@ const collapsedAnsKeys = new Set();
       case 'to-hud': toWorkspace('index.html', 'the HUD editor'); break;
       case 'to-gui': toWorkspace('gui.html', 'GUI Studio'); break;
       case 'to-j2b': toWorkspace('j2b.html', 'J2B Pack Converter'); break;
+      case 'to-tt': toWorkspace('tooltip.html', 'Tooltip Studio'); break;
       case 'exit': closeWindow(); break;
     }
   }
@@ -2995,6 +3061,7 @@ const collapsedAnsKeys = new Set();
       if (b.dataset.ws === 'hud') toWorkspace('index.html', 'the HUD editor');
       else if (b.dataset.ws === 'gui') toWorkspace('gui.html', 'GUI Studio');
       else if (b.dataset.ws === 'j2b') toWorkspace('j2b.html', 'J2B Pack Converter');
+      else if (b.dataset.ws === 'tt') toWorkspace('tooltip.html', 'Tooltip Studio');
     });
 
     document.addEventListener('click', (e) => {

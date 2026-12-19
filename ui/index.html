@@ -51,13 +51,15 @@
         <div class="menu" data-menu="file">
           <button class="menu-trigger">File</button>
           <div class="menu-pop">
-            <button data-cmd="new"><span>New Project</span><kbd>Ctrl+N</kbd></button>
-            <button data-cmd="open"><span>Open Project…</span><kbd>Ctrl+O</kbd></button>
+            <button data-cmd="new"><span>New HUD Project</span><kbd>Ctrl+N</kbd></button>
+            <button data-cmd="open"><span>Open HUD Project…</span><kbd>Ctrl+O</kbd></button>
+            <button data-cmd="import-json"><span>Import JSON Project…</span></button>
+            <button data-cmd="export-json"><span>Download JSON Project</span></button>
             <div class="menu-sep"></div>
             <button data-cmd="save"><span>Save</span><kbd>Ctrl+S</kbd></button>
             <button data-cmd="save-as"><span>Save As…</span><kbd>Ctrl+Shift+S</kbd></button>
             <button data-cmd="toggle-autosave" title="Save every change of a saved project by itself (off = save with Ctrl+S)"><span>Auto Save</span><span class="menu-check" id="autosave-check"></span></button>
-            <button data-cmd="projects-folder"><span>Show Projects Folder</span></button>
+            <button data-cmd="projects-folder"><span>Show HUD Projects Folder</span></button>
             <button data-cmd="live-sync"><span>Live Sync Folder…</span></button>
             <div class="menu-sep"></div>
             <button data-cmd="import-java-hud"><span>Import Java HUD Pack (.zip)…</span></button>
@@ -435,14 +437,16 @@
   <div id="load-modal" class="kz-modal" style="display: none;">
     <div class="kz-window wide">
       <div class="kz-window-head">
-        <span>Open Project</span>
+        <span>Open HUD Project</span>
         <button class="icon-btn small" id="load-close-x" title="Close"><svg><use href="#i-close"/></svg></button>
       </div>
       <div class="kz-window-body">
         <div id="project-list"></div>
       </div>
       <div class="kz-window-foot">
-        <button id="load-cancel" class="ghost-btn">Cancel</button>
+        <button id="load-open-folder" class="ghost-btn">Open Projects Folder</button>
+        <button id="load-import-json" class="ghost-btn">Import .json…</button>
+        <button id="load-cancel" class="primary-btn">Close</button>
       </div>
     </div>
   </div>

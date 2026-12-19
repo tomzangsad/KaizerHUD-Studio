@@ -2,6 +2,64 @@
 
 > เริ่มไฟล์นี้ 2026-11-23 (ก่อนหน้านี้บันทึกอยู่ใน `HANDOFF.md` และ `docs/*.md`)
 
+## v1.2.8 (2026-12-19)
+
+### English
+
+#### Plugins Updated
+- **Updated `KaizerCore-1.1.7.jar`** and **`KaizerConverter-1.0.5.jar`** (`KaizerExtension-1.0.5.jar` and `KaizerProxy-1.0.2.jar` unchanged)
+- **Upgrade note:** update `KaizerCore 1.1.7` and `KaizerConverter 1.0.5` together, then run `/kconvert force` and restart so the new tooltip pack format takes effect.
+
+#### Tooltip Studio (TT) — new workspace
+- **Design item tooltips for Java 1.21.2+ and Bedrock in one place**: stack or freely place blocks (header, stats, lore, bars, ability cards, gems, images, panels…), start from 34 templates, and preview Java, Bedrock PC and Bedrock Mobile side by side.
+- **Live values on both editions**: `{variables}`, PlaceholderAPI and MMOItems stats, lore and abilities are drawn on the card and refresh in game.
+- **Animated icons, text and frames** on Java (no core shaders) and Bedrock, plus Pixel Studio drawing and import of tooltip style packs (`.zip`).
+- **One export** for ItemsAdder, CraftEngine, Nexo, Oraxen or a plain Java resource pack, with the Bedrock `.mcpack`, `KaizerCore/tooltips.yml` and item files for MMOItems, MythicCrucible, ExecutableItems, EcoItems or MyItems.
+
+#### Share projects between players (HUD, GUI, Dialogue and Tooltip Studio)
+- **Same File menu in all four studios**: New, Open, **Import JSON Project**, **Download JSON Project**, Save, Save As and Show Projects Folder. Send the `.json` to anyone and they can open it and keep editing.
+- **Security — shared project files can no longer run code in the app**: files with hidden web code are refused on import, you are asked before opening one from the projects folder, and the app now blocks injected scripts. Updating is recommended before opening projects from other people.
+- **Fixed — HUD Studio asks before opening another project over unsaved changes.**
+- **Fixed — an imported GUI or HUD gets its own Bedrock pack identity**, so two packs made from the same shared project are not mixed up in players' caches.
+
+#### KaizerCore 1.1.7
+- **New — `tooltips.yml`**: match items by MMOItems tier / type / id, NBT, item model, material or lore, and show them with a tooltip card or frame on Java and Bedrock.
+- **New — `/kcore tooltip [for <player>] <key> [value]`** sets a live tooltip value on the held item, whichever plugin made it.
+
+#### KaizerConverter 1.0.5 & J2B Pack Converter
+- **New — item tooltips convert to Bedrock**: 9-slice `tooltip_style` frames and full-card font tooltips, with their icon animation.
+- **Fixed — blurry or unreadable rank tags and NPC labels** wider than 32 px (`KaizerConverter`).
+- **Fixed — long item animations were cut to their first 10 frames** (`KaizerConverter`).
+- **Fixed — J2B Pack Converter now matches KaizerConverter** for furniture sinking 0.5 blocks, 2D bow pull frames, and `.bbmodel` parts missing when their group is hidden.
+
+### ภาษาไทย
+
+#### ปลั๊กอินที่อัปเดตในเวอร์ชันนี้
+- **อัปเดต `KaizerCore-1.1.7.jar`** และ **`KaizerConverter-1.0.5.jar`** (`KaizerExtension-1.0.5.jar` และ `KaizerProxy-1.0.2.jar` ใช้ตัวเดิมได้)
+- **หมายเหตุการอัปเดต:** อัปเดต `KaizerCore 1.1.7` กับ `KaizerConverter 1.0.5` คู่กัน แล้วสั่ง `/kconvert force` + รีสตาร์ทเซิร์ฟ เพื่อให้ระบบ Tooltip แบบใหม่ทำงานครบ
+
+#### Tooltip Studio (TT) — หน้าใหม่
+- **ออกแบบ Tooltip ไอเท็มสำหรับ Java 1.21.2+ และ Bedrock ในที่เดียว**: ต่อบล็อกหรือวางอิสระ (หัวข้อ, สเตตัส, ข้อความ, แถบ, การ์ดสกิล, เพชร, รูป, กล่อง ฯลฯ) มีเทมเพลตให้เริ่ม 34 แบบ และดูตัวอย่าง Java, Bedrock PC และ Bedrock Mobile พร้อมกัน
+- **ค่าสดทั้งสองฝั่ง**: `{ตัวแปร}`, PlaceholderAPI และสเตตัส / lore / สกิลของ MMOItems แสดงบนการ์ดและอัปเดตในเกม
+- **แอนิเมชันไอคอน ข้อความ และกรอบ** ทั้ง Java (ไม่ใช้ core shader) และ Bedrock พร้อมวาดเองใน Pixel Studio และนำเข้าแพ็กสไตล์ Tooltip (`.zip`)
+- **Export ครั้งเดียว** ได้ทั้ง ItemsAdder, CraftEngine, Nexo, Oraxen หรือ Java resource pack ธรรมดา พร้อม `.mcpack` ฝั่ง Bedrock, `KaizerCore/tooltips.yml` และไฟล์ไอเท็มของ MMOItems, MythicCrucible, ExecutableItems, EcoItems หรือ MyItems
+
+#### แชร์โปรเจ็คให้กันได้ (HUD, GUI, Dialogue และ Tooltip Studio)
+- **เมนู File เหมือนกันทั้ง 4 Studio**: New, Open, **Import JSON Project**, **Download JSON Project**, Save, Save As และ Show Projects Folder ส่งไฟล์ `.json` ให้ใครก็เปิดแก้ต่อได้
+- **ความปลอดภัย — ไฟล์โปรเจ็คที่แชร์กันรันโค้ดในแอปไม่ได้แล้ว**: ไฟล์ที่มีโค้ดเว็บแฝงจะถูกปฏิเสธตอน Import, ถามก่อนเปิดถ้าอยู่ในโฟลเดอร์โปรเจ็ค และแอปบล็อกสคริปต์แปลกปลอม แนะนำให้อัปเดตก่อนเปิดโปรเจ็คของคนอื่น
+- **แก้ — HUD Studio ถามก่อนเปิดโปรเจ็คอื่นทับงานที่ยังไม่เซฟ**
+- **แก้ — GUI / HUD ที่ Import มาได้รหัสแพ็ก Bedrock เป็นของตัวเอง** แพ็กที่ทำต่อจากไฟล์เดียวกันจึงไม่สลับกันในเครื่องผู้เล่น
+
+#### KaizerCore 1.1.7
+- **ใหม่ — `tooltips.yml`**: จับคู่ไอเท็มจาก tier / type / id ของ MMOItems, NBT, item model, material หรือ lore แล้วแสดงเป็นการ์ดหรือกรอบ Tooltip ทั้ง Java และ Bedrock
+- **ใหม่ — `/kcore tooltip [for <player>] <key> [value]`** ตั้งค่าสดบน Tooltip ของไอเท็มในมือ ใช้ได้กับไอเท็มจากทุกปลั๊กอิน
+
+#### KaizerConverter 1.0.5 และ J2B Pack Converter
+- **ใหม่ — แปลง Tooltip ไอเท็มไป Bedrock**: กรอบ 9-slice `tooltip_style` และ Tooltip แบบการ์ดเต็มใบ พร้อมแอนิเมชันไอคอน
+- **แก้ — ป้ายยศและป้าย NPC ที่กว้างเกิน 32 px แตกหรืออ่านไม่ออก** (`KaizerConverter`)
+- **แก้ — แอนิเมชันไอเท็มยาวถูกตัดเหลือแค่ 10 เฟรมแรก** (`KaizerConverter`)
+- **แก้ — J2B Pack Converter ทำงานตรงกับ KaizerConverter แล้ว** ทั้งเฟอร์นิเจอร์จมดิน 0.5 บล็อก, เฟรมง้างธนู 2D และชิ้นส่วน `.bbmodel` ที่หายเมื่อซ่อน Group
+
 ## v1.2.7 (2026-12-18)
 
 ### English

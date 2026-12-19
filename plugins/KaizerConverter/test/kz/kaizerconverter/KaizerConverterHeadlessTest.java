@@ -1584,6 +1584,95 @@ final class KaizerConverterHeadlessTest {
         assertFalse(acTxt.contains("524288"), "Bitmask divisor must stay < 19 bits");
     }
 
+    @Test
+    void tooltipConverterV3Handles9SliceStylesFullCardsIconAnimAndRpEngineScan(@TempDir Path temp) throws Exception {
+        // Build a zip with: 1x 9-slice tooltip_style, 1x 1x1 transparent rpai:clear (must skip), 1x 2-slice animated full card
+        Path pluginsDir = temp.resolve("plugins");
+        Path rpOut = pluginsDir.resolve("RPEngine").resolve("output");
+        Files.createDirectories(rpOut);
+        Path studioZip = rpOut.resolve("studio.zip");
+
+        BufferedImage bg = new BufferedImage(24, 24, BufferedImage.TYPE_INT_ARGB);
+        BufferedImage fr = new BufferedImage(24, 24, BufferedImage.TYPE_INT_ARGB);
+        for (int y = 0; y < 24; y++) {
+            for (int x = 0; x < 24; x++) {
+                bg.setRGB(x, y, 0xEE181024);
+                if (x < 3 || y < 3 || x >= 21 || y >= 21) fr.setRGB(x, y, 0xFFFFB428);
+            }
+        }
+        BufferedImage clearImg = new BufferedImage(1, 1, BufferedImage.TYPE_INT_ARGB);
+
+        BufferedImage s0 = new BufferedImage(200, 128, BufferedImage.TYPE_INT_ARGB);
+        for (int y = 0; y < 128; y++) {
+            for (int x = 0; x < 200; x++) {
+                boolean isIcon = x >= 10 && x < 42 && y >= 10 && y < 42;
+                s0.setRGB(x, y, isIcon ? 0xFE8C64C8 : 0xFF14101C); // alpha 254 -> role 1 -> shimmer fx 0
+            }
+        }
+        BufferedImage s1 = new BufferedImage(200, 72, BufferedImage.TYPE_INT_ARGB);
+        for (int y = 0; y < 72; y++) {
+            for (int x = 0; x < 200; x++) s1.setRGB(x, y, 0xFF14101C);
+        }
+
+        try (ZipOutputStream zos = new ZipOutputStream(Files.newOutputStream(studioZip))) {
+            putBytes(zos, "assets/kaizer/textures/gui/sprites/tooltip/legendary_background.png", CompactPngEncoder.encode(bg));
+            putBytes(zos, "assets/kaizer/textures/gui/sprites/tooltip/legendary_frame.png", CompactPngEncoder.encode(fr));
+            putStr(zos, "assets/kaizer/textures/gui/sprites/tooltip/legendary_frame.png.mcmeta",
+                    "{\"gui\":{\"scaling\":{\"type\":\"nine_slice\",\"border\":{\"left\":6,\"top\":8,\"right\":6,\"bottom\":8}}}}");
+            putBytes(zos, "assets/rpai/textures/gui/sprites/tooltip/clear_background.png", CompactPngEncoder.encode(clearImg));
+            putBytes(zos, "assets/rpai/textures/gui/sprites/tooltip/clear_frame.png", CompactPngEncoder.encode(clearImg));
+            putStr(zos, "assets/rpai/font/tooltip/c1/starfall.json",
+                    "{\"providers\":[{\"type\":\"bitmap\",\"file\":\"rpai:tooltip/c1/starfall_0.png\",\"ascent\":10,\"height\":128,\"chars\":[\"\\ue000\"]},"
+                            + "{\"type\":\"bitmap\",\"file\":\"rpai:tooltip/c1/starfall_1.png\",\"ascent\":-118,\"height\":72,\"chars\":[\"\\uf001\"]}]}");
+            putBytes(zos, "assets/rpai/textures/tooltip/c1/starfall_0.png", CompactPngEncoder.encode(s0));
+            putBytes(zos, "assets/rpai/textures/tooltip/c1/starfall_1.png", CompactPngEncoder.encode(s1));
+        }
+
+        // SourceScanner must auto-detect plugins/RPEngine/output/studio.zip
+        SourceScanner.ScanResult scan = new SourceScanner(pluginsDir, temp.resolve("input"), List.of()).scan();
+        assertTrue(scan.resourcePacks().stream().anyMatch(p -> p.sourceName().equals("RPEngine") && p.path().equals(studioZip)),
+                "SourceScanner must auto-detect RPEngine/output/studio.zip");
+
+        try (PackAssetSource src = new PackAssetSource()) {
+            src.addZip(studioZip);
+            Map<String, byte[]> zipFiles = new java.util.LinkedHashMap<>();
+            int count = kz.kaizerconverter.j2b.TooltipConverter.convert(src, new JsonArray(), zipFiles, new ReportWriter("tt-v3"));
+            assertEquals(2, count, "1 style + 1 full card (rpai:clear skipped)");
+
+            assertTrue(zipFiles.containsKey("textures/kz_tt/s01.png"));
+            assertTrue(zipFiles.containsKey("textures/kz_tt/s01.json"));
+            assertTrue(zipFiles.containsKey("textures/kz_tt/c01.png"));
+            assertTrue(zipFiles.containsKey("textures/kz_tt/a01.png"));
+
+            BufferedImage cardImg = ImageIO.read(new java.io.ByteArrayInputStream(zipFiles.get("textures/kz_tt/c01.png")));
+            assertEquals(200, cardImg.getWidth());
+            assertEquals(200, cardImg.getHeight(), "2 vertical slices 128 + 72 stitched to 200px");
+
+            BufferedImage animImg = ImageIO.read(new java.io.ByteArrayInputStream(zipFiles.get("textures/kz_tt/a01.png")));
+            assertEquals(32 * 20, animImg.getWidth(), "Horizontal 20-frame flip_book for 32x32 animated icon");
+            assertEquals(32, animImg.getHeight());
+
+            JsonObject manifest = JsonParser.parseString(new String(zipFiles.get("kaizer_tooltips.json"), StandardCharsets.UTF_8)).getAsJsonObject();
+            assertEquals(3, manifest.get("version").getAsInt());
+            assertEquals("\u00A70\u00A77", manifest.get("styleSentinel").getAsString());
+            assertEquals("\u00A70\u00A78", manifest.get("cardSentinel").getAsString());
+            assertEquals(0, manifest.getAsJsonArray("parts").size(), "Full-card font must not leak into v2 parts");
+            assertEquals(1, manifest.getAsJsonArray("styles").size());
+            assertEquals("kaizer:legendary", manifest.getAsJsonArray("styles").get(0).getAsJsonObject().get("id").getAsString());
+            assertEquals(1, manifest.getAsJsonArray("cards").size());
+            assertEquals("rpai:tooltip/c1/starfall", manifest.getAsJsonArray("cards").get(0).getAsJsonObject().get("font").getAsString());
+            assertTrue(manifest.getAsJsonArray("cards").get(0).getAsJsonObject().get("hasAnim").getAsBoolean());
+
+            JsonObject ui = JsonParser.parseString(new String(zipFiles.get("ui/ui_common.json"), StandardCharsets.UTF_8)).getAsJsonObject();
+            assertTrue(ui.has("kz_style_root"));
+            assertTrue(ui.has("kz_style_root_g"));
+            assertTrue(ui.has("kz_card_root"));
+            assertTrue(ui.has("kz_card_root_g"));
+            assertTrue(ui.has("kz_card_anim_01"));
+            assertEquals(32, ui.getAsJsonObject("kz_card_anim_01").get("frame_step").getAsInt());
+        }
+    }
+
     /** Older Geyser builds read every zip entry whose name contains "manifest.json" as the pack manifest. */
     private static void assertOnlyRootManifest(ZipFile zf) {
         zf.stream().map(ZipEntry::getName).filter(n -> n.contains("manifest.json"))

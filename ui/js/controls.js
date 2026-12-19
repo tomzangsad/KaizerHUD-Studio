@@ -1094,7 +1094,7 @@ function renderProperties() {
 
               <img id="bar-preview-img" src="${el.slicedImages[el.previewStep - 1]}" style="max-width:100%;image-rendering:pixelated;display:block" />
 
-              <div id="bar-color-overlay" style="position:absolute;top:4px;left:4px;right:4px;bottom:4px;background:${el.barColor || "#FFFFFF"};mix-blend-mode:multiply;pointer-events:none;border-radius:2px"></div>
+              <div id="bar-color-overlay" style="position:absolute;top:4px;left:4px;right:4px;bottom:4px;background:${/^#[0-9A-Fa-f]{6}$/.test(el.barColor) ? el.barColor : "#FFFFFF"};mix-blend-mode:multiply;pointer-events:none;border-radius:2px"></div>
 
             </div>
 

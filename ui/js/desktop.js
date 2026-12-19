@@ -115,6 +115,36 @@
     window.kzConfirm = function (message) { return showDialog('confirm', message); };
     window.kzPrompt = function (message, defaultValue) { return showDialog('prompt', message, defaultValue); };
 
+    // Import JSON Project (all four studios): project files are passed around by players, and a page
+    // of this program can call the desktop backend. Text that only makes sense as web code is refused.
+    const WEB_CODE = [
+        /[\s"'\/>]on(?:error|load\w*|click|dblclick|mouse\w+|pointer\w+|touch\w+|focus\w*|blur|key\w+|animation\w+|transition\w+|toggle|beforetoggle|wheel|scroll\w*|input|change|drag\w*|drop|begin|end|repeat|resize|copy|cut|paste|contextmenu|auxclick|play\w*|canplay\w*|submit|select\w*)\s*=/i,
+        /<\s*\/?\s*(?:script|iframe|object|embed|base|meta|link)[\s\/>]/i,
+        /javascript\s*:/i
+    ];
+    window.kzCheckImport = function (value) {
+        const todo = [value];
+        while (todo.length) {
+            const v = todo.pop();
+            if (typeof v === 'string') {
+                if (v.indexOf('data:image/') === 0 && /^[\w:/;,+=.-]*$/.test(v)) continue;   // a plain base64 picture
+                if (WEB_CODE.some(function (re) { return re.test(v); })) {
+                    throw new Error('the file contains web code ("' + v.slice(0, 60) + '") and was not opened');
+                }
+            } else if (v && typeof v === 'object') {
+                Object.keys(v).forEach(function (k) { todo.push(k, v[k]); });
+            }
+        }
+        return value;
+    };
+    /** Open <X> Project: the file may have been put into the projects folder by hand. Resolves false to not open it.
+        It asks instead of refusing, so nobody is locked out of a project of their own. */
+    window.kzConfirmOpen = async function (value) {
+        try { window.kzCheckImport(value); return true; } catch (err) {
+            return window.kzConfirm('This project may not be safe: ' + err.message.replace(' and was not opened', '') + '.\n\nOpen it only if you made it yourself or trust who did. Open anyway?');
+        }
+    };
+
     // Tutorial GIFs are not shipped inside the program: hide any that fail to load
     document.addEventListener('error', function (e) {
         const img = e.target;

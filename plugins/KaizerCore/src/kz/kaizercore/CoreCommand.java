@@ -108,6 +108,7 @@ final class CoreCommand implements TabExecutor {
                 sender.sendMessage(Texts.component("&aOpened Card-Deck GUI POC" + tag + "&7. Hold Sneak to close."));
             }
             case "hud" -> { return hud(sender, label, args, 1); }
+            case "tooltip", "tt" -> { return tooltipCmd(sender, label, args, admin); }
             case "minimap", "map" -> {
                 HudMap mm = plugin.hudMap();
                 if (!(sender instanceof Player p)) { sender.sendMessage(plugin.msg("players-only")); return true; }
@@ -472,6 +473,7 @@ final class CoreCommand implements TabExecutor {
                 + "&b/" + label + " hud [toggle|reload|status] &7— the Bedrock HUD (also /kzbos)\n"
                 + "&b/" + label + " minimap [on|off|status] &7— the map on the Bedrock HUD\n"
                 + "&b/" + label + " hex [test|status|mode|material|preview|reload] &7— Bedrock Hex RGB gradients\n"
+                + "&b/" + label + " tooltip [for <player>] <key> [value] &7— set live dynamic tooltip values on held item\n"
                 + "&b/" + label + " dlg <start|stop|list|reload> &7— Interactive RPG Dialogues (Java + Bedrock)\n"
                 + "&b/" + label + " addons <list|reload|info> &7— KaizerCore Addons (plugins/KaizerCore/addons/)\n"
                 + "&b/" + label + " list &7| &b/" + label + " reload\n"
@@ -482,7 +484,7 @@ final class CoreCommand implements TabExecutor {
     public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
         List<String> out = new ArrayList<>();
         if (args.length == 1 && !command.getName().equalsIgnoreCase("kzbos")) {
-            for (String s : List.of("open", "close", "addons", "mousetest", "cardtest", "dlg", "dialogue", "fov", "speed", "hud", "minimap", "trident", "hex", "list", "reload", "link", "unlink", "live")) if (s.startsWith(args[0].toLowerCase(Locale.ROOT))) out.add(s);
+            for (String s : List.of("open", "close", "addons", "mousetest", "cardtest", "tooltip", "dlg", "dialogue", "fov", "speed", "hud", "minimap", "trident", "hex", "list", "reload", "link", "unlink", "live")) if (s.startsWith(args[0].toLowerCase(Locale.ROOT))) out.add(s);
         } else if (args.length == 2 && args[0].equalsIgnoreCase("cardtest")) {
             for (String s : List.of("clean", "window")) if (s.startsWith(args[1].toLowerCase(Locale.ROOT))) out.add(s);
         } else if (args.length == 2 && (args[0].equalsIgnoreCase("addons") || args[0].equalsIgnoreCase("addon"))) {
@@ -529,6 +531,70 @@ final class CoreCommand implements TabExecutor {
             if (sender.hasPermission("kaizerui.admin")) for (Player p : Bukkit.getOnlinePlayers()) out.add(p.getName());
         }
         return out;
+    }
+
+    private boolean tooltipCmd(CommandSender sender, String label, String[] args, boolean admin) {
+        if (!admin) { sender.sendMessage(plugin.msg("no-permission")); return true; }
+        Player target;
+        int idx = 1;
+        if (args.length >= 3 && args[1].equalsIgnoreCase("for")) {
+            target = Bukkit.getPlayerExact(args[2]);
+            if (target == null) {
+                sender.sendMessage(Texts.component("&cPlayer not found: &f" + args[2]));
+                return true;
+            }
+            idx = 3;
+        } else if (sender instanceof Player p) {
+            target = p;
+        } else {
+            sender.sendMessage(Texts.component("&7Usage: &f/" + label + " tooltip for <player> <key> [value]"));
+            return true;
+        }
+        org.bukkit.inventory.ItemStack hand = target.getInventory().getItemInMainHand();
+        if (hand.getType().isAir() || hand.getItemMeta() == null) {
+            sender.sendMessage(Texts.component("&c" + target.getName() + " is not holding an item."));
+            return true;
+        }
+        org.bukkit.inventory.meta.ItemMeta meta = hand.getItemMeta();
+        org.bukkit.persistence.PersistentDataContainer pdc = meta.getPersistentDataContainer();
+        if (args.length <= idx) {
+            StringBuilder sb = new StringBuilder("&7Tooltip values on held item:");
+            int count = 0;
+            for (org.bukkit.NamespacedKey nk : pdc.getKeys()) {
+                if ("kaizercore".equals(nk.getNamespace()) && nk.getKey().startsWith("tt_")) {
+                    String k = nk.getKey().substring(3);
+                    String v = pdc.get(nk, org.bukkit.persistence.PersistentDataType.STRING);
+                    sb.append("\n&8• &b").append(k).append("&7 = &f").append(v == null ? "" : v);
+                    count++;
+                }
+            }
+            if (count == 0) sb.append(" &8(none)");
+            sender.sendMessage(Texts.component(sb.toString()));
+            return true;
+        }
+        String rawKey = args[idx].toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9_\\-]", "");
+        if (rawKey.isEmpty()) {
+            sender.sendMessage(Texts.component("&cInvalid tooltip key."));
+            return true;
+        }
+        org.bukkit.NamespacedKey nk = new org.bukkit.NamespacedKey("kaizercore", "tt_" + rawKey);
+        if (args.length == idx + 1) {
+            pdc.remove(nk);
+            hand.setItemMeta(meta);
+            target.updateInventory();
+            sender.sendMessage(Texts.component("&eRemoved tooltip value &f" + rawKey + "&e from &f" + target.getName() + "&e's item."));
+        } else {
+            StringBuilder val = new StringBuilder();
+            for (int i = idx + 1; i < args.length; i++) {
+                if (i > idx + 1) val.append(' ');
+                val.append(args[i]);
+            }
+            pdc.set(nk, org.bukkit.persistence.PersistentDataType.STRING, val.toString());
+            hand.setItemMeta(meta);
+            target.updateInventory();
+            sender.sendMessage(Texts.component("&aSet tooltip value &b" + rawKey + " &7= &f" + val + "&a on &f" + target.getName() + "&a's item."));
+        }
+        return true;
     }
 
     /** "ns=signature, ..." for every GUI set */

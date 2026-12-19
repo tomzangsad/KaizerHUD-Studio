@@ -1135,3 +1135,76 @@ body.is-busy #sb-dot {
 .tt-canvas-wrap canvas { image-rendering: pixelated; flex-shrink: 0; }
 .tt-sample-list { max-height: 220px; }
 .tt-form select { height: 22px; font-size: 11px; }
+
+
+/* ══════════════ Tooltip Studio v3 Designer ══════════════ */
+.tt-top-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+  padding: 6px 8px;
+  background: var(--s-2);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+}
+.tt-export-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.tt-target-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--ink-dim);
+}
+.tt-target-label select {
+  height: 24px;
+  font-size: 11.5px;
+  padding: 0 6px;
+}
+.tt-side-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 0;
+  flex: 1;
+}
+.tt-side-panel[hidden], .tt-mode-form[hidden] { display: none !important; }
+.tt-preset-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.tt-form-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding-top: 2px;
+}
+.tt-form input[type="color"] {
+  height: 24px;
+  width: 100%;
+  padding: 1px 2px;
+  cursor: pointer;
+}
+.tt-form input[type="file"] {
+  font-size: 10.5px;
+  width: 100%;
+}
+.tt-card-thumb {
+  width: 44px;
+  height: 44px;
+  object-fit: contain;
+  image-rendering: pixelated;
+  background: #14101c;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  flex-shrink: 0;
+}

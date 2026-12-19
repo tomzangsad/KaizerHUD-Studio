@@ -81,6 +81,7 @@ pub fn build_atlases(
 
     let mut decoded_frames: HashMap<String, RgbaImage> = HashMap::new();
     let mut decoded_strip_frames: HashMap<String, Vec<RgbaImage>> = HashMap::new();
+    let mut raw_passthrough_raw: Vec<(String, u32, u32, Vec<u8>)> = Vec::new();
     let mut raw_passthrough: HashMap<String, (u32, u32, Vec<u8>)> = HashMap::new();
     let mut animated_strips: BTreeMap<String, AnimatedStrip> = BTreeMap::new();
 
@@ -109,11 +110,12 @@ pub fn build_atlases(
             continue;
         };
 
-        // Ultra-fast path: single-texture model with no `.mcmeta` -> read PNG IHDR dimensions in O(1) without decoding/re-encoding!
+        // Fast path: single-texture model with no `.mcmeta` -> keep native dimensions and batch-optimize
+        // PNG bytes losslessly (indexed palette + optimal deflate, keeping whichever is smaller).
         if !needs_rgba.contains(tex_ref) && !vfs.has_texture_mcmeta(tex_ref) {
             if let Some((w, h)) = png_dimensions_fast(bytes) {
                 if w > 0 && h > 0 && w <= MAX_SINGLE_TEX_DIM && h <= MAX_SINGLE_TEX_DIM * 16 {
-                    raw_passthrough.insert(tex_ref.clone(), (w, h, bytes.to_vec()));
+                    raw_passthrough_raw.push((tex_ref.clone(), w, h, bytes.to_vec()));
                     continue;
                 }
             }
@@ -184,6 +186,14 @@ pub fn build_atlases(
             decoded_frames.insert(tex_ref.clone(), frame0);
         } else {
             decoded_frames.insert(tex_ref.clone(), rgba);
+        }
+    }
+
+    // Batch-optimize single-native PNGs on all CPU cores (100% lossless: keeps original if already smaller).
+    if !raw_passthrough_raw.is_empty() {
+        let optimized = optimize_png_bytes_batch(&raw_passthrough_raw);
+        for ((tex_ref, w, h, _), best_bytes) in raw_passthrough_raw.into_iter().zip(optimized) {
+            raw_passthrough.insert(tex_ref, (w, h, best_bytes));
         }
     }
 
@@ -569,8 +579,10 @@ pub fn build_atlases(
 /// Preserves every frame of the primary (longest) animation without skipping short-duration frames
 /// when secondary strips have coprime periods; repeated ticks share deduplicated PNG files.
 fn compute_combined_timeline(strips: &[&AnimatedStrip]) -> (Vec<Vec<usize>>, u32) {
-    const MAX_LCM_STEPS: u32 = 64;
-    const MAX_TIMELINE_STEPS: u32 = 64;
+    // Keep baked animated sheets compact on Bedrock (matches KaizerConverter's 10-frame cap)
+    // while evenly sampling across the full loop duration when strips exceed 10 steps.
+    const MAX_LCM_STEPS: u32 = 10;
+    const MAX_TIMELINE_STEPS: u32 = 10;
     let mut expanded: Vec<Vec<usize>> = Vec::with_capacity(strips.len());
     let mut step_gcd: u32 = 0;
 
@@ -607,11 +619,11 @@ fn compute_combined_timeline(strips: &[&AnimatedStrip]) -> (Vec<Vec<usize>>, u32
     }
 
     // Use full LCM when compact; otherwise lock to the primary (longest) strip's exact cycle
-    // so short frames (e.g. time=2 on flapping wings) are NEVER stepped over!
+    // and let the uniform step downsampler below cover the full loop in <= MAX_TIMELINE_STEPS frames.
     let loop_ticks = if (lcm_ticks / base_step).max(1) <= MAX_LCM_STEPS {
         lcm_ticks
     } else {
-        max_strip_ticks.min(MAX_TIMELINE_STEPS * base_step)
+        max_strip_ticks
     };
     let raw_steps = (loop_ticks / base_step).max(1);
     let (step_ticks, num_steps) = if raw_steps > MAX_TIMELINE_STEPS {
@@ -869,6 +881,38 @@ fn bake_frame_combos(
     timeline.iter().map(|c| combo_to_path[c].clone()).collect()
 }
 
+/// Losslessly re-encode a PNG through [`encode_rgba_png`] (indexed palette + optimal deflate)
+/// and return whichever byte buffer is strictly smaller. Tiny PNGs (<= 512 B) are kept as-is.
+pub fn optimize_png_bytes(bytes: &[u8]) -> Vec<u8> {
+    if bytes.len() <= 512 {
+        return bytes.to_vec();
+    }
+    if let Ok(img) = image::load_from_memory(bytes) {
+        let rgba = img.to_rgba8();
+        if let Some(encoded) = encode_rgba_png(&rgba) {
+            if encoded.len() < bytes.len() {
+                return encoded;
+            }
+        }
+    }
+    bytes.to_vec()
+}
+
+fn optimize_png_bytes_batch(items: &[(String, u32, u32, Vec<u8>)]) -> Vec<Vec<u8>> {
+    let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).clamp(1, 16);
+    if items.len() < 2 || threads == 1 {
+        return items.iter().map(|(_, _, _, b)| optimize_png_bytes(b)).collect();
+    }
+    let chunk = items.len().div_ceil(threads);
+    std::thread::scope(|s| {
+        let handles: Vec<_> = items
+            .chunks(chunk)
+            .map(|part| s.spawn(move || part.iter().map(|(_, _, _, b)| optimize_png_bytes(b)).collect::<Vec<_>>()))
+            .collect();
+        handles.into_iter().flat_map(|h| h.join().unwrap_or_default()).collect()
+    })
+}
+
 /// [`encode_rgba_png`] for many images on all CPU cores; results keep the input order.
 pub fn encode_rgba_pngs(imgs: &[RgbaImage]) -> Vec<Option<Vec<u8>>> {
     let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).clamp(1, 16);
@@ -1106,10 +1150,12 @@ pub fn bake_2d_animated_frames(
 
     let step_ticks: u32;
     if meta.interpolate && key_seq.len() >= 2 && key_seq.iter().any(|&(_, t)| t >= 4) {
+        const MAX_2D_INTERP_STEPS: u32 = 10;
         let total_ticks: u32 = key_seq.iter().map(|&(_, t)| t).sum::<u32>().max(1);
-        let desired_steps = (total_ticks / 2).clamp(key_seq.len() as u32, 64);
+        let min_steps = (key_seq.len() as u32).clamp(2, MAX_2D_INTERP_STEPS);
+        let desired_steps = (total_ticks / 2).clamp(min_steps, MAX_2D_INTERP_STEPS);
         step_ticks = (total_ticks / desired_steps).max(1);
-        let steps = (total_ticks / step_ticks).clamp(2, 64);
+        let steps = (total_ticks / step_ticks).clamp(2, MAX_2D_INTERP_STEPS);
 
         // Build cumulative tick offsets for keyframe lookup
         let mut cum: Vec<u32> = Vec::with_capacity(key_seq.len() + 1);
@@ -1298,5 +1344,55 @@ mod encode_bench {
         let b = encode_indexed_png(&img).unwrap();
         let ix = t.elapsed();
         eprintln!("truecolor {:?} ({} B)   indexed {:?} ({} B)", tc, a.len(), ix, b.len());
+    }
+
+    #[test]
+    fn caps_long_animation_timeline_to_10_and_samples_full_loop() {
+        let frames: Vec<Vec<u8>> = (0..32).map(|i| vec![i as u8]).collect();
+        let meta = AnimationMeta {
+            frametime: 1,
+            frame_ticks: (0..32).map(|i| (i, 1u32)).collect(),
+            interpolate: false,
+            frame_width: Some(16),
+            frame_height: Some(16),
+        };
+        let strip = AnimatedStrip {
+            tex_ref: "ns:item/long_anim".into(),
+            frame_width: 16,
+            frame_height: 16,
+            frames,
+            meta,
+        };
+        let (timeline, step_ticks) = compute_combined_timeline(&[&strip]);
+        assert!(timeline.len() <= 10, "expected <= 10 frames, got {}", timeline.len());
+        assert!(step_ticks >= 3, "expected downsampled step_ticks >= 3, got {}", step_ticks);
+        // Must sample across the full 32-frame cycle (not truncated to frames 0..9)
+        let max_sampled = timeline.iter().map(|c| c[0]).max().unwrap_or(0);
+        assert!(max_sampled >= 24, "expected full-loop sampling, max frame index was {}", max_sampled);
+    }
+
+    #[test]
+    fn optimize_png_bytes_shrinks_bloated_rgba_losslessly() {
+        let mut img = RgbaImage::new(64, 64);
+        for (x, y, p) in img.enumerate_pixels_mut() {
+            *p = if (x + y) % 2 == 0 { Rgba([20, 120, 220, 255]) } else { Rgba([0, 0, 0, 0]) };
+        }
+        // Encode with Fast/NoFilter RGBA8 (typical raw export from image editors)
+        let mut bloated = Vec::new();
+        let enc = PngEncoder::new_with_quality(&mut bloated, CompressionType::Fast, FilterType::NoFilter);
+        enc.write_image(img.as_raw(), 64, 64, ExtendedColorType::Rgba8).unwrap();
+
+        let opt = optimize_png_bytes(&bloated);
+        assert!(opt.len() <= bloated.len(), "optimized PNG must never be larger");
+        assert!(opt.len() < bloated.len(), "expected lossless indexed savings ({} vs {})", opt.len(), bloated.len());
+        let decoded = image::load_from_memory(&opt).unwrap().to_rgba8();
+        assert_eq!(decoded.dimensions(), (64, 64));
+        for (a, b) in img.pixels().zip(decoded.pixels()) {
+            if a[3] == 0 {
+                assert_eq!(b[3], 0);
+            } else {
+                assert_eq!(a, b);
+            }
+        }
     }
 }

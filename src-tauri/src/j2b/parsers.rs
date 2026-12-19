@@ -469,10 +469,19 @@ fn discover_modern_items(
         } else {
             // Custom namespace item_model (e.g. `myns:ruby_sword`) attaches via `minecraft:item_model`.
             // Prefer exact plugin-configured material (e.g. CraftEngine/Nexo/IA/Oraxen YAML),
+            // then infer `minecraft:bow` from `using_item` + `use_duration` (when not a crossbow),
             // then CraftEngine `item.default-material` (e.g. `minecraft:nether_brick`), else `minecraft:paper`.
             known_base_by_model
                 .get(&full_model_id.to_ascii_lowercase())
                 .cloned()
+                .or_else(|| {
+                    let s = root_model.to_string();
+                    if s.contains("use_duration") && !s.contains("charge_type") && !s.contains("crossbow/pull") {
+                        Some("minecraft:bow".to_string())
+                    } else {
+                        None
+                    }
+                })
                 .or_else(|| ce_default_material.map(|s| s.to_string()))
                 .unwrap_or_else(|| "minecraft:paper".to_string())
         };
@@ -597,12 +606,23 @@ fn walk_item_model_tree(
                     .collect();
                 sorted.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
 
+                let has_fallback = node.get("fallback").is_some();
                 for (idx_i, (threshold, child)) in sorted.into_iter().enumerate() {
                     if matches!(prop, "use_duration" | "crossbow/pull") {
-                        let tag = match idx_i {
-                            0 => "pulling_0",
-                            1 => "pulling_1",
-                            _ => "pulling_2",
+                        // In Minecraft 1.21.4+ bow/crossbow definitions, `fallback` is `pulling_0`,
+                        // `entries[0]` (threshold ~0.65) is `pulling_1`, and `entries[1]` (~0.9) is `pulling_2`.
+                        let tag = if has_fallback {
+                            if threshold >= 0.85 || idx_i >= 1 {
+                                "pulling_2"
+                            } else {
+                                "pulling_1"
+                            }
+                        } else {
+                            match idx_i {
+                                0 => "pulling_0",
+                                1 => "pulling_1",
+                                _ => "pulling_2",
+                            }
                         };
                         walk_item_model_tree(
                             vfs,

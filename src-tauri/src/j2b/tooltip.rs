@@ -22,6 +22,17 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 /// the codes Geyser and the client put in front of it are letters (white `f`, rarity `b/d/e`, italic `o`,
 /// reset `r`), which the decoder strips before reading the header at fixed byte offsets.
 pub const SENTINEL: &str = "§0§9§0§9";
+/// Invisible 9-slice `tooltip_style` marker (`§0§7§X§Y`, codes `01..99`) for live dynamic-text Bedrock frames.
+pub const STYLE_SENTINEL: &str = "§0§7";
+/// Invisible full-card PNG tooltip marker (`§0§8§X§Y`, codes `01..99`) for static RPG/Shop cards + icon flipbooks.
+pub const CARD_SENTINEL: &str = "§0§8";
+/// Invisible Mode C Dynamic RPG Stat Card marker (`§0§6§X§Y`, `00` = built-in dark gold frame, `01..99` = custom style).
+pub const RPG_SENTINEL: &str = "§0§6";
+const MAX_STYLES: usize = 99;
+const MAX_CARDS: usize = 99;
+const CARD_ANIM_FRAMES: u32 = 20;
+const CARD_ANIM_FPS: u32 = 12;
+const MOBILE_CARD_MAX_H: f32 = 200.0;
 const SENTINEL_BYTES: usize = 12;
 /// 2 digit codes (`§` + digit) per row = 6 UTF-8 bytes.
 const ROW_BYTES: usize = 6;
@@ -33,6 +44,8 @@ const STRIP_CODES: &str = "abcdefghijklmnopqrstuvwxyz";
 pub const TEX_DIR: &str = "textures/kz_tt";
 pub const MANIFEST_PATH: &str = "kaizer_tooltips.json";
 pub const UI_COMMON_PATH: &str = "ui/ui_common.json";
+pub const UI_HUD_PATH: &str = "ui/hud_screen.json";
+const HUD_OWNED_KEYS: &[&str] = &["item_name_text_root", "item_name_text"];
 const MAX_PARTS: usize = 63;
 pub const MAX_ROWS: u32 = 48;
 /// Keys this module owns inside `ui/ui_common.json` (removed before a re-merge).
@@ -49,6 +62,12 @@ const OWNED_KEYS: &[&str] = &[
     "kz_tt_row_g",
     "kz_tt_text_g",
     "kz_tt_bg_g",
+    "kz_style_root",
+    "kz_style_root_g",
+    "kz_card_root",
+    "kz_card_root_g",
+    "kz_rpg_root",
+    "kz_rpg_root_g",
 ];
 
 // Java 1.20+ tooltip colours (`TooltipRenderUtil`): background 0xF0100010, frame gradient 0x505000FF -> 0x5028007F.
@@ -70,6 +89,211 @@ pub struct TooltipPartCfg {
     #[serde(default)]
     pub role: String,
 }
+
+/// User-designed 9-slice `tooltip_style` frame created in the KaizerStudio Tooltip Designer.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CustomStyleSpec {
+    pub id: String,
+    #[serde(default = "d_style_bg")]
+    pub bg_hex: String,
+    #[serde(default = "d_style_border")]
+    pub border_hex: String,
+    #[serde(default = "d_style_accent")]
+    pub accent_hex: String,
+    #[serde(default = "d_style_border_px")]
+    pub border_px: u32,
+    #[serde(default = "d_style_pad")]
+    pub pad_x: u32,
+    #[serde(default = "d_style_pad")]
+    pub pad_y: u32,
+    #[serde(default = "d_style_size")]
+    pub width: u32,
+    #[serde(default = "d_style_size")]
+    pub height: u32,
+    /// Optional uploaded custom PNG (base64 or data URL); if omitted, generated from colors above.
+    #[serde(default)]
+    pub png_b64: Option<String>,
+}
+
+/// Dynamic live text overlay drawn on top of a Full-Card PNG (Java bitmap font + Bedrock JSON UI label).
+/// Supports `{key}` placeholders resolved via `/kcore tooltip`, MMOItems NBT, and PlaceholderAPI (`%...%`).
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct CardOverlaySpec {
+    pub template: String,
+    #[serde(default)]
+    pub defaults: BTreeMap<String, String>,
+    #[serde(default)]
+    pub x: i32,
+    #[serde(default)]
+    pub y: i32,
+    #[serde(default)]
+    pub width: u32,
+    #[serde(default = "d_ov_scale")]
+    pub scale: u8,
+    #[serde(default = "d_ov_color")]
+    pub color: String,
+    #[serde(default)]
+    pub bold: bool,
+    #[serde(default)]
+    pub align: String,
+}
+
+fn d_ov_scale() -> u8 { 1 }
+fn d_ov_color() -> String { "#ffffff".into() }
+fn d_card_res() -> u8 { 1 }
+
+/// Single MMOItems ability entry (`ability1`, `ability2`, ...) exported under `base.ability:`.
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct MmoAbilityExportSpec {
+    #[serde(default)]
+    pub ability_type: String,
+    #[serde(default)]
+    pub mode: String,
+    #[serde(default)]
+    pub cooldown: Option<f64>,
+    #[serde(default)]
+    pub mana: Option<f64>,
+    #[serde(default)]
+    pub damage: Option<f64>,
+}
+
+/// Optional RPG plugin custom item YAML definition exported alongside the tooltip bundle
+/// (`MMOItems`, `MythicCrucible`, `ExecutableItems`, `EcoItems`, or `MyItems`).
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct MmoItemExportSpec {
+    #[serde(default)]
+    pub enabled: bool,
+    /// Target RPG item plugin: `"mmoitems"` (default), `"crucible"`, `"executableitems"`, `"ecoitems"`, `"myitems"`.
+    #[serde(default)]
+    pub plugin: String,
+    #[serde(default)]
+    pub item_type: String,
+    #[serde(default)]
+    pub item_id: String,
+    #[serde(default)]
+    pub tier: String,
+    #[serde(default)]
+    pub display_name: String,
+    #[serde(default)]
+    pub required_level: Option<u32>,
+    #[serde(default)]
+    pub attack_damage: Option<f64>,
+    #[serde(default)]
+    pub crit_chance: Option<f64>,
+    #[serde(default)]
+    pub attack_speed: Option<f64>,
+    #[serde(default)]
+    pub max_health: Option<f64>,
+    #[serde(default)]
+    pub lore: Vec<String>,
+    #[serde(default)]
+    pub abilities: Vec<MmoAbilityExportSpec>,
+    #[serde(default)]
+    pub ability_type: String,
+    #[serde(default)]
+    pub ability_mode: String,
+    #[serde(default)]
+    pub ability_cooldown: Option<f64>,
+    #[serde(default)]
+    pub ability_mana: Option<f64>,
+    #[serde(default)]
+    pub ability_damage: Option<f64>,
+}
+
+/// User-designed Full-Card PNG tooltip created in the KaizerStudio Tooltip Designer.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CustomCardSpec {
+    pub id: String,
+    #[serde(default)]
+    pub font: String,
+    /// Base64 PNG (or `data:image/png;base64,...`) rendered from the Designer canvas or imported.
+    pub png_b64: String,
+    /// Optional FX mode applied to `fx_rect`: `"none"|"shimmer"|"pulse"|"sparkle"|"hue"|"flicker"`.
+    #[serde(default)]
+    pub fx_mode: String,
+    /// Optional icon bounding box `[x, y, w, h]` inside the card for automatic `alpha 240..254` animation baking.
+    #[serde(default)]
+    pub fx_rect: Option<[u32; 4]>,
+    /// Optional Minecraft base material (e.g. `NETHERITE_SWORD`, `DIAMOND_HELMET`) used when exporting plugin item YAMLs.
+    #[serde(default)]
+    pub material: String,
+    /// Optional Java `item_model` (e.g. `myns:starfall_sword`) bound to this card.
+    #[serde(default)]
+    pub item_model: String,
+    /// Optional live dynamic text overlays drawn over blank slots on the card PNG.
+    #[serde(default)]
+    pub overlays: Vec<CardOverlaySpec>,
+    /// Pixel density scale of `png_b64` (`1` = 1x native GUI pixels, `2` = 2x Retina/HD for crisp 64x64 custom icons).
+    #[serde(default = "d_card_res")]
+    pub res_scale: u8,
+    /// Optional MMOItems custom item YAML export config (`plugins/MMOItems/item/<type>.yml`).
+    #[serde(default)]
+    pub mmo_item: Option<MmoItemExportSpec>,
+    /// Optional pre-rendered animation frames (base64 PNGs) when using animated imported style packs on outer/inner frames.
+    #[serde(default)]
+    pub anim_frames_b64: Vec<String>,
+    /// Minecraft tick duration per animation frame (`frametime` from `.png.mcmeta`, default `2`).
+    #[serde(default)]
+    pub anim_frametime: u32,
+}
+
+/// Declarative rule serialized to `plugins/KaizerCore/tooltips.yml`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TooltipRuleSpec {
+    pub name: String,
+    #[serde(default)]
+    pub mmoitems_tier: String,
+    #[serde(default)]
+    pub mmoitems_type: String,
+    #[serde(default)]
+    pub mmoitems_id: String,
+    #[serde(default)]
+    pub nbt_key: String,
+    #[serde(default)]
+    pub nbt_value: String,
+    #[serde(default)]
+    pub item_model: String,
+    #[serde(default)]
+    pub material: String,
+    #[serde(default)]
+    pub lore_contains: String,
+    /// `"style"` (Mode A), `"card"` (Mode B), or `"rpg-card"` (Mode C).
+    #[serde(default = "d_rule_mode")]
+    pub output_mode: String,
+    #[serde(default)]
+    pub style: String,
+    #[serde(default)]
+    pub card: String,
+    #[serde(default = "d_style_accent")]
+    pub accent: String,
+    #[serde(default = "d_stars")]
+    pub stars: u8,
+    #[serde(default)]
+    pub stats: Vec<String>,
+    #[serde(default)]
+    pub badge_left: String,
+    #[serde(default)]
+    pub badge_right: String,
+    #[serde(default = "d_true")]
+    pub preserve_lore: bool,
+    #[serde(default = "d_true")]
+    pub apply_to_java: bool,
+}
+
+fn d_style_bg() -> String { "#14101C".into() }
+fn d_style_border() -> String { "#3E2F54".into() }
+fn d_style_accent() -> String { "#FFAA00".into() }
+fn d_style_border_px() -> u32 { 4 }
+fn d_style_pad() -> u32 { 8 }
+fn d_style_size() -> u32 { 24 }
+fn d_rule_mode() -> String { "style".into() }
+fn d_stars() -> u8 { 5 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -114,6 +338,15 @@ pub struct TooltipConfig {
     /// In-game diagnostics: always show the card and print what Bedrock received (`§` removed so codes are visible).
     #[serde(default)]
     pub debug: bool,
+    /// User-designed 9-slice `tooltip_style` frames from the Studio Designer.
+    #[serde(default)]
+    pub custom_styles: Vec<CustomStyleSpec>,
+    /// User-designed Full-Card PNG tooltips from the Studio Designer.
+    #[serde(default)]
+    pub custom_cards: Vec<CustomCardSpec>,
+    /// Declarative `plugins/KaizerCore/tooltips.yml` rules (MMOItems / MythicMobs / ItemsAdder / Vanilla).
+    #[serde(default)]
+    pub rules: Vec<TooltipRuleSpec>,
 }
 
 fn d_true() -> bool {
@@ -157,6 +390,9 @@ impl Default for TooltipConfig {
             touch_offset: d_touch(),
             parts: Vec::new(),
             debug: false,
+            custom_styles: Vec::new(),
+            custom_cards: Vec::new(),
+            rules: Vec::new(),
         }
     }
 }
@@ -1265,6 +1501,7 @@ pub fn remove_from_pack(rp: &mut indexmap::IndexMap<String, Vec<u8>>) {
             for k in OWNED_KEYS {
                 obj.remove(*k);
             }
+            obj.retain(|k, _| !k.starts_with("kz_card_anim_"));
             if obj.keys().all(|k| k == "namespace") {
                 rp.shift_remove(UI_COMMON_PATH);
             } else if let Ok(b) = serde_json::to_vec_pretty(&Value::Object(obj)) {
@@ -1272,32 +1509,1249 @@ pub fn remove_from_pack(rp: &mut indexmap::IndexMap<String, Vec<u8>>) {
             }
         }
     }
+    if let Some(bytes) = rp.get(UI_HUD_PATH) {
+        if let Ok(Value::Object(mut obj)) = serde_json::from_slice::<Value>(bytes) {
+            for k in HUD_OWNED_KEYS {
+                obj.remove(*k);
+            }
+            if obj.keys().all(|k| k == "namespace") {
+                rp.shift_remove(UI_HUD_PATH);
+            } else if let Ok(b) = serde_json::to_vec_pretty(&Value::Object(obj)) {
+                rp.insert(UI_HUD_PATH.into(), b);
+            }
+        }
+    }
+}
+
+/* ───────────────────── Mode A: 9-Slice tooltip_style & Mode B: Full-Card PNG ───────────────────── */
+
+#[derive(Debug, Clone)]
+pub struct BakedTooltipStyle {
+    pub id: String,
+    pub code: String,
+    pub width: u32,
+    pub height: u32,
+    pub border: [u32; 4], // [left, top, right, bottom]
+    pub pad_x: u32,
+    pub pad_y: u32,
+    pub png: Vec<u8>,
+}
+
+#[derive(Debug, Clone)]
+pub struct BakedCardAnim {
+    pub bbox: [u32; 4], // [x, y, w, h]
+    pub frames: u32,
+    pub fps: u32,
+    pub strip_png: Vec<u8>,
+}
+
+#[derive(Debug, Clone)]
+pub struct BakedTooltipCard {
+    pub id: String,
+    pub font: String,
+    pub code: String,
+    pub width: u32,
+    pub height: u32,
+    pub png: Vec<u8>,
+    pub anim: Option<BakedCardAnim>,
+    pub material: String,
+    pub item_model: String,
+    pub overlays: Vec<CardOverlaySpec>,
+    pub res_scale: u8,
+    pub anim_frames: Vec<Vec<u8>>,
+    pub anim_frametime: u32,
+}
+
+fn digit_marker(sentinel: &str, code: &str) -> String {
+    let mut s = String::from(sentinel);
+    for ch in code.chars() {
+        s.push('§');
+        s.push(ch);
+    }
+    s
+}
+
+fn parse_nineslice_border(vfs: &PackVfs, png_path: &str, w: u32, h: u32) -> [u32; 4] {
+    let mcmeta = format!("{}.mcmeta", png_path);
+    if let Some(bytes) = vfs.get(&mcmeta) {
+        if let Ok(val) = serde_json::from_slice::<Value>(bytes) {
+            if let Some(b) = val.pointer("/gui/scaling/border") {
+                if let Some(n) = b.as_u64() {
+                    let v = (n as u32).clamp(1, (w.min(h) / 2).max(1));
+                    return [v, v, v, v];
+                }
+                if let Some(o) = b.as_object() {
+                    let l = o.get("left").and_then(|v| v.as_u64()).unwrap_or(4) as u32;
+                    let t = o.get("top").and_then(|v| v.as_u64()).unwrap_or(4) as u32;
+                    let r = o.get("right").and_then(|v| v.as_u64()).unwrap_or(l as u64) as u32;
+                    let bt = o.get("bottom").and_then(|v| v.as_u64()).unwrap_or(t as u64) as u32;
+                    let max_x = (w / 2).max(1);
+                    let max_y = (h / 2).max(1);
+                    return [l.clamp(1, max_x), t.clamp(1, max_y), r.clamp(1, max_x), bt.clamp(1, max_y)];
+                }
+            }
+        }
+    }
+    let def = (w.min(h) / 3).clamp(2, 12);
+    [def, def, def, def]
+}
+
+fn has_visible_pixels(img: &RgbaImage) -> bool {
+    img.pixels().any(|p| p[3] > 8)
+}
+
+/// Auto-discover Java 1.21.2+ `tooltip_style` 9-slice sprites
+/// (`assets/<ns>/textures/gui/sprites/tooltip/<id>_{background,frame}.png`).
+pub fn discover_tooltip_styles(vfs: &PackVfs) -> Vec<BakedTooltipStyle> {
+    let mut pairs: BTreeMap<String, (Option<String>, Option<String>)> = BTreeMap::new();
+    for (path, _) in vfs.iter() {
+        let low = path.to_ascii_lowercase();
+        if !low.starts_with("assets/") || !low.ends_with(".png") {
+            continue;
+        }
+        let Some(rest) = path.strip_prefix("assets/") else { continue };
+        let Some((ns, sub)) = rest.split_once("/textures/gui/sprites/tooltip/") else { continue };
+        if let Some(stem) = sub.strip_suffix("_background.png") {
+            if !stem.is_empty() {
+                pairs.entry(format!("{}:{}", ns, stem)).or_default().0 = Some(path.to_string());
+            }
+        } else if let Some(stem) = sub.strip_suffix("_frame.png") {
+            if !stem.is_empty() {
+                pairs.entry(format!("{}:{}", ns, stem)).or_default().1 = Some(path.to_string());
+            }
+        }
+    }
+
+    let mut out = Vec::new();
+    for (style_id, (bg_opt, fr_opt)) in pairs {
+        if out.len() >= MAX_STYLES {
+            break;
+        }
+        let bg_img = bg_opt
+            .as_deref()
+            .and_then(|p| vfs.get(p))
+            .and_then(|b| image::load_from_memory(b).ok())
+            .map(|i| i.to_rgba8());
+        let fr_img = fr_opt
+            .as_deref()
+            .and_then(|p| vfs.get(p))
+            .and_then(|b| image::load_from_memory(b).ok())
+            .map(|i| i.to_rgba8());
+
+        let Some((w, h)) = bg_img
+            .as_ref()
+            .map(|i| i.dimensions())
+            .or_else(|| fr_img.as_ref().map(|i| i.dimensions()))
+        else {
+            continue;
+        };
+        if w == 0 || h == 0 {
+            continue;
+        }
+        let mut combined = RgbaImage::new(w, h);
+        if let Some(bg) = &bg_img {
+            for (x, y, px) in bg.enumerate_pixels() {
+                if x < w && y < h && px[3] > 0 {
+                    *combined.get_pixel_mut(x, y) = *px;
+                }
+            }
+        }
+        if let Some(fr) = &fr_img {
+            let src = if fr.dimensions() == (w, h) {
+                std::borrow::Cow::Borrowed(fr)
+            } else {
+                std::borrow::Cow::Owned(imageops::resize(fr, w, h, imageops::FilterType::Nearest))
+            };
+            for (x, y, px) in src.enumerate_pixels() {
+                if x < w && y < h && px[3] > 0 {
+                    blend_over(combined.get_pixel_mut(x, y), px.0);
+                }
+            }
+        }
+        // Skip transparent clear placeholders such as `rpai:clear` (1x1 transparent)
+        if !has_visible_pixels(&combined) || (w <= 2 && h <= 2) {
+            continue;
+        }
+        let meta_src = fr_opt.as_deref().or(bg_opt.as_deref()).unwrap_or("");
+        let border = parse_nineslice_border(vfs, meta_src, w, h);
+        let pad_x = (border[0].max(border[2]).max(4) + 2).min(20);
+        let pad_y = (border[1].max(border[3]).max(4) + 2).min(20);
+        let code = format!("{:02}", out.len() + 1);
+        let png = crate::j2b::atlas::encode_rgba_png(&combined).unwrap_or_else(|| png_bytes(&combined));
+        out.push(BakedTooltipStyle {
+            id: style_id,
+            code,
+            width: w,
+            height: h,
+            border,
+            pad_x,
+            pad_y,
+            png,
+        });
+    }
+    out
+}
+
+fn rtxm_hash(x: i32, y: i32) -> i32 {
+    let mut h = x.wrapping_mul(73_856_093) ^ y.wrapping_mul(19_349_663);
+    h ^= (h >> 13) & 524_287;
+    h = h.wrapping_mul(1_274_126_177);
+    h & 1023
+}
+
+fn rtxm_hue(c: [f32; 3], by: f32) -> [f32; 3] {
+    let n = [c[0] / 255.0, c[1] / 255.0, c[2] / 255.0];
+    let mx = n[0].max(n[1]).max(n[2]);
+    let mn = n[0].min(n[1]).min(n[2]);
+    if (mx - mn).abs() < 1e-6 {
+        return c;
+    }
+    let l = (mx + mn) * 0.5;
+    let d = mx - mn;
+    let s = if l > 0.5 { d / (2.0 - mx - mn) } else { d / (mx + mn) };
+    let mut h = if (mx - n[0]).abs() < 1e-6 {
+        (n[1] - n[2]) / d + if n[1] < n[2] { 6.0 } else { 0.0 }
+    } else if (mx - n[1]).abs() < 1e-6 {
+        (n[2] - n[0]) / d + 2.0
+    } else {
+        (n[0] - n[1]) / d + 4.0
+    };
+    h = ((h / 6.0 + by).rem_euclid(1.0)).rem_euclid(1.0);
+    let a = s * l.min(1.0 - l);
+    let ch = |off: f32| {
+        let k = (off + h * 12.0).rem_euclid(12.0);
+        let v = l - a * (k - 3.0).min(9.0 - k).min(1.0).max(-1.0);
+        (v * 255.0).clamp(0.0, 255.0)
+    };
+    [ch(0.0), ch(8.0), ch(4.0)]
+}
+
+fn eval_rtxm_fx_pixel(
+    fx: u8,
+    rgb: [u8; 3],
+    lx: u32,
+    ly: u32,
+    px: u32,
+    py: u32,
+    diag_max: f32,
+    f: u32,
+    frames: u32,
+) -> [u8; 3] {
+    let phase01 = (f as f32) / (frames.max(1) as f32);
+    let c = [rgb[0] as f32, rgb[1] as f32, rgb[2] as f32];
+    let lift = |k: f32| -> [f32; 3] {
+        [
+            c[0] + (255.0 - c[0]) * k,
+            c[1] + (255.0 - c[1]) * k,
+            c[2] + (255.0 - c[2]) * k,
+        ]
+    };
+    let out = match fx {
+        0 => {
+            // Shimmer sweep (~65% sweep + 35% calm)
+            let sweep_end = ((frames as f32) * 0.65).round().max(1.0) as u32;
+            if f < sweep_end {
+                let denom = (sweep_end.saturating_sub(1)).max(1) as f32;
+                let ctr = -10.0 + ((f as f32) / denom) * (diag_max + 22.0);
+                let d = (lx as f32) + (ly as f32) * 0.6 - ctr;
+                let i = (1.0 - d.abs() / 6.5).clamp(0.0, 1.0);
+                lift(0.65 * i)
+            } else {
+                c
+            }
+        }
+        1 => {
+            // Pulse
+            let k = 0.30 * (0.5 - 0.5 * (std::f32::consts::TAU * phase01).cos());
+            lift(k)
+        }
+        2 => {
+            // Sparkle (hashed pixel twinkle)
+            let hval = (rtxm_hash(px as i32, py as i32) as f32) / 1024.0;
+            let ph = (phase01 + hval).rem_euclid(1.0);
+            let v = if ph < 0.14 {
+                (ph / 0.14 * std::f32::consts::PI).sin()
+            } else {
+                0.0
+            };
+            lift(0.90 * v)
+        }
+        3 => {
+            // Rainbow hue wave
+            rtxm_hue(c, phase01 + (px as f32) / 160.0)
+        }
+        _ => {
+            // Flicker / Flame
+            let n = 0.5
+                + 0.3 * (std::f32::consts::TAU * phase01 * 3.0).sin()
+                + 0.2 * (std::f32::consts::TAU * phase01 * 2.0 + 1.3).sin();
+            let m = 0.8 + 0.25 * n;
+            [c[0] * m, c[1] * m, c[2] * m]
+        }
+    };
+    [
+        out[0].round().clamp(0.0, 255.0) as u8,
+        out[1].round().clamp(0.0, 255.0) as u8,
+        out[2].round().clamp(0.0, 255.0) as u8,
+    ]
+}
+
+/// Bake per-pixel icon & text animation (`alpha 240..=254`, `role = 255 - alpha`) matching Java `rtxm_color`
+/// into a compact horizontal `flip_book` strip covering only the animated pixels' tight bounding box (for Bedrock).
+fn bake_card_icon_anim(card: &RgbaImage) -> Option<BakedCardAnim> {
+    let (w, h) = card.dimensions();
+    let mut min_x = u32::MAX;
+    let mut min_y = u32::MAX;
+    let mut max_x = 0u32;
+    let mut max_y = 0u32;
+    let mut anim_pixels: Vec<(u32, u32, [u8; 3], u8)> = Vec::new();
+    for y in 0..h {
+        for x in 0..w {
+            let p = card.get_pixel(x, y);
+            if p[3] >= 240 && p[3] <= 254 {
+                min_x = min_x.min(x);
+                min_y = min_y.min(y);
+                max_x = max_x.max(x);
+                max_y = max_y.max(y);
+                anim_pixels.push((x, y, [p[0], p[1], p[2]], 255 - p[3]));
+            }
+        }
+    }
+    if anim_pixels.is_empty() {
+        return None;
+    }
+    let bw = max_x - min_x + 1;
+    let bh = max_y - min_y + 1;
+    let frames = CARD_ANIM_FRAMES;
+    let mut strip = RgbaImage::new(bw * frames, bh);
+    let diag_max = (bw as f32) + (bh as f32) * 0.6;
+
+    for f in 0..frames {
+        for &(px, py, rgb, role) in &anim_pixels {
+            let fx = (role.saturating_sub(1)) / 3;
+            let lx = px - min_x;
+            let ly = py - min_y;
+            let out = eval_rtxm_fx_pixel(fx, rgb, lx, ly, px, py, diag_max, f, frames);
+            strip.put_pixel(f * bw + lx, ly, Rgba([out[0], out[1], out[2], 255]));
+        }
+    }
+    let strip_png = crate::j2b::atlas::encode_rgba_png(&strip).unwrap_or_else(|| png_bytes(&strip));
+    Some(BakedCardAnim {
+        bbox: [min_x, min_y, bw, bh],
+        frames,
+        fps: CARD_ANIM_FPS,
+        strip_png,
+    })
+}
+
+/// Bake multi-frame imported style animation (+ any `alpha 240..=254` Icon/Text FX) into a compact Bedrock
+/// horizontal `flip_book` strip covering the tight bounding box of all changing/animated pixels.
+fn bake_card_multiframe_anim(frames_imgs: &[RgbaImage], frametime: u32) -> Option<BakedCardAnim> {
+    if frames_imgs.len() < 2 {
+        return None;
+    }
+    let (w, h) = frames_imgs[0].dimensions();
+    let mut min_x = u32::MAX;
+    let mut min_y = u32::MAX;
+    let mut max_x = 0u32;
+    let mut max_y = 0u32;
+    let mut has_change = false;
+    for y in 0..h {
+        for x in 0..w {
+            let p0 = *frames_imgs[0].get_pixel(x, y);
+            let mut changed = p0[3] >= 240 && p0[3] <= 254;
+            if !changed {
+                for fi in &frames_imgs[1..] {
+                    if fi.width() == w && fi.height() == h && *fi.get_pixel(x, y) != p0 {
+                        changed = true;
+                        break;
+                    }
+                }
+            }
+            if changed {
+                has_change = true;
+                min_x = min_x.min(x);
+                min_y = min_y.min(y);
+                max_x = max_x.max(x);
+                max_y = max_y.max(y);
+            }
+        }
+    }
+    if !has_change {
+        return None;
+    }
+    let bw = max_x - min_x + 1;
+    let bh = max_y - min_y + 1;
+    let max_fit = (4096u32 / bw.max(1)).clamp(2, 16) as usize;
+    let n_frames = frames_imgs.len().min(max_fit);
+    let mut strip = RgbaImage::new(bw * (n_frames as u32), bh);
+    let diag_max = (bw as f32) + (bh as f32) * 0.6;
+    for f in 0..n_frames {
+        let src = &frames_imgs[(f * frames_imgs.len()) / n_frames];
+        for y in min_y..=max_y {
+            for x in min_x..=max_x {
+                let p = if x < src.width() && y < src.height() { *src.get_pixel(x, y) } else { Rgba([0, 0, 0, 0]) };
+                let lx = x - min_x;
+                let ly = y - min_y;
+                let out_px = if p[3] >= 240 && p[3] <= 254 {
+                    let role = 255 - p[3];
+                    let fx = (role.saturating_sub(1)) / 3;
+                    let rgb = eval_rtxm_fx_pixel(fx, [p[0], p[1], p[2]], lx, ly, x, y, diag_max, f as u32, n_frames as u32);
+                    Rgba([rgb[0], rgb[1], rgb[2], 255])
+                } else {
+                    p
+                };
+                strip.put_pixel((f as u32) * bw + lx, ly, out_px);
+            }
+        }
+    }
+    let strip_png = crate::j2b::atlas::encode_rgba_png(&strip).unwrap_or_else(|| png_bytes(&strip));
+    let ft = frametime.clamp(1, 20);
+    let fps = (20 / ft).clamp(4, 15);
+    Some(BakedCardAnim {
+        bbox: [min_x, min_y, bw, bh],
+        frames: n_frames as u32,
+        fps,
+        strip_png,
+    })
+}
+
+/// Bake a zero-shader Java 1.21.2+ animated `tooltip_style` sprite strip (`_background.png` + `.png.mcmeta`)
+/// whenever a card contains animated Icon/Text pixels (`alpha 240..=254`) OR multi-frame imported animated styles.
+/// Uses `"gui": { "scaling": { "type": "tile" } }` with exact vanilla `TooltipRenderUtil` margins (`off_x=12, off_y=24`)
+/// plus generous transparent right/bottom buffer so `F3+H` or extra lines never stretch or tile the card!
+fn bake_java_card_anim_sprite(
+    card: &RgbaImage,
+    extra_frames: &[RgbaImage],
+    frametime: u32,
+    disp_w: u32,
+    disp_h: u32,
+    rs: u32,
+) -> Option<(Vec<u8>, Vec<u8>)> {
+    let to_1x = |img: &RgbaImage| -> RgbaImage {
+        if rs > 1 || img.width() != disp_w || img.height() != disp_h {
+            imageops::resize(img, disp_w, disp_h, imageops::FilterType::Nearest)
+        } else {
+            img.clone()
+        }
+    };
+    let img_1x = to_1x(card);
+    let (cw, ch) = img_1x.dimensions();
+    let mut min_x = u32::MAX;
+    let mut min_y = u32::MAX;
+    let mut max_x = 0u32;
+    let mut max_y = 0u32;
+    let mut has_fx = false;
+    for y in 0..ch {
+        for x in 0..cw {
+            let a = img_1x.get_pixel(x, y)[3];
+            if a >= 240 && a <= 254 {
+                has_fx = true;
+                min_x = min_x.min(x);
+                min_y = min_y.min(y);
+                max_x = max_x.max(x);
+                max_y = max_y.max(y);
+            }
+        }
+    }
+    let has_multi = extra_frames.len() >= 2;
+    if !has_fx && !has_multi {
+        return None;
+    }
+    let off_x = 12u32;
+    let off_y = 24u32;
+    let tile_w = cw + off_x + 80;
+    let tile_h = ch + off_y + 80;
+    let max_fit = (4000u32 / tile_h.max(1)).clamp(4, 16);
+    let frames = if has_multi {
+        (extra_frames.len() as u32).min(max_fit).max(2)
+    } else {
+        max_fit.max(8)
+    };
+    let bw = if has_fx { max_x - min_x + 1 } else { cw };
+    let bh = if has_fx { max_y - min_y + 1 } else { ch };
+    let diag_max = (bw as f32) + (bh as f32) * 0.6;
+    let frames_1x: Vec<RgbaImage> = if has_multi {
+        (0..frames)
+            .map(|f| {
+                let idx = ((f as usize) * extra_frames.len()) / (frames as usize);
+                to_1x(&extra_frames[idx])
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+
+    let mut strip = RgbaImage::new(tile_w, tile_h * frames);
+    for f in 0..frames {
+        let base_y = f * tile_h + off_y;
+        let src = if has_multi { &frames_1x[f as usize] } else { &img_1x };
+        for y in 0..ch {
+            for x in 0..cw {
+                let p = *src.get_pixel(x, y);
+                if p[3] == 0 {
+                    continue;
+                }
+                if p[3] >= 240 && p[3] <= 254 {
+                    let role = 255 - p[3];
+                    let fx = (role.saturating_sub(1)) / 3;
+                    let lx = x.saturating_sub(min_x);
+                    let ly = y.saturating_sub(min_y);
+                    let out = eval_rtxm_fx_pixel(fx, [p[0], p[1], p[2]], lx, ly, x, y, diag_max, f, frames);
+                    strip.put_pixel(off_x + x, base_y + y, Rgba([out[0], out[1], out[2], 255]));
+                } else {
+                    strip.put_pixel(off_x + x, base_y + y, p);
+                }
+            }
+        }
+    }
+    let strip_png = crate::j2b::atlas::encode_rgba_png(&strip).unwrap_or_else(|| png_bytes(&strip));
+    let ft = if frametime > 0 { frametime.clamp(1, 20) } else { 2 };
+    let mcmeta = serde_json::to_vec_pretty(&json!({
+        "animation": {
+            "frametime": ft,
+            "width": tile_w,
+            "height": tile_h
+        },
+        "gui": {
+            "scaling": {
+                "type": "tile",
+                "width": tile_w,
+                "height": tile_h
+            }
+        }
+    }))
+    .unwrap_or_default();
+    Some((strip_png, mcmeta))
+}
+
+/// Auto-discover full-card tooltip fonts (e.g. `assets/rpai/font/tooltip/**/*.json`, or any
+/// `assets/<ns>/font/*tooltip*.json` whose bitmap providers stitch a full card >= 64x64 px).
+pub fn discover_full_cards(vfs: &PackVfs) -> Vec<BakedTooltipCard> {
+    let mut font_paths: Vec<String> = vfs
+        .iter()
+        .filter_map(|(p, _)| {
+            let low = p.to_ascii_lowercase();
+            if low.starts_with("assets/") && low.ends_with(".json") && low.contains("/font/") && low.contains("tooltip") {
+                Some(p.to_string())
+            } else {
+                None
+            }
+        })
+        .collect();
+    font_paths.sort();
+
+    let mut out = Vec::new();
+    for fpath in font_paths {
+        if out.len() >= MAX_CARDS {
+            break;
+        }
+        let Some(rest) = fpath.strip_prefix("assets/") else { continue };
+        let Some((ns, rel_json)) = rest.split_once("/font/") else { continue };
+        let Some(rel_no_ext) = rel_json.strip_suffix(".json") else { continue };
+        let font_id = format!("{}:{}", ns, rel_no_ext);
+        let card_id = rel_no_ext.rsplit('/').next().unwrap_or(rel_no_ext).to_string();
+
+        let Some(raw) = vfs.get(&fpath) else { continue };
+        let Ok(doc) = serde_json::from_slice::<Value>(raw) else { continue };
+        let Some(providers) = doc.get("providers").and_then(|v| v.as_array()) else { continue };
+
+        // Collect bitmap slices sorted by descending ascent (top slice _0 first, then _1, etc.)
+        let mut slices: Vec<(i32, usize, RgbaImage)> = Vec::new();
+        for (idx, p) in providers.iter().enumerate() {
+            if p.get("type").and_then(|v| v.as_str()) != Some("bitmap") {
+                continue;
+            }
+            let Some(file_ref) = p.get("file").and_then(|v| v.as_str()) else { continue };
+            let ascent = p.get("ascent").and_then(|v| v.as_i64()).unwrap_or(0) as i32;
+            let (tns, tsub) = crate::j2b::types::split_ns(file_ref);
+            let tpath = if tsub.ends_with(".png") {
+                format!("assets/{}/textures/{}", tns, tsub)
+            } else {
+                format!("assets/{}/textures/{}.png", tns, tsub)
+            };
+            let Some(tbytes) = vfs.get(&tpath) else { continue };
+            let Ok(img) = image::load_from_memory(tbytes) else { continue };
+            slices.push((ascent, idx, img.to_rgba8()));
+        }
+        if slices.is_empty() {
+            continue;
+        }
+        slices.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+
+        let w = slices.iter().map(|s| s.2.width()).max().unwrap_or(0);
+        let h: u32 = slices.iter().map(|s| s.2.height()).sum();
+        // Full-card threshold: at least 64x64 px (excludes tiny icons/row strips)
+        if w < 64 || h < 64 {
+            continue;
+        }
+
+        let mut stitched = RgbaImage::new(w, h);
+        let mut cur_y = 0u32;
+        for (_, _, slice) in &slices {
+            imageops::overlay(&mut stitched, slice, 0, cur_y as i64);
+            cur_y += slice.height();
+        }
+
+        let anim = bake_card_icon_anim(&stitched);
+        let code = format!("{:02}", out.len() + 1);
+        let png = crate::j2b::atlas::encode_rgba_png(&stitched).unwrap_or_else(|| png_bytes(&stitched));
+        out.push(BakedTooltipCard {
+            id: card_id,
+            font: font_id,
+            code,
+            width: w,
+            height: h,
+            png,
+            anim,
+            material: "NETHERITE_SWORD".into(),
+            item_model: String::new(),
+            overlays: Vec::new(),
+            res_scale: 1,
+            anim_frames: Vec::new(),
+            anim_frametime: 2,
+        });
+    }
+    out
+}
+
+fn no_any_custom_expr(prop: &str, has_v2: bool, has_styles: bool, has_cards: bool) -> String {
+    let mut clauses: Vec<String> = Vec::new();
+    if has_v2 {
+        clauses.push(no_header_expr(prop));
+    }
+    if has_styles {
+        clauses.push(format!("(({p} - '{s}') = {p})", p = prop, s = STYLE_SENTINEL));
+    }
+    if has_cards {
+        clauses.push(format!("(({p} - '{s}') = {p})", p = prop, s = CARD_SENTINEL));
+    }
+    clauses.push(format!("(({p} - '{s}') = {p})", p = prop, s = RPG_SENTINEL));
+    if clauses.is_empty() {
+        return "true".into();
+    }
+    if clauses.len() == 1 {
+        return clauses.into_iter().next().unwrap();
+    }
+    format!("({})", clauses.join(" and "))
+}
+
+fn build_style_controls(styles: &[BakedTooltipStyle], is_touch: bool) -> Vec<Value> {
+    let mut out = Vec::with_capacity(styles.len());
+    for st in styles {
+        let marker = digit_marker(STYLE_SENTINEL, &st.code);
+        let src = if is_touch { src_binding_global("always") } else { src_binding("always") };
+        let txt_src = if is_touch { src_binding_global("always_when_visible") } else { src_binding("always_when_visible") };
+        let anchor = if is_touch { "bottom_middle" } else { "top_left" };
+        let mut wrap = Map::new();
+        wrap.insert(
+            format!("kz_style_{}", st.code),
+            json!({
+                "type": "image",
+                "texture": format!("{}/s{}", TEX_DIR, st.code),
+                "size": [format!("100%c + {}px", st.pad_x * 2), format!("100%c + {}px", st.pad_y * 2)],
+                "anchor_from": anchor,
+                "anchor_to": anchor,
+                "visible": false,
+                "allow_clipping": false,
+                "layer": 60,
+                "bindings": [
+                    src,
+                    {
+                        "binding_type": "view",
+                        "source_property_name": format!("(not ((#kz_raw - '{}') = #kz_raw))", marker),
+                        "target_property_name": "#visible",
+                        "binding_condition": "always"
+                    }
+                ],
+                "controls": [
+                    {
+                        "txt": {
+                            "type": "label",
+                            "text": "#kz_raw",
+                            "color": [1.0, 1.0, 1.0],
+                            "shadow": true,
+                            "localize": false,
+                            "size": ["default", "default"],
+                            "anchor_from": "center",
+                            "anchor_to": "center",
+                            "layer": 2,
+                            "allow_clipping": false,
+                            "bindings": [txt_src]
+                        }
+                    }
+                ]
+            }),
+        );
+        out.push(Value::Object(wrap));
+    }
+    out
+}
+
+fn build_card_controls(cards: &[BakedTooltipCard], is_touch: bool) -> Vec<Value> {
+    let mut out = Vec::with_capacity(cards.len());
+    for c in cards {
+        let marker = digit_marker(CARD_SENTINEL, &c.code);
+        let src = if is_touch { src_binding_global("always") } else { src_binding("always") };
+        // PC renders razor-sharp 1:1 native pixels; Mobile auto-fits tall cards <= 200px so they stay on-screen
+        let scale = if is_touch && (c.height as f32) > MOBILE_CARD_MAX_H {
+            MOBILE_CARD_MAX_H / (c.height as f32)
+        } else {
+            1.0
+        };
+        let ui_w = ((c.width as f32) * scale).round() as u32;
+        let ui_h = ((c.height as f32) * scale).round() as u32;
+        let mut inner = vec![json!({
+            "img": {
+                "type": "image",
+                "texture": format!("{}/c{}", TEX_DIR, c.code),
+                "size": [ui_w, ui_h],
+                "bilinear": false,
+                "allow_clipping": false,
+                "layer": 2
+            }
+        })];
+        if let Some(ref anim) = c.anim {
+            let rs = (c.res_scale.clamp(1, 2)) as f32;
+            let ox = ((anim.bbox[0] as f32) / rs * scale).round() as i32;
+            let oy = ((anim.bbox[1] as f32) / rs * scale).round() as i32;
+            let aw = ((anim.bbox[2] as f32) / rs * scale).round().max(1.0) as u32;
+            let ah = ((anim.bbox[3] as f32) / rs * scale).round().max(1.0) as u32;
+            inner.push(json!({
+                "icon_fx": {
+                    "type": "image",
+                    "texture": format!("{}/a{}", TEX_DIR, c.code),
+                    "uv": format!("@common.kz_card_anim_{}", c.code),
+                    "uv_size": [anim.bbox[2], anim.bbox[3]],
+                    "disable_anim_fast_forward": true,
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [ox, oy],
+                    "size": [aw, ah],
+                    "bilinear": false,
+                    "allow_clipping": false,
+                    "layer": 4
+                }
+            }));
+        }
+        // Live dynamic text overlays (up to 16 slots, each 44 UTF-8 bytes after a 1-byte 'K' anchor + §0§8§X§Y marker).
+        // Two short chained '-' expressions (5 ops + 4 ops) strip ALL 4 Minecraft rarities (§f/§e/§b/§d), §r, §o, and marker
+        // without ever hitting Bedrock's UIExpression token depth limit. The 'K' anchor guarantees every '%.Ns' prefix starts
+        // with a letter so Bedrock NEVER coerces leading spaces/digits (e.g. "   0   ") into a float!
+        const OV_SLOT_BYTES: usize = 44;
+        let ov_txt_src = if is_touch { src_binding_global("always_when_visible") } else { src_binding("always_when_visible") };
+        let ov_clean1_expr = "(#kz_raw - '§r' - '§f' - '§e' - '§b' - '§d')";
+        let ov_clean2_expr = format!("(#kz_c1 - '§r' - '§f' - '§o' - '{}')", marker);
+        for (oi, ov) in c.overlays.iter().take(16).enumerate() {
+            let start = 1 + oi * OV_SLOT_BYTES;
+            let end = start + OV_SLOT_BYTES;
+            let ov_w = ((ov.width.max(24) as f32) * scale).round().max(12.0) as u32;
+            let is_right = ov.align.eq_ignore_ascii_case("right");
+            let is_center = ov.align.eq_ignore_ascii_case("center");
+            // Prefix with `§l` (bold, preserves exact RGB `color`) on 2x/bold/centered stat overlays BEFORE subtracting
+            // the prior prefix so Bedrock UIExpression never sees a bare digit string like "21" / "1" / "0"
+            // and coerces #text into a number (which causes a Bedrock label to render blank!).
+            let pfx = if ov.scale >= 2 || ov.bold || is_center { "§l" } else { "" };
+            let slice_expr = if pfx.is_empty() {
+                format!("(('%.{}s' * #kz_ocln) - ('%.{}s' * #kz_ocln))", end, start)
+            } else {
+                format!("(('{}' + ('%.{}s' * #kz_ocln)) - ('%.{}s' * #kz_ocln))", pfx, end, start)
+            };
+            let ox = ((ov.x.max(0) as f32) * scale).round() as i32;
+            // Bedrock font ascent is ~1px taller than Java 1x (and ~2px on 2x/large), so nudge Y up slightly to match Studio/Java baseline
+            let y_nudge = if ov.scale >= 2 { 2 } else { 1 };
+            let oy = ((((ov.y.max(0) as f32) * scale).round() as i32) - y_nudge).max(0);
+            let font_size = if ov.scale >= 2 {
+                if scale < 0.75 { "normal" } else { "large" }
+            } else if scale < 0.75 {
+                "small"
+            } else {
+                "normal"
+            };
+            let rgb = parse_hex_rgba(&ov.color, 255, [255, 255, 255, 255]);
+            let col = [
+                ((rgb[0] as f32) / 255.0 * 1000.0).round() / 1000.0,
+                ((rgb[1] as f32) / 255.0 * 1000.0).round() / 1000.0,
+                ((rgb[2] as f32) / 255.0 * 1000.0).round() / 1000.0,
+            ];
+            let (anchor_to, draw_ox, size_val) = if is_right {
+                // Right-aligned slots are left-padded: anchor_to top_right at x = ox places the text's right edge at exact ox!
+                ("top_right", ox, json!(["default", "default"]))
+            } else if is_center {
+                // Center-aligned slots are symmetrically space-padded: anchor_to top_middle at column center (ox + ov_w/2)
+                // centers the visible text without wrapping trailing spaces!
+                ("top_middle", ox + ((ov_w as i32) / 2), json!(["default", "default"]))
+            } else if ov.scale == 1 && ov_w >= 120 {
+                // Wide left-aligned slots (e.g. ability descriptions / banners) wrap cleanly inside ov_w!
+                ("top_left", ox, json!([ov_w, "default"]))
+            } else {
+                // Narrow/2x left-aligned slots use default size so trailing padding never wraps/clips!
+                ("top_left", ox, json!(["default", "default"]))
+            };
+            let mut ov_ctrl = Map::new();
+            ov_ctrl.insert(
+                format!("ov_{}", oi),
+                json!({
+                    "type": "label",
+                    "text": "#text",
+                    "localize": false,
+                    "color": col,
+                    "shadow": true,
+                    "font_size": font_size,
+                    "text_alignment": if is_right { "right" } else if is_center { "center" } else { "left" },
+                    "anchor_from": "top_left",
+                    "anchor_to": anchor_to,
+                    "offset": [draw_ox, oy],
+                    "size": size_val,
+                    "allow_clipping": false,
+                    "layer": 6,
+                    "bindings": [
+                        ov_txt_src.clone(),
+                        {
+                            "binding_type": "view",
+                            "source_property_name": ov_clean1_expr,
+                            "target_property_name": "#kz_c1",
+                            "binding_condition": "always_when_visible"
+                        },
+                        {
+                            "binding_type": "view",
+                            "source_property_name": ov_clean2_expr.clone(),
+                            "target_property_name": "#kz_ocln",
+                            "binding_condition": "always_when_visible"
+                        },
+                        {
+                            "binding_type": "view",
+                            "source_property_name": slice_expr,
+                            "target_property_name": "#text",
+                            "binding_condition": "always_when_visible"
+                        }
+                    ]
+                }),
+            );
+            inner.push(Value::Object(ov_ctrl));
+        }
+        let anchor = if is_touch { "bottom_middle" } else { "left_middle" };
+        let mut wrap = Map::new();
+        wrap.insert(
+            format!("kz_card_{}", c.code),
+            json!({
+                "type": "panel",
+                "size": [ui_w, ui_h],
+                "anchor_from": anchor,
+                "anchor_to": anchor,
+                "visible": false,
+                "allow_clipping": false,
+                "layer": 60,
+                "bindings": [
+                    src,
+                    {
+                        "binding_type": "view",
+                        "source_property_name": "('%.96s' * #kz_raw)",
+                        "target_property_name": "#kz_head",
+                        "binding_condition": "always"
+                    },
+                    {
+                        "binding_type": "view",
+                        "source_property_name": format!("(not ((#kz_head - '{}') = #kz_head))", marker),
+                        "target_property_name": "#visible",
+                        "binding_condition": "always"
+                    }
+                ],
+                "controls": inner
+            }),
+        );
+        out.push(Value::Object(wrap));
+    }
+    out
+}
+
+fn build_ui_common_unified(
+    cfg: &TooltipConfig,
+    resolved: Option<&Resolved>,
+    styles: &[BakedTooltipStyle],
+    cards: &[BakedTooltipCard],
+) -> Map<String, Value> {
+    let has_v2 = resolved.is_some();
+    let has_styles = !styles.is_empty();
+    let has_cards = !cards.is_empty();
+
+    let mut ui = if let Some(r) = resolved {
+        build_ui_common(cfg, r)
+    } else {
+        Map::new()
+    };
+
+    // Register flip_book animations for animated card icons
+    for c in cards {
+        if let Some(ref anim) = c.anim {
+            ui.insert(
+                format!("kz_card_anim_{}", c.code),
+                json!({
+                    "anim_type": "flip_book",
+                    "initial_uv": [0, 0],
+                    "frame_count": anim.frames,
+                    "frame_step": anim.bbox[2],
+                    "fps": anim.fps,
+                    "reversible": false,
+                    "easing": "linear"
+                }),
+            );
+        }
+    }
+
+    if has_styles {
+        let has_s_expr = format!("(not ((#kz_raw - '{}') = #kz_raw))", STYLE_SENTINEL);
+        ui.insert(
+            "kz_style_root".into(),
+            json!({
+                "type": "panel",
+                "size": [1, 1],
+                "layer": 60,
+                "visible": false,
+                "allow_clipping": false,
+                "anchor_from": "top_left",
+                "anchor_to": "top_left",
+                "$kz_src_type|default": "collection",
+                "$kz_src_name|default": "#hover_text",
+                "follows_cursor": true,
+                "offset": cfg.cursor_offset,
+                "bindings": [
+                    src_binding("always"),
+                    { "binding_type": "view", "source_property_name": has_s_expr, "target_property_name": "#visible", "binding_condition": "always" }
+                ],
+                "controls": build_style_controls(styles, false)
+            }),
+        );
+        ui.insert(
+            "kz_style_root_g".into(),
+            json!({
+                "type": "panel",
+                "size": [1, 1],
+                "layer": 60,
+                "visible": false,
+                "allow_clipping": false,
+                "anchor_from": "bottom_middle",
+                "anchor_to": "bottom_middle",
+                "offset": [0, -4],
+                "bindings": [
+                    src_binding_global("always"),
+                    { "binding_type": "view", "source_property_name": has_s_expr, "target_property_name": "#visible", "binding_condition": "always" }
+                ],
+                "controls": build_style_controls(styles, true)
+            }),
+        );
+    }
+
+    if has_cards {
+        let has_c_expr = format!("(not ((#kz_head - '{}') = #kz_head))", CARD_SENTINEL);
+        ui.insert(
+            "kz_card_root".into(),
+            json!({
+                "type": "panel",
+                "size": [1, 1],
+                "layer": 60,
+                "visible": false,
+                "allow_clipping": false,
+                "anchor_from": "left_middle",
+                "anchor_to": "left_middle",
+                "$kz_src_type|default": "collection",
+                "$kz_src_name|default": "#hover_text",
+                "follows_cursor": true,
+                "offset": [14, 0],
+                "bindings": [
+                    src_binding("always"),
+                    { "binding_type": "view", "source_property_name": "('%.96s' * #kz_raw)", "target_property_name": "#kz_head", "binding_condition": "always" },
+                    { "binding_type": "view", "source_property_name": has_c_expr, "target_property_name": "#visible", "binding_condition": "always" }
+                ],
+                "controls": build_card_controls(cards, false)
+            }),
+        );
+        ui.insert(
+            "kz_card_root_g".into(),
+            json!({
+                "type": "panel",
+                "size": [1, 1],
+                "layer": 60,
+                "visible": false,
+                "allow_clipping": false,
+                "anchor_from": "bottom_middle",
+                "anchor_to": "bottom_middle",
+                "offset": [0, -4],
+                "bindings": [
+                    src_binding_global("always"),
+                    { "binding_type": "view", "source_property_name": "('%.96s' * #kz_raw)", "target_property_name": "#kz_head", "binding_condition": "always" },
+                    { "binding_type": "view", "source_property_name": has_c_expr, "target_property_name": "#visible", "binding_condition": "always" }
+                ],
+                "controls": build_card_controls(cards, true)
+            }),
+        );
+    }
+
+    // Mode C (Dynamic RPG Stat Card) roots — built-in dark gold frame (00) + all custom 9-slice styles (01..NN)
+    ui.insert("kz_rpg_root".into(), build_rpg_root(styles, false));
+    ui.insert("kz_rpg_root_g".into(), build_rpg_root(styles, true));
+
+    // Unified highlight_slot_panel (PC hover) & selected_item_details (Mobile touch)
+    let mut pc_controls = vec![
+        json!({
+            "highlight@common.highlight_slot": {
+                "controls": [
+                    {
+                        "kz_vanilla_tt": {
+                            "type": "panel",
+                            "allow_clipping": false,
+                            "bindings": [
+                                {
+                                    "binding_type": "collection",
+                                    "binding_name": "#hover_text",
+                                    "binding_name_override": "#kz_raw",
+                                    "binding_collection_name": "$item_collection_name",
+                                    "binding_condition": "always"
+                                },
+                                {
+                                    "binding_type": "view",
+                                    "source_property_name": "('%.96s' * #kz_raw)",
+                                    "target_property_name": "#kz_head",
+                                    "binding_condition": "always"
+                                },
+                                {
+                                    "binding_type": "view",
+                                    "source_property_name": no_any_custom_expr("#kz_head", has_v2, has_styles, has_cards),
+                                    "target_property_name": "#visible",
+                                    "binding_condition": "always"
+                                }
+                            ],
+                            "controls": [
+                                {
+                                    "hover_text@common.hover_text": {
+                                        "layer": 29,
+                                        "$hover_text_binding_name|default": "#hover_text",
+                                        "bindings": [
+                                            {
+                                                "binding_name": "$hover_text_binding_name",
+                                                "binding_name_override": "#hover_text",
+                                                "binding_type": "collection",
+                                                "binding_collection_name": "$item_collection_name"
+                                            }
+                                        ]
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                ],
+                "bindings": [ { "binding_name": "#show_persistent_bundle_hover_text", "binding_name_override": "#visible" } ]
+            }
+        }),
+        json!({
+            "white_border@common.white_border_slot": {
+                "bindings": [ { "binding_name": "#show_persistent_bundle_hover_text", "binding_name_override": "#visible" } ]
+            }
+        }),
+    ];
+    if has_v2 {
+        pc_controls.push(json!({ "kz_tt@common.kz_tt_root": {} }));
+    }
+    if has_styles {
+        pc_controls.push(json!({ "kz_styles@common.kz_style_root": {} }));
+    }
+    if has_cards {
+        pc_controls.push(json!({ "kz_cards@common.kz_card_root": {} }));
+    }
+    pc_controls.push(json!({ "kz_rpg@common.kz_rpg_root": {} }));
+    ui.insert(
+        "highlight_slot_panel".into(),
+        json!({ "type": "panel", "controls": pc_controls }),
+    );
+
+    if cfg.touch || has_styles || has_cards {
+        let mut mob_controls = vec![json!({ "item_panel_image@common.item_panel_image": {} })];
+        if has_v2 && cfg.touch {
+            mob_controls.push(json!({ "kz_tt@common.kz_tt_root_g": {} }));
+        }
+        if has_styles {
+            mob_controls.push(json!({ "kz_styles@common.kz_style_root_g": {} }));
+        }
+        if has_cards {
+            mob_controls.push(json!({ "kz_cards@common.kz_card_root_g": {} }));
+        }
+        mob_controls.push(json!({ "kz_rpg@common.kz_rpg_root_g": {} }));
+        ui.insert(
+            "selected_item_details".into(),
+            json!({
+                "type": "panel",
+                "anchor_to": "bottom_middle",
+                "anchor_from": "bottom_middle",
+                "size": ["100%c", "100%c"],
+                "offset": "$offset",
+                "layer": 30,
+                "$offset|default": [0, "-16px"],
+                "$alpha_anim|default": "@common.anim_item_details_alpha",
+                "controls": mob_controls,
+                "bindings": [ { "binding_name": "#recipe_details_label", "binding_name_override": "#visible" } ]
+            }),
+        );
+        ui.insert(
+            "item_panel_image".into(),
+            json!({
+                "type": "image",
+                "size": ["100%c + 8px", "100%c + 8px"],
+                "layer": 30,
+                "alpha": "$alpha_anim",
+                "texture": "textures/ui/purpleBorder",
+                "controls": [ { "item_text_label@common.item_text_label": {} } ],
+                "bindings": [
+                    { "binding_name": "#selected_hover_text" },
+                    {
+                        "binding_type": "view",
+                        "source_property_name": "('%.96s' * #selected_hover_text)",
+                        "target_property_name": "#kz_head"
+                    },
+                    {
+                        "binding_type": "view",
+                        "source_property_name": no_any_custom_expr("#kz_head", has_v2 && cfg.touch, has_styles, has_cards),
+                        "target_property_name": "#visible"
+                    }
+                ]
+            }),
+        );
+    }
+
+    ui
+}
+
+pub fn build_manifest_v3(
+    cfg: &TooltipConfig,
+    resolved: Option<&Resolved>,
+    table: Option<&StripTable>,
+    styles: &[BakedTooltipStyle],
+    cards: &[BakedTooltipCard],
+) -> Value {
+    let mut base = if let (Some(r), Some(t)) = (resolved, table) {
+        build_manifest(cfg, r, t)
+    } else {
+        json!({
+            "version": 3,
+            "sentinel": SENTINEL,
+            "rows": cfg.rows.clamp(1, MAX_ROWS),
+            "textX": cfg.text_x.unwrap_or(0),
+            "spaceWidth": cfg.space_width.max(1),
+            "parts": [],
+            "strip": []
+        })
+    };
+    if !styles.is_empty() || !cards.is_empty() || !cfg.rules.is_empty() {
+        if let Some(obj) = base.as_object_mut() {
+            obj.insert("version".into(), json!(3));
+            obj.insert("overlaySlotBytes".into(), json!(44));
+            obj.insert("overlayAnchor".into(), json!("K"));
+            obj.insert("styleSentinel".into(), json!(STYLE_SENTINEL));
+            obj.insert("cardSentinel".into(), json!(CARD_SENTINEL));
+            obj.insert("rpgSentinel".into(), json!(RPG_SENTINEL));
+            obj.insert(
+                "styles".into(),
+                json!(styles
+                    .iter()
+                    .map(|s| json!({
+                        "id": s.id,
+                        "code": s.code,
+                        "padX": s.pad_x,
+                        "padY": s.pad_y
+                    }))
+                    .collect::<Vec<_>>()),
+            );
+            obj.insert(
+                "cards".into(),
+                json!(cards
+                    .iter()
+                    .map(|c| json!({
+                        "id": c.id,
+                        "font": c.font,
+                        "code": c.code,
+                        "width": c.width,
+                        "height": c.height,
+                        "slices": ((c.height * (c.res_scale.clamp(1, 2) as u32) + 255) / 256).max(1),
+                        "hasAnim": c.anim.is_some(),
+                        "overlays": c.overlays
+                    }))
+                    .collect::<Vec<_>>()),
+            );
+        }
+    }
+    base
 }
 
 /// Write the tooltip textures, `ui/ui_common.json` elements (merged with other J2B overrides such as the
-/// custom Elytra slot icon) and `kaizer_tooltips.json`. Returns the number of baked parts.
+/// custom Elytra slot icon) and `kaizer_tooltips.json`. Returns the number of baked parts/styles/cards.
 pub fn apply_to_pack(
     rp: &mut indexmap::IndexMap<String, Vec<u8>>,
     cfg: &TooltipConfig,
     fonts: &BTreeMap<u32, FontGlyph>,
     space: &HashMap<char, i32>,
 ) -> usize {
+    apply_to_pack_with_vfs(rp, cfg, fonts, space, None)
+}
+
+/// Extended `apply_to_pack` that also discovers Java 1.21.2+ 9-slice `tooltip_style` frames and
+/// full-card tooltip fonts (e.g. RPEngine) directly from `vfs`, unifying all 3 modes in `v3`.
+pub fn apply_to_pack_with_vfs(
+    rp: &mut indexmap::IndexMap<String, Vec<u8>>,
+    cfg: &TooltipConfig,
+    fonts: &BTreeMap<u32, FontGlyph>,
+    space: &HashMap<char, i32>,
+    vfs: Option<&PackVfs>,
+) -> usize {
     remove_from_pack(rp);
-    if !cfg.enabled {
-        return 0;
-    }
-    let Some(r) = resolve(cfg, fonts) else {
-        return 0;
+    let explicitly_disabled = cfg.initialized && !cfg.enabled;
+    let resolved = if cfg.enabled { resolve(cfg, fonts) } else { None };
+    let (styles, cards) = if !explicitly_disabled {
+        collect_styles_and_cards(cfg, vfs)
+    } else {
+        (Vec::new(), Vec::new())
     };
-    for p in &r.parts {
-        rp.insert(format!("{}/p{}.png", TEX_DIR, p.code), png_bytes(&compose_part(p, &r.canvas, cfg.bake_shadow)));
+    let has_rpg_rules = !explicitly_disabled && cfg.rules.iter().any(|r| r.output_mode == "rpg-card");
+
+    if resolved.is_none() && styles.is_empty() && cards.is_empty() && !has_rpg_rules {
+        return 0;
     }
-    rp.insert(format!("{}/p00.png", TEX_DIR), png_bytes(&RgbaImage::new(1, 1)));
-    rp.insert(format!("{}/bg.png", TEX_DIR), png_bytes(&java_background_png()));
+
+    // Built-in Mode C dark gold RPG 9-slice frame (code 00 -> textures/kz_tt/rpg_bg)
+    rp.insert(format!("{}/rpg_bg.png", TEX_DIR), rpg_bg_png());
     rp.insert(
-        format!("{}/bg.json", TEX_DIR),
-        serde_json::to_vec_pretty(&json!({ "nineslice_size": 2, "base_size": [5, 64] })).unwrap_or_default(),
+        format!("{}/rpg_bg.json", TEX_DIR),
+        serde_json::to_vec_pretty(&json!({ "nineslice_size": [4, 5, 4, 4], "base_size": [24, 24] })).unwrap_or_default(),
     );
+
+    if let Some(ref r) = resolved {
+        for p in &r.parts {
+            rp.insert(format!("{}/p{}.png", TEX_DIR, p.code), png_bytes(&compose_part(p, &r.canvas, cfg.bake_shadow)));
+        }
+        rp.insert(format!("{}/p00.png", TEX_DIR), png_bytes(&RgbaImage::new(1, 1)));
+        rp.insert(format!("{}/bg.png", TEX_DIR), png_bytes(&java_background_png()));
+        rp.insert(
+            format!("{}/bg.json", TEX_DIR),
+            serde_json::to_vec_pretty(&json!({ "nineslice_size": 2, "base_size": [5, 64] })).unwrap_or_default(),
+        );
+    }
+
+    for st in &styles {
+        rp.insert(format!("{}/s{}.png", TEX_DIR, st.code), st.png.clone());
+        rp.insert(
+            format!("{}/s{}.json", TEX_DIR, st.code),
+            serde_json::to_vec_pretty(&json!({
+                "nineslice_size": st.border,
+                "base_size": [st.width, st.height]
+            }))
+            .unwrap_or_default(),
+        );
+    }
+
+    for c in &cards {
+        rp.insert(format!("{}/c{}.png", TEX_DIR, c.code), c.png.clone());
+        if let Some(ref anim) = c.anim {
+            rp.insert(format!("{}/a{}.png", TEX_DIR, c.code), anim.strip_png.clone());
+        }
+    }
 
     let mut obj = rp
         .get(UI_COMMON_PATH)
@@ -1305,15 +2759,85 @@ pub fn apply_to_pack(
         .and_then(|v| v.as_object().cloned())
         .unwrap_or_default();
     obj.insert("namespace".into(), json!("common"));
-    obj.extend(build_ui_common(cfg, &r));
+    obj.extend(build_ui_common_unified(cfg, resolved.as_ref(), &styles, &cards));
     if let Ok(b) = serde_json::to_vec_pretty(&Value::Object(obj)) {
         rp.insert(UI_COMMON_PATH.into(), b);
     }
-    let table = StripTable::build(cfg, fonts, space);
-    if let Ok(b) = serde_json::to_vec_pretty(&build_manifest(cfg, &r, &table)) {
+
+    // Hide Bedrock's hotbar held-item popup ONLY for full-card items (§0§8 packed CUSTOM_NAME),
+    // leaving all vanilla and regular custom items 100% untouched (both Classic PC & Pocket Mobile HUDs).
+    if !cards.is_empty() {
+        let mut hud_obj = rp
+            .get(UI_HUD_PATH)
+            .and_then(|b| serde_json::from_slice::<Value>(b).ok())
+            .and_then(|v| v.as_object().cloned())
+            .unwrap_or_default();
+        hud_obj.insert("namespace".into(), json!("hud"));
+        let hide_card_expr = format!("((#kz_item_head - '{}') = #kz_item_head)", CARD_SENTINEL);
+        hud_obj.insert(
+            "item_name_text_root".into(),
+            json!({
+                "bindings": [
+                    {
+                        "binding_name": "$text_binding",
+                        "binding_name_override": "#kz_item_raw",
+                        "binding_condition": "always"
+                    },
+                    {
+                        "binding_type": "view",
+                        "source_property_name": "('%.64s' * #kz_item_raw)",
+                        "target_property_name": "#kz_item_head",
+                        "binding_condition": "always"
+                    },
+                    {
+                        "binding_type": "view",
+                        "source_property_name": hide_card_expr.clone(),
+                        "target_property_name": "#visible",
+                        "binding_condition": "always"
+                    }
+                ]
+            }),
+        );
+        hud_obj.insert(
+            "item_name_text".into(),
+            json!({
+                "bindings": [
+                    {
+                        "binding_name": "#item_name_text_offset",
+                        "binding_name_override": "#offset"
+                    },
+                    {
+                        "binding_name": "$text_binding",
+                        "binding_name_override": "#kz_item_raw",
+                        "binding_condition": "always"
+                    },
+                    {
+                        "binding_type": "view",
+                        "source_property_name": "('%.64s' * #kz_item_raw)",
+                        "target_property_name": "#kz_item_head",
+                        "binding_condition": "always"
+                    },
+                    {
+                        "binding_type": "view",
+                        "source_property_name": hide_card_expr,
+                        "target_property_name": "#visible",
+                        "binding_condition": "always"
+                    }
+                ]
+            }),
+        );
+        if let Ok(b) = serde_json::to_vec_pretty(&Value::Object(hud_obj)) {
+            rp.insert(UI_HUD_PATH.into(), b);
+        }
+    }
+
+    let table = resolved.as_ref().map(|_| StripTable::build(cfg, fonts, space));
+    let manifest = build_manifest_v3(cfg, resolved.as_ref(), table.as_ref(), &styles, &cards);
+    if let Ok(b) = serde_json::to_vec_pretty(&manifest) {
         rp.insert(MANIFEST_PATH.into(), b);
     }
-    r.parts.len()
+
+    resolved.as_ref().map(|r| r.parts.len()).unwrap_or(0) + styles.len() + cards.len()
 }
 
 /// Every codepoint the tooltip removes on Bedrock (art + shifts): kept out of the Emoji glyph sheets so
@@ -1429,9 +2953,1854 @@ pub fn ui_payload(
     })
 }
 
+/* ───────────────────── Mode C + Designer + Multi-Plugin Bundle Export ───────────────────── */
+
+fn rpg_bg_png() -> Vec<u8> {
+    let mut img = RgbaImage::new(24, 24);
+    for y in 0..24u32 {
+        for x in 0..24u32 {
+            let px = if y <= 1 {
+                Rgba([255, 170, 34, 255])
+            } else if x == 0 || x == 23 || y == 23 {
+                Rgba([62, 47, 84, 255])
+            } else if x == 1 || x == 22 || y == 2 || y == 22 {
+                Rgba([34, 24, 48, 245])
+            } else {
+                Rgba([20, 16, 28, 245])
+            };
+            img.put_pixel(x, y, px);
+        }
+    }
+    crate::j2b::atlas::encode_rgba_png(&img).unwrap_or_else(|| png_bytes(&img))
+}
+
+fn build_rpg_frame(code: &str, texture: &str, pad_x: u32, pad_y: u32, anchor: &str, is_touch: bool) -> Value {
+    let marker = digit_marker(RPG_SENTINEL, code);
+    let src = if is_touch { src_binding_global("always") } else { src_binding("always") };
+    let txt_src = if is_touch { src_binding_global("always_when_visible") } else { src_binding("always_when_visible") };
+    json!({
+        "type": "image",
+        "texture": texture,
+        "size": [format!("100%c + {}px", pad_x * 2), format!("100%c + {}px", pad_y * 2)],
+        "anchor_from": anchor,
+        "anchor_to": anchor,
+        "visible": false,
+        "allow_clipping": false,
+        "layer": 60,
+        "bindings": [
+            src,
+            {
+                "binding_type": "view",
+                "source_property_name": format!("(not ((#kz_raw - '{}') = #kz_raw))", marker),
+                "target_property_name": "#visible",
+                "binding_condition": "always"
+            }
+        ],
+        "controls": [
+            {
+                "txt": {
+                    "type": "label",
+                    "text": "#kz_raw",
+                    "color": [1.0, 1.0, 1.0],
+                    "shadow": true,
+                    "localize": false,
+                    "line_padding": 1,
+                    "size": ["default", "default"],
+                    "anchor_from": "center",
+                    "anchor_to": "center",
+                    "layer": 2,
+                    "allow_clipping": false,
+                    "bindings": [txt_src]
+                }
+            }
+        ]
+    })
+}
+
+fn build_rpg_root(styles: &[BakedTooltipStyle], is_touch: bool) -> Value {
+    let has_r_expr = format!("(not ((#kz_raw - '{}') = #kz_raw))", RPG_SENTINEL);
+    let anchor = if is_touch { "bottom_middle" } else { "top_left" };
+    let mut kids: Vec<Value> = Vec::with_capacity(styles.len() + 1);
+    let mut def_map = Map::new();
+    def_map.insert(
+        "kz_rpg_00".into(),
+        build_rpg_frame("00", &format!("{}/rpg_bg", TEX_DIR), 10, 9, anchor, is_touch),
+    );
+    kids.push(Value::Object(def_map));
+    for st in styles {
+        let mut m = Map::new();
+        m.insert(
+            format!("kz_rpg_{}", st.code),
+            build_rpg_frame(
+                &st.code,
+                &format!("{}/s{}", TEX_DIR, st.code),
+                (st.pad_x + 2).max(10),
+                (st.pad_y + 2).max(9),
+                anchor,
+                is_touch,
+            ),
+        );
+        kids.push(Value::Object(m));
+    }
+    if is_touch {
+        json!({
+            "type": "panel",
+            "size": [1, 1],
+            "layer": 60,
+            "visible": false,
+            "allow_clipping": false,
+            "anchor_from": "bottom_middle",
+            "anchor_to": "bottom_middle",
+            "offset": [0, -4],
+            "bindings": [
+                src_binding_global("always"),
+                { "binding_type": "view", "source_property_name": has_r_expr, "target_property_name": "#visible", "binding_condition": "always" }
+            ],
+            "controls": kids
+        })
+    } else {
+        json!({
+            "type": "panel",
+            "size": [1, 1],
+            "layer": 60,
+            "visible": false,
+            "allow_clipping": false,
+            "anchor_from": "top_left",
+            "anchor_to": "top_left",
+            "$kz_src_type|default": "collection",
+            "$kz_src_name|default": "#hover_text",
+            "follows_cursor": true,
+            "offset": [14, -12],
+            "bindings": [
+                src_binding("always"),
+                { "binding_type": "view", "source_property_name": has_r_expr, "target_property_name": "#visible", "binding_condition": "always" }
+            ],
+            "controls": kids
+        })
+    }
+}
+
+fn parse_hex_rgba(hex: &str, alpha: u8, fallback: [u8; 4]) -> [u8; 4] {
+    let clean = hex.trim().trim_start_matches('#');
+    if clean.len() == 6 {
+        if let (Ok(r), Ok(g), Ok(b)) = (
+            u8::from_str_radix(&clean[0..2], 16),
+            u8::from_str_radix(&clean[2..4], 16),
+            u8::from_str_radix(&clean[4..6], 16),
+        ) {
+            return [r, g, b, alpha];
+        }
+    }
+    fallback
+}
+
+fn decode_b64_png(raw: &str) -> Option<RgbaImage> {
+    let payload = raw
+        .trim()
+        .strip_prefix("data:image/png;base64,")
+        .or_else(|| raw.trim().split_once("base64,").map(|(_, b)| b))
+        .unwrap_or(raw.trim());
+    let bytes = base64::engine::general_purpose::STANDARD.decode(payload).ok()?;
+    image::load_from_memory(&bytes).ok().map(|i| i.to_rgba8())
+}
+
+fn sanitize_style_id(raw: &str) -> String {
+    let low = raw.trim().to_ascii_lowercase();
+    let (ns, stem) = match low.split_once(':') {
+        Some((a, b)) => (a, b),
+        None => ("kaizer", low.as_str()),
+    };
+    let clean = |s: &str, def: &str| -> String {
+        let out: String = s
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-' || *c == '/')
+            .collect();
+        if out.is_empty() { def.to_string() } else { out }
+    };
+    format!("{}:{}", clean(ns, "kaizer"), clean(stem, "custom_frame"))
+}
+
+fn sanitize_slug(raw: &str, def: &str) -> String {
+    let out: String = raw
+        .trim()
+        .to_ascii_lowercase()
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() || c == '_' { c } else { '_' })
+        .collect();
+    let trimmed = out.trim_matches('_').to_string();
+    if trimmed.is_empty() { def.to_string() } else { trimmed }
+}
+
+fn render_custom_style_layers(spec: &CustomStyleSpec) -> (RgbaImage, RgbaImage, RgbaImage) {
+    let w = spec.width.clamp(12, 128);
+    let h = spec.height.clamp(12, 128);
+    if let Some(ref b64) = spec.png_b64 {
+        if let Some(img) = decode_b64_png(b64) {
+            let bg = RgbaImage::new(img.width(), img.height());
+            return (bg, img.clone(), img);
+        }
+    }
+    let bg_col = parse_hex_rgba(&spec.bg_hex, 245, [20, 16, 28, 245]);
+    let br_col = parse_hex_rgba(&spec.border_hex, 255, [62, 47, 84, 255]);
+    let ac_col = parse_hex_rgba(&spec.accent_hex, 255, [255, 170, 0, 255]);
+    let mut bg = RgbaImage::new(w, h);
+    let mut frame = RgbaImage::new(w, h);
+    let mut combined = RgbaImage::new(w, h);
+    for y in 0..h {
+        for x in 0..w {
+            let is_top_accent = y <= 1 && x >= 1 && x + 1 < w;
+            let is_outer = x == 0 || x + 1 == w || y == 0 || y + 1 == h;
+            let is_inner_bevel = x == 1 || x + 2 == w || y == 2 || y + 2 == h;
+            if is_top_accent {
+                frame.put_pixel(x, y, Rgba(ac_col));
+                combined.put_pixel(x, y, Rgba(ac_col));
+            } else if is_outer {
+                frame.put_pixel(x, y, Rgba(br_col));
+                combined.put_pixel(x, y, Rgba(br_col));
+            } else {
+                let mut fill = bg_col;
+                if is_inner_bevel {
+                    fill = [
+                        ((bg_col[0] as u16 + br_col[0] as u16) / 2) as u8,
+                        ((bg_col[1] as u16 + br_col[1] as u16) / 2) as u8,
+                        ((bg_col[2] as u16 + br_col[2] as u16) / 2) as u8,
+                        bg_col[3],
+                    ];
+                }
+                bg.put_pixel(x, y, Rgba(fill));
+                combined.put_pixel(x, y, Rgba(fill));
+            }
+        }
+    }
+    (bg, frame, combined)
+}
+
+fn fx_mode_to_alpha(fx_mode: &str) -> Option<u8> {
+    match fx_mode.trim().to_ascii_lowercase().as_str() {
+        "shimmer" => Some(254), // role 1 -> fx 0
+        "pulse" => Some(251),   // role 4 -> fx 1
+        "sparkle" => Some(248), // role 7 -> fx 2
+        "hue" => Some(245),     // role 10 -> fx 3
+        "flicker" => Some(242), // role 13 -> fx 4
+        _ => None,
+    }
+}
+
+pub fn collect_styles_and_cards(cfg: &TooltipConfig, vfs: Option<&PackVfs>) -> (Vec<BakedTooltipStyle>, Vec<BakedTooltipCard>) {
+    let mut styles = vfs.map(discover_tooltip_styles).unwrap_or_default();
+    let mut style_ids: HashSet<String> = styles.iter().map(|s| s.id.to_ascii_lowercase()).collect();
+
+    for spec in &cfg.custom_styles {
+        if styles.len() >= MAX_STYLES {
+            break;
+        }
+        let id = sanitize_style_id(&spec.id);
+        let (_, _, combined) = render_custom_style_layers(spec);
+        let (w, h) = (combined.width(), combined.height());
+        let b = spec.border_px.clamp(1, (w.min(h) / 2).max(1));
+        let border = [b, b, b, b];
+        let pad_x = spec.pad_x.clamp(4, 24);
+        let pad_y = spec.pad_y.clamp(4, 24);
+        let png = crate::j2b::atlas::encode_rgba_png(&combined).unwrap_or_else(|| png_bytes(&combined));
+        if let Some(existing) = styles.iter_mut().find(|s| s.id.eq_ignore_ascii_case(&id)) {
+            existing.width = w;
+            existing.height = h;
+            existing.border = border;
+            existing.pad_x = pad_x;
+            existing.pad_y = pad_y;
+            existing.png = png;
+        } else if style_ids.insert(id.to_ascii_lowercase()) {
+            let code = format!("{:02}", styles.len() + 1);
+            styles.push(BakedTooltipStyle { id, code, width: w, height: h, border, pad_x, pad_y, png });
+        }
+    }
+
+    let mut cards = vfs.map(discover_full_cards).unwrap_or_default();
+    let mut card_ids: HashSet<String> = cards.iter().map(|c| c.id.to_ascii_lowercase()).collect();
+
+    for spec in &cfg.custom_cards {
+        if cards.len() >= MAX_CARDS {
+            break;
+        }
+        let Some(mut img) = decode_b64_png(&spec.png_b64) else { continue };
+        let (w, h) = (img.width(), img.height());
+        if w < 16 || h < 16 {
+            continue;
+        }
+        // Optional Designer FX mask stamping: tag opaque icon pixels in fx_rect with alpha 240..254
+        if let (Some(tag_alpha), Some([rx, ry, rw, rh])) = (fx_mode_to_alpha(&spec.fx_mode), spec.fx_rect) {
+            for y in ry..(ry + rh).min(h) {
+                for x in rx..(rx + rw).min(w) {
+                    let p = img.get_pixel_mut(x, y);
+                    if p[3] >= 200 {
+                        p[3] = tag_alpha;
+                    }
+                }
+            }
+        }
+        let decoded_extra_frames: Vec<RgbaImage> = spec
+            .anim_frames_b64
+            .iter()
+            .filter_map(|b64| decode_b64_png(b64))
+            .collect();
+        let anim_frametime = if spec.anim_frametime > 0 { spec.anim_frametime.clamp(1, 20) } else { 2 };
+        let anim = if decoded_extra_frames.len() >= 2 {
+            bake_card_multiframe_anim(&decoded_extra_frames, anim_frametime).or_else(|| bake_card_icon_anim(&img))
+        } else {
+            bake_card_icon_anim(&img)
+        };
+        let anim_frames_bytes: Vec<Vec<u8>> = decoded_extra_frames
+            .iter()
+            .map(|fi| crate::j2b::atlas::encode_rgba_png(fi).unwrap_or_else(|| png_bytes(fi)))
+            .collect();
+        let png = crate::j2b::atlas::encode_rgba_png(&img).unwrap_or_else(|| png_bytes(&img));
+        let id = sanitize_slug(&spec.id, "custom_card");
+        let font = if spec.font.trim().is_empty() {
+            format!("kaizer_tt:tooltip/{}", id)
+        } else {
+            spec.font.trim().to_ascii_lowercase()
+        };
+        let mat = if spec.material.trim().is_empty() {
+            "NETHERITE_SWORD".to_string()
+        } else {
+            spec.material.trim().trim_start_matches("minecraft:").to_ascii_uppercase()
+        };
+        let rs = spec.res_scale.clamp(1, 2);
+        let disp_w = (w / (rs as u32)).max(16);
+        let disp_h = (h / (rs as u32)).max(16);
+        let model = spec.item_model.trim().to_ascii_lowercase();
+        if let Some(existing) = cards.iter_mut().find(|c| c.id.eq_ignore_ascii_case(&id)) {
+            existing.font = font;
+            existing.width = disp_w;
+            existing.height = disp_h;
+            existing.png = png;
+            existing.anim = anim;
+            existing.material = mat;
+            existing.item_model = model;
+            existing.overlays = spec.overlays.clone();
+            existing.res_scale = rs;
+            existing.anim_frames = anim_frames_bytes;
+            existing.anim_frametime = anim_frametime;
+        } else if card_ids.insert(id.to_ascii_lowercase()) {
+            let code = format!("{:02}", cards.len() + 1);
+            cards.push(BakedTooltipCard {
+                id,
+                font,
+                code,
+                width: disp_w,
+                height: disp_h,
+                png,
+                anim,
+                material: mat,
+                item_model: model,
+                overlays: spec.overlays.clone(),
+                res_scale: rs,
+                anim_frames: anim_frames_bytes,
+                anim_frametime,
+            });
+        }
+    }
+
+    (styles, cards)
+}
+
+pub fn render_tooltips_yml(rules: &[TooltipRuleSpec]) -> String {
+    let mut out = String::from(
+        "# KaizerCore Cross-Platform Custom Tooltips (Java + Bedrock PC & Mobile)\n\
+         # Generated by KaizerHUD Studio Tooltip Designer — drop into plugins/KaizerCore/tooltips.yml and run /kcore reload\n\
+         auto-detect-tooltip-style: true\n\
+         auto-detect-full-card-fonts: true\n\n",
+    );
+    if rules.is_empty() {
+        out.push_str("rules: []\n");
+        return out;
+    }
+    out.push_str("rules:\n");
+    for (idx, r) in rules.iter().enumerate() {
+        let name = if r.name.trim().is_empty() {
+            format!("rule_{}", idx + 1)
+        } else {
+            sanitize_slug(&r.name, "rule")
+        };
+        out.push_str(&format!("  - name: {}\n    match:\n", name));
+        let mut any_match = false;
+        let mut push_m = |k: &str, v: &str| {
+            if !v.trim().is_empty() {
+                out.push_str(&format!("      {}: \"{}\"\n", k, v.trim().replace('"', "\\\"")));
+                any_match = true;
+            }
+        };
+        push_m("mmoitems_tier", &r.mmoitems_tier);
+        push_m("mmoitems_type", &r.mmoitems_type);
+        push_m("mmoitems_id", &r.mmoitems_id);
+        push_m("nbt_key", &r.nbt_key);
+        push_m("nbt_value", &r.nbt_value);
+        push_m("item_model", &r.item_model);
+        push_m("material", &r.material);
+        push_m("lore_contains", &r.lore_contains);
+        if !any_match {
+            out.push_str("      material: \"NETHERITE_SWORD\"\n");
+        }
+        match r.output_mode.as_str() {
+            "card" => {
+                if !r.card.trim().is_empty() {
+                    out.push_str(&format!("    card: \"{}\"\n", r.card.trim()));
+                }
+                if r.apply_to_java {
+                    out.push_str("    apply-to-java: true\n");
+                }
+            }
+            "rpg-card" => {
+                out.push_str("    rpg-card:\n");
+                if !r.style.trim().is_empty() {
+                    out.push_str(&format!("      style: \"{}\"\n", r.style.trim()));
+                }
+                let acc = if r.accent.trim().is_empty() { "#ffaa00" } else { r.accent.trim() };
+                out.push_str(&format!("      accent: \"{}\"\n", acc));
+                out.push_str(&format!("      stars: {}\n", r.stars.min(5)));
+                if !r.stats.is_empty() {
+                    let list = r
+                        .stats
+                        .iter()
+                        .filter(|s| !s.trim().is_empty())
+                        .map(|s| format!("\"{}\"", s.trim()))
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    if !list.is_empty() {
+                        out.push_str(&format!("      stats: [{}]\n", list));
+                    }
+                }
+                if !r.badge_left.trim().is_empty() {
+                    out.push_str(&format!("      badge-left: \"{}\"\n", r.badge_left.trim().replace('"', "\\\"")));
+                }
+                if !r.badge_right.trim().is_empty() {
+                    out.push_str(&format!("      badge-right: \"{}\"\n", r.badge_right.trim().replace('"', "\\\"")));
+                }
+                out.push_str(&format!("      preserve-lore: {}\n", r.preserve_lore));
+                out.push_str(&format!("    apply-to-java: {}\n", r.apply_to_java));
+            }
+            _ => {
+                if !r.style.trim().is_empty() {
+                    out.push_str(&format!("    style: \"{}\"\n", r.style.trim()));
+                }
+                out.push_str(&format!("    apply-to-java: {}\n", r.apply_to_java));
+            }
+        }
+    }
+    out
+}
+
+fn png_bytes_data_url(bytes: &[u8]) -> String {
+    format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes))
+}
+
+/// Extended Studio Tooltip tab payload: includes v2 parts/samples + v3 styles + v3 full cards + tooltips.yml preview.
+pub fn ui_payload_with_vfs(
+    cfg: &TooltipConfig,
+    fonts: &BTreeMap<u32, FontGlyph>,
+    space: &HashMap<char, i32>,
+    yamls: &[(String, String)],
+    vfs: Option<&PackVfs>,
+) -> Value {
+    let mut payload = ui_payload(cfg, fonts, space, yamls);
+    let (styles, cards) = collect_styles_and_cards(cfg, vfs);
+    let custom_style_ids: HashSet<String> = cfg
+        .custom_styles
+        .iter()
+        .map(|s| sanitize_style_id(&s.id).to_ascii_lowercase())
+        .collect();
+    let custom_card_ids: HashSet<String> = cfg
+        .custom_cards
+        .iter()
+        .map(|c| sanitize_slug(&c.id, "custom_card"))
+        .collect();
+
+    let resolved = if cfg.enabled { resolve(cfg, fonts) } else { None };
+    let table = resolved.as_ref().map(|_| StripTable::build(cfg, fonts, space));
+    let has_v3 = !styles.is_empty() || !cards.is_empty() || !cfg.rules.is_empty();
+
+    if let Some(obj) = payload.as_object_mut() {
+        obj.insert(
+            "styles".into(),
+            json!(styles
+                .iter()
+                .map(|s| json!({
+                    "id": s.id,
+                    "code": s.code,
+                    "width": s.width,
+                    "height": s.height,
+                    "border": s.border,
+                    "padX": s.pad_x,
+                    "padY": s.pad_y,
+                    "source": if custom_style_ids.contains(&s.id.to_ascii_lowercase()) { "designer" } else { "pack" },
+                    "dataUrl": png_bytes_data_url(&s.png),
+                }))
+                .collect::<Vec<_>>()),
+        );
+        obj.insert(
+            "cards".into(),
+            json!(cards
+                .iter()
+                .map(|c| json!({
+                    "id": c.id,
+                    "font": c.font,
+                    "code": c.code,
+                    "width": c.width,
+                    "height": c.height,
+                    "hasAnim": c.anim.is_some(),
+                    "animBbox": c.anim.as_ref().map(|a| a.bbox),
+                    "animFrames": c.anim.as_ref().map(|a| a.frames).unwrap_or(0),
+                    "animFps": c.anim.as_ref().map(|a| a.fps).unwrap_or(0),
+                    "source": if custom_card_ids.contains(&c.id.to_ascii_lowercase()) { "designer" } else { "pack" },
+                    "dataUrl": png_bytes_data_url(&c.png),
+                    "animDataUrl": c.anim.as_ref().map(|a| png_bytes_data_url(&a.strip_png)),
+                }))
+                .collect::<Vec<_>>()),
+        );
+        obj.insert("rpgBgUrl".into(), json!(png_bytes_data_url(&rpg_bg_png())));
+        obj.insert("tooltipsYml".into(), json!(render_tooltips_yml(&cfg.rules)));
+        if has_v3 {
+            let ui = build_ui_common_unified(cfg, resolved.as_ref(), &styles, &cards);
+            obj.insert("uiPreview".into(), json!(serde_json::to_string_pretty(&Value::Object(ui)).unwrap_or_default()));
+            let man = build_manifest_v3(cfg, resolved.as_ref(), table.as_ref(), &styles, &cards);
+            obj.insert("manifestPreview".into(), json!(serde_json::to_string_pretty(&man).unwrap_or_default()));
+        }
+    }
+    payload
+}
+
+/// Build provider-agnostic Java RP assets (`assets/...`) for all 9-slice styles & full cards
+/// (including RPEngine cards converted cleanly so they work in Vanilla, ItemsAdder, CraftEngine, Nexo, or Oraxen
+/// with zero RPEngine plugin dependency and zero Core Shader clashes).
+fn build_java_tooltip_assets(
+    cfg: &TooltipConfig,
+    styles: &[BakedTooltipStyle],
+    cards: &[BakedTooltipCard],
+) -> (indexmap::IndexMap<String, Vec<u8>>, Vec<(String, String, String, u32, String, String, String)>) {
+    let mut files: indexmap::IndexMap<String, Vec<u8>> = indexmap::IndexMap::new();
+    let custom_map: HashMap<String, &CustomStyleSpec> = cfg
+        .custom_styles
+        .iter()
+        .map(|s| (sanitize_style_id(&s.id).to_ascii_lowercase(), s))
+        .collect();
+
+    // 1. Native Java 1.21.2+ 9-slice tooltip_style sprites
+    for st in styles {
+        let (ns, stem) = crate::j2b::types::split_ns(&st.id);
+        let mcmeta = serde_json::to_vec_pretty(&json!({
+            "gui": {
+                "scaling": {
+                    "type": "nine_slice",
+                    "width": st.width,
+                    "height": st.height,
+                    "border": {
+                        "left": st.border[0],
+                        "top": st.border[1],
+                        "right": st.border[2],
+                        "bottom": st.border[3]
+                    }
+                }
+            }
+        }))
+        .unwrap_or_default();
+
+        if let Some(spec) = custom_map.get(&st.id.to_ascii_lowercase()) {
+            let (bg, fr, _) = render_custom_style_layers(spec);
+            let bg_bytes = crate::j2b::atlas::encode_rgba_png(&bg).unwrap_or_else(|| png_bytes(&bg));
+            let fr_bytes = crate::j2b::atlas::encode_rgba_png(&fr).unwrap_or_else(|| png_bytes(&fr));
+            files.insert(format!("assets/{}/textures/gui/sprites/tooltip/{}_background.png", ns, stem), bg_bytes);
+            files.insert(format!("assets/{}/textures/gui/sprites/tooltip/{}_frame.png", ns, stem), fr_bytes);
+        } else {
+            let empty = png_bytes(&RgbaImage::new(st.width, st.height));
+            files.insert(format!("assets/{}/textures/gui/sprites/tooltip/{}_background.png", ns, stem), empty);
+            files.insert(format!("assets/{}/textures/gui/sprites/tooltip/{}_frame.png", ns, stem), st.png.clone());
+        }
+        files.insert(format!("assets/{}/textures/gui/sprites/tooltip/{}_background.png.mcmeta", ns, stem), mcmeta.clone());
+        files.insert(format!("assets/{}/textures/gui/sprites/tooltip/{}_frame.png.mcmeta", ns, stem), mcmeta);
+    }
+
+    // 2. Transparent 1x1 clear tooltip_style + vertically-sliced bitmap fonts (or zero-shader animated tooltip_style sprites!)
+    let mut card_meta: Vec<(String, String, String, u32, String, String, String)> = Vec::new(); // (id, canonical_font, glyph_text, blank_lines, material, item_model, tooltip_style)
+    if !cards.is_empty() {
+        let clear_1x1 = png_bytes(&RgbaImage::new(1, 1));
+        files.insert("assets/kaizer_tt/textures/gui/sprites/tooltip/clear_background.png".into(), clear_1x1.clone());
+        files.insert("assets/kaizer_tt/textures/gui/sprites/tooltip/clear_frame.png".into(), clear_1x1.clone());
+
+        for c in cards {
+            let Ok(dyn_img) = image::load_from_memory(&c.png) else { continue };
+            let rgba = dyn_img.to_rgba8();
+            let (w, h) = (rgba.width(), rgba.height());
+            let rs = c.res_scale.clamp(1, 2) as u32;
+            let disp_w = (w / rs).max(1);
+            let disp_h = (h / rs).max(1);
+            let slug = sanitize_slug(&c.id, "card");
+            let canonical_font = format!("kaizer_tt:tooltip/{}", slug);
+            let mut tooltip_style = "kaizer_tt:clear".to_string();
+            let glyph_seq: String;
+            let font_json: Vec<u8>;
+
+            let extra_imgs: Vec<RgbaImage> = c
+                .anim_frames
+                .iter()
+                .filter_map(|b| image::load_from_memory(b).ok().map(|d| d.to_rgba8()))
+                .collect();
+            if let Some((anim_strip_png, anim_mcmeta)) =
+                bake_java_card_anim_sprite(&rgba, &extra_imgs, c.anim_frametime, disp_w, disp_h, rs)
+            {
+                // Zero-shader native Java 1.21.2+ animated tooltip_style sprite (animates Icon + Text FX smoothly!)
+                let style_name = format!("card_{}", slug);
+                files.insert(
+                    format!("assets/kaizer_tt/textures/gui/sprites/tooltip/{}_background.png", style_name),
+                    anim_strip_png,
+                );
+                files.insert(
+                    format!("assets/kaizer_tt/textures/gui/sprites/tooltip/{}_background.png.mcmeta", style_name),
+                    anim_mcmeta,
+                );
+                files.insert(
+                    format!("assets/kaizer_tt/textures/gui/sprites/tooltip/{}_frame.png", style_name),
+                    clear_1x1.clone(),
+                );
+                tooltip_style = format!("kaizer_tt:{}", style_name);
+                // Space-only font sets exact tooltip width = disp_w without covering the animated background sprite
+                let mut adv = Map::new();
+                adv.insert("\u{E000}".into(), json!(disp_w as i32));
+                adv.insert("\u{E002}".into(), json!(-(disp_w as i32)));
+                for idx in 0..9u32 {
+                    if let Some(ch) = char::from_u32(0xF000 + idx) {
+                        adv.insert(ch.to_string(), json!(0));
+                    }
+                }
+                font_json = serde_json::to_vec_pretty(&json!({
+                    "providers": [{ "type": "space", "advances": adv }]
+                }))
+                .unwrap_or_default();
+                glyph_seq = "\u{E000}".to_string();
+            } else {
+                // Slice vertically into <= 256px texture chunks (Java bitmap font supports 2x HD textures rendered at disp_sh GUI height!)
+                let mut providers: Vec<Value> = vec![json!({
+                    "type": "space",
+                    "advances": {
+                        "\u{F000}": -((disp_w as i32) + 1),
+                        "\u{E002}": -((disp_w as i32) + 1)
+                    }
+                })];
+                let mut seq = String::new();
+                let mut cur_y = 0u32;
+                let mut slice_idx = 0u32;
+                while cur_y < h {
+                    let sh = (h - cur_y).min(256);
+                    let disp_cur_y = cur_y / rs;
+                    let disp_sh = ((sh + rs - 1) / rs).max(1);
+                    let sub = imageops::crop_imm(&rgba, 0, cur_y, w, sh).to_image();
+                    let sub_png = crate::j2b::atlas::encode_rgba_png(&sub).unwrap_or_else(|| png_bytes(&sub));
+                    let tex_rel = format!("kaizer_tt:tooltip/{}_{}.png", slug, slice_idx);
+                    files.insert(format!("assets/kaizer_tt/textures/tooltip/{}_{}.png", slug, slice_idx), sub_png);
+                    let cp = if slice_idx == 0 { 0xE000u32 } else { 0xF000u32 + slice_idx };
+                    let ch = char::from_u32(cp).unwrap_or('\u{E000}');
+                    if slice_idx > 0 {
+                        seq.push('\u{F000}');
+                    }
+                    seq.push(ch);
+                    // Ascent = 8 - disp_cur_y guarantees every overlay at logical y >= 0 has ascent = 8 - y <= 8 <= height (Java valid!)
+                    let ascent = 8i32 - (disp_cur_y as i32);
+                    providers.push(json!({
+                        "type": "bitmap",
+                        "file": tex_rel,
+                        "ascent": ascent,
+                        "height": disp_sh,
+                        "chars": [ch.to_string()]
+                    }));
+                    cur_y += sh;
+                    slice_idx += 1;
+                }
+                font_json = serde_json::to_vec_pretty(&json!({ "providers": providers })).unwrap_or_default();
+                glyph_seq = seq;
+            }
+            files.insert(format!("assets/kaizer_tt/font/tooltip/{}.json", slug), font_json.clone());
+            // If card originated from another namespace (e.g. rpai:tooltip/...), mirror font JSON there too
+            // so both existing commands AND new IA/CE/Nexo/Oraxen items render seamlessly!
+            if !c.font.eq_ignore_ascii_case(&canonical_font) {
+                if let Some((orig_ns, orig_rel)) = c.font.split_once(':') {
+                    files.insert(format!("assets/{}/font/{}.json", orig_ns, orig_rel), font_json);
+                }
+            }
+            let blank_lines = ((disp_h as f32) / 10.0).ceil().clamp(4.0, 48.0) as u32;
+            let mat = if c.material.is_empty() { "NETHERITE_SWORD".to_string() } else { c.material.clone() };
+            card_meta.push((slug, canonical_font, glyph_seq, blank_lines, mat, c.item_model.clone(), tooltip_style));
+        }
+
+        // 3. Emit Java live overlay fonts (space.json, back1.json, back2.json, ov_<y>_<s>.json using vanilla ascii.png)
+        let mut needed_ov_fonts: std::collections::BTreeSet<(i32, u8)> = std::collections::BTreeSet::new();
+        for c in cards {
+            for ov in &c.overlays {
+                let y0 = ov.y.max(0);
+                let sc = ov.scale.clamp(1, 2);
+                needed_ov_fonts.insert((y0, sc));
+                let is_left = !ov.align.eq_ignore_ascii_case("right") && !ov.align.eq_ignore_ascii_case("center");
+                if is_left && sc == 1 && ov.width >= 100 {
+                    needed_ov_fonts.insert((y0 + 10, 1));
+                }
+            }
+        }
+        if !needed_ov_fonts.is_empty() {
+            // Binary power-of-two horizontal cursor shifts
+            let mut sp_adv = Map::new();
+            for bit in 0..9u32 {
+                let v = 1i32 << bit;
+                sp_adv.insert(char::from_u32(0xE200 + bit).unwrap().to_string(), json!(v));
+                sp_adv.insert(char::from_u32(0xE210 + bit).unwrap().to_string(), json!(-v));
+            }
+            files.insert(
+                "assets/kaizer_tt/font/space.json".into(),
+                serde_json::to_vec(&json!({ "providers": [{ "type": "space", "advances": sp_adv }] })).unwrap_or_default(),
+            );
+            // Negative advance return fonts for 1x and 2x vanilla ASCII glyphs (returns cursor to exact x = 0!)
+            let mut back1 = Map::new();
+            let mut back2 = Map::new();
+            for code in 0x20u32..=0x7Eu32 {
+                let ch = char::from_u32(code).unwrap();
+                let w1: i32 = match ch {
+                    'i' | '!' | '.' | ',' | ':' | ';' | '\'' | '|' => 2,
+                    'l' | '`' => 3,
+                    ' ' | 'I' | 't' | '[' | ']' | '(' | ')' | '{' | '}' | '"' | '*' => 4,
+                    'f' | 'k' | '<' | '>' => 5,
+                    '@' | '~' => 7,
+                    _ => 6,
+                };
+                let w2 = 2 * w1 - 1;
+                back1.insert(ch.to_string(), json!(-w1));
+                back2.insert(ch.to_string(), json!(-w2));
+            }
+            files.insert(
+                "assets/kaizer_tt/font/back1.json".into(),
+                serde_json::to_vec(&json!({ "providers": [{ "type": "space", "advances": back1 }] })).unwrap_or_default(),
+            );
+            files.insert(
+                "assets/kaizer_tt/font/back2.json".into(),
+                serde_json::to_vec(&json!({ "providers": [{ "type": "space", "advances": back2 }] })).unwrap_or_default(),
+            );
+            let empty_row = "\u{0000}".repeat(16);
+            let ascii_chars = vec![
+                empty_row.clone(),
+                empty_row.clone(),
+                " !\"#$%&'()*+,-./".to_string(),
+                "0123456789:;<=>?".to_string(),
+                "@ABCDEFGHIJKLMNO".to_string(),
+                "PQRSTUVWXYZ[\\]^_".to_string(),
+                "`abcdefghijklmno".to_string(),
+                "pqrstuvwxyz{|}~\u{0000}".to_string(),
+                empty_row.clone(),
+                empty_row.clone(),
+                empty_row.clone(),
+                empty_row.clone(),
+                empty_row.clone(),
+                empty_row.clone(),
+                empty_row.clone(),
+                empty_row,
+            ];
+            for (y, sc) in needed_ov_fonts {
+                let h_px = 8 * (sc as i32);
+                let sp_px = if sc == 2 { 7 } else { 4 };
+                let ascent = 8 - y;
+                let fjson = serde_json::to_vec(&json!({
+                    "providers": [
+                        { "type": "space", "advances": { " ": sp_px } },
+                        {
+                            "type": "bitmap",
+                            "file": "minecraft:font/ascii.png",
+                            "height": h_px,
+                            "ascent": ascent,
+                            "chars": ascii_chars
+                        }
+                    ]
+                }))
+                .unwrap_or_default();
+                files.insert(format!("assets/kaizer_tt/font/ov_{}_{}.json", y, sc), fjson);
+            }
+        }
+    }
+
+    (files, card_meta)
+}
+
+fn build_plugin_item_yaml(
+    target_plugin: &str,
+    styles: &[BakedTooltipStyle],
+    card_meta: &[(String, String, String, u32, String, String, String)],
+) -> Option<(String, String)> {
+    match target_plugin {
+        "itemsadder" => {
+            let mut y = String::from(
+                "# Drop this folder into plugins/ItemsAdder/contents/kaizer_tooltips/ and run /iazip\n\
+                 info:\n  namespace: kaizer_tt\nitems:\n",
+            );
+            for st in styles {
+                let slug = sanitize_slug(&st.id.replace(':', "_"), "style");
+                y.push_str(&format!(
+                    "  sample_{slug}:\n    display_name: \"&6{id} Sample\"\n    resource:\n      material: NETHERITE_SWORD\n      generate: false\n      model_path: minecraft:item/netherite_sword\n    lore:\n      - \"&7Styled with 9-slice frame {id}\"\n      - \"&aLive stats update automatically!\"\n",
+                    slug = slug,
+                    id = st.id
+                ));
+            }
+            for (slug, font, seq, blanks, mat, model, _tt_style) in card_meta {
+                let escaped_seq: String = seq.chars().map(|c| format!("\\u{:04X}", c as u32)).collect();
+                let mat_low = mat.to_ascii_lowercase();
+                let model_path = if !model.trim().is_empty() {
+                    model.trim().to_string()
+                } else {
+                    format!("minecraft:item/{}", mat_low)
+                };
+                y.push_str(&format!(
+                    "  card_{slug}:\n    display_name: \"\"\n    resource:\n      material: {mat}\n      generate: false\n      model_path: {model_path}\n    item_flags:\n      - HIDE_ATTRIBUTES\n      - HIDE_ENCHANTS\n      - HIDE_UNBREAKABLE\n    lore:\n      - \"<!i><#fdfefc><font:{font}>{seq}</font>\"\n",
+                    slug = slug,
+                    mat = mat,
+                    model_path = model_path,
+                    font = font,
+                    seq = escaped_seq
+                ));
+                for _ in 0..(*blanks).min(48) {
+                    y.push_str("      - \"\"\n");
+                }
+            }
+            Some(("ItemsAdder/contents/kaizer_tooltips/configs/tooltips.yml".into(), y))
+        }
+        "craftengine" => {
+            let mut y = String::from(
+                "# Drop this folder into plugins/CraftEngine/resources/kaizer_tooltips/ and run /ce reload\n\
+                 items:\n",
+            );
+            for st in styles {
+                let slug = sanitize_slug(&st.id.replace(':', "_"), "style");
+                y.push_str(&format!(
+                    "  kaizer_tt:sample_{slug}:\n    material: netherite_sword\n    data:\n      item-name: \"<gold>{id} Sample\"\n      tooltip-style: \"{id}\"\n      lore:\n        - \"<gray>Styled with 9-slice frame {id}\"\n        - \"<green>Works on Java, Bedrock PC & Mobile!\"\n",
+                    slug = slug,
+                    id = st.id
+                ));
+            }
+            for (slug, font, seq, blanks, mat, model, tt_style) in card_meta {
+                let escaped_seq: String = seq.chars().map(|c| format!("\\u{:04X}", c as u32)).collect();
+                let mat_low = mat.to_ascii_lowercase();
+                let model_line = if model.is_empty() { String::new() } else { format!("      item-model: \"{}\"\n", model) };
+                y.push_str(&format!(
+                    "  kaizer_tt:card_{slug}:\n    material: {mat_low}\n    data:\n      item-name: \"\"\n{model_line}      tooltip-style: \"{tt_style}\"\n      lore:\n        - \"<!i><font:{font}>{seq}</font>\"\n",
+                    slug = slug,
+                    mat_low = mat_low,
+                    model_line = model_line,
+                    tt_style = tt_style,
+                    font = font,
+                    seq = escaped_seq
+                ));
+                for _ in 0..(*blanks).min(48) {
+                    y.push_str("        - \"\"\n");
+                }
+            }
+            Some(("CraftEngine/resources/kaizer_tooltips/configuration/tooltips.yml".into(), y))
+        }
+        "nexo" => {
+            let mut y = String::from(
+                "# Copy Nexo/pack/external_packs/kaizer_tooltips.zip + Nexo/items/kaizer_tooltips.yml and run /nexo reload all\n",
+            );
+            for st in styles {
+                let slug = sanitize_slug(&st.id.replace(':', "_"), "style");
+                y.push_str(&format!(
+                    "kaizer_style_{slug}:\n  itemname: \"<gold>{id} Sample\"\n  material: NETHERITE_SWORD\n  Components:\n    tooltip_style: \"{id}\"\n  lore:\n    - \"<gray>Styled with 9-slice frame {id}\"\n",
+                    slug = slug,
+                    id = st.id
+                ));
+            }
+            for (slug, font, seq, blanks, mat, _model, tt_style) in card_meta {
+                let escaped_seq: String = seq.chars().map(|c| format!("\\u{:04X}", c as u32)).collect();
+                y.push_str(&format!(
+                    "kaizer_card_{slug}:\n  itemname: \"\"\n  material: {mat}\n  Components:\n    tooltip_style: \"{tt_style}\"\n  lore:\n    - \"<!i><font:{font}>{seq}</font>\"\n",
+                    slug = slug,
+                    mat = mat,
+                    tt_style = tt_style,
+                    font = font,
+                    seq = escaped_seq
+                ));
+                for _ in 0..(*blanks).min(48) {
+                    y.push_str("    - \"\"\n");
+                }
+            }
+            Some(("Nexo/items/kaizer_tooltips.yml".into(), y))
+        }
+        "oraxen" => {
+            let mut y = String::from(
+                "# Copy Oraxen/pack/assets/* + Oraxen/items/kaizer_tooltips.yml and run /o reload all\n",
+            );
+            for st in styles {
+                let slug = sanitize_slug(&st.id.replace(':', "_"), "style");
+                y.push_str(&format!(
+                    "kaizer_style_{slug}:\n  displayname: \"<gold>{id} Sample\"\n  material: NETHERITE_SWORD\n  lore:\n    - \"<gray>Styled with 9-slice frame {id}\"\n",
+                    slug = slug,
+                    id = st.id
+                ));
+            }
+            for (slug, font, seq, blanks, mat, _model, _tt_style) in card_meta {
+                let escaped_seq: String = seq.chars().map(|c| format!("\\u{:04X}", c as u32)).collect();
+                y.push_str(&format!(
+                    "kaizer_card_{slug}:\n  displayname: \"\"\n  material: {mat}\n  lore:\n    - \"<!i><font:{font}>{seq}</font>\"\n",
+                    slug = slug,
+                    mat = mat,
+                    font = font,
+                    seq = escaped_seq
+                ));
+                for _ in 0..(*blanks).min(48) {
+                    y.push_str("    - \"\"\n");
+                }
+            }
+            Some(("Oraxen/items/kaizer_tooltips.yml".into(), y))
+        }
+        _ => None,
+    }
+}
+
+fn normalize_rpg_plugin(raw: &str) -> &'static str {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "crucible" | "mythiccrucible" | "mythicmobs" | "mythic" => "crucible",
+        "executableitems" | "ei" => "executableitems",
+        "ecoitems" | "eco" => "ecoitems",
+        "myitems" | "myitem" => "myitems",
+        _ => "mmoitems",
+    }
+}
+
+fn collect_rpg_abilities(mi: &MmoItemExportSpec) -> Vec<MmoAbilityExportSpec> {
+    let mut ab_list: Vec<MmoAbilityExportSpec> = mi
+        .abilities
+        .iter()
+        .filter(|a| !a.ability_type.trim().is_empty())
+        .cloned()
+        .collect();
+    if ab_list.is_empty() && !mi.ability_type.trim().is_empty() {
+        ab_list.push(MmoAbilityExportSpec {
+            ability_type: mi.ability_type.clone(),
+            mode: mi.ability_mode.clone(),
+            cooldown: mi.ability_cooldown,
+            mana: mi.ability_mana,
+            damage: mi.ability_damage,
+        });
+    }
+    ab_list
+}
+
+fn rpg_item_give_command(spec: &CustomCardSpec, mi: &MmoItemExportSpec) -> Option<String> {
+    if !mi.enabled {
+        return None;
+    }
+    let raw_id = mi.item_id.trim();
+    if raw_id.is_empty() {
+        return None;
+    }
+    let id_up: String = raw_id
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_uppercase() } else { '_' })
+        .collect();
+    let id_low = sanitize_slug(raw_id, "custom_item");
+    match normalize_rpg_plugin(&mi.plugin) {
+        "crucible" => Some(format!("/mm items give @p {} # MythicCrucible custom item -> {}\n", id_up, spec.id)),
+        "executableitems" => Some(format!("/ei give @p {} 1 # ExecutableItems custom item -> {}\n", id_low, spec.id)),
+        "ecoitems" => Some(format!("/ecoitems give @p {} 1 # EcoItems custom item -> {}\n", id_low, spec.id)),
+        "myitems" => Some(format!("/myitems load {} @p # MyItems custom item -> {}\n", id_low, spec.id)),
+        _ => {
+            let t = mi.item_type.trim().to_ascii_uppercase();
+            if t.is_empty() {
+                None
+            } else {
+                Some(format!("/mi give {} {} # MMOItems custom item -> {}\n", t, id_up, spec.id))
+            }
+        }
+    }
+}
+
+fn map_crucible_trigger(mode: &str) -> String {
+    let m = mode.trim();
+    if m.starts_with('~') {
+        return m.to_string();
+    }
+    match m.to_ascii_uppercase().replace('-', "_").as_str() {
+        "LEFT_CLICK" | "SWING" => "~onSwing".into(),
+        "ATTACK" => "~onAttack".into(),
+        "ON_HIT" | "DAMAGED" => "~onDamaged".into(),
+        "SHIFT_RIGHT_CLICK" | "SNEAK" | "CROUCH" => "~onCrouch".into(),
+        "SHIFT_LEFT_CLICK" => "~onSwing".into(),
+        "KILL" => "~onKill".into(),
+        "BREAK" => "~onBlockBreak".into(),
+        _ => "~onUse".into(),
+    }
+}
+
+fn map_ei_activator_option(mode: &str) -> String {
+    let up = mode.trim().to_ascii_uppercase().replace('-', "_");
+    if up.starts_with("PLAYER_") {
+        return up;
+    }
+    match up.as_str() {
+        "LEFT_CLICK" | "~ONSWING" => "PLAYER_LEFT_CLICK".into(),
+        "ATTACK" | "ON_HIT" | "~ONATTACK" | "~ONDAMAGED" => "PLAYER_HIT_ENTITY".into(),
+        "SHIFT_RIGHT_CLICK" | "~ONCROUCH" => "PLAYER_SHIFT_RIGHT_CLICK".into(),
+        "SHIFT_LEFT_CLICK" => "PLAYER_SHIFT_LEFT_CLICK".into(),
+        "SNEAK" => "PLAYER_SNEAK".into(),
+        "KILL" | "~ONKILL" => "PLAYER_KILL_ENTITY".into(),
+        "BREAK" | "~ONBLOCKBREAK" => "PLAYER_BLOCK_BREAK".into(),
+        _ => "PLAYER_RIGHT_CLICK".into(),
+    }
+}
+
+fn map_eco_trigger(mode: &str) -> String {
+    let low = mode.trim().to_ascii_lowercase().replace('-', "_");
+    match low.as_str() {
+        "alt_click" | "right_click" | "shift_right_click" | "~onuse" | "player_right_click" => "alt_click".into(),
+        "swing" | "left_click" | "shift_left_click" | "~onswing" | "player_left_click" => "swing".into(),
+        "melee_attack" | "attack" | "~onattack" | "player_hit_entity" => "melee_attack".into(),
+        "take_damage" | "on_hit" | "~ondamaged" => "take_damage".into(),
+        "kill" | "~onkill" | "player_kill_entity" => "kill".into(),
+        "mine_block" | "break" | "~onblockbreak" | "player_block_break" => "mine_block".into(),
+        "toggle_sneak" | "sneak" | "~oncrouch" | "player_sneak" => "toggle_sneak".into(),
+        _ => "alt_click".into(),
+    }
+}
+
+/// Generate ready-to-drop RPG plugin custom item YAML files for every card with `mmo_item.enabled == true`.
+/// Supports:
+/// - `mmoitems` -> `MMOItems/item/<type>.yml`
+/// - `crucible` -> `MythicMobs/Items/<id>.yml`
+/// - `executableitems` -> `ExecutableItems/items/<id>.yml`
+/// - `ecoitems` -> `EcoItems/items/<id>.yml`
+/// - `myitems` -> `MyItems/Items/<id>.yml`
+fn build_mmoitems_item_yamls(custom_cards: &[CustomCardSpec]) -> Vec<(String, String)> {
+    let mut mmo_by_type: BTreeMap<String, Vec<(&CustomCardSpec, &MmoItemExportSpec)>> = BTreeMap::new();
+    let mut out: Vec<(String, String)> = Vec::new();
+
+    for spec in custom_cards {
+        let Some(ref mi) = spec.mmo_item else { continue };
+        if !mi.enabled {
+            continue;
+        }
+        let item_id_raw = mi.item_id.trim();
+        if item_id_raw.is_empty() {
+            continue;
+        }
+        let plugin = normalize_rpg_plugin(&mi.plugin);
+        if plugin == "mmoitems" {
+            let item_type = sanitize_slug(&mi.item_type, "sword");
+            mmo_by_type.entry(item_type).or_default().push((spec, mi));
+            continue;
+        }
+
+        let id_up: String = item_id_raw
+            .chars()
+            .map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_uppercase() } else { '_' })
+            .collect();
+        let id_low = sanitize_slug(item_id_raw, "custom_item");
+        let mat = if spec.material.trim().is_empty() {
+            "NETHERITE_SWORD".to_string()
+        } else {
+            spec.material.trim().trim_start_matches("minecraft:").to_ascii_uppercase()
+        };
+        let mat_low = mat.to_ascii_lowercase();
+        let name = if mi.display_name.trim().is_empty() {
+            spec.id.clone()
+        } else {
+            mi.display_name.trim().replace('\'', "''")
+        };
+        let lore_lines: Vec<&str> = mi.lore.iter().map(|s| s.trim()).filter(|s| !s.is_empty()).collect();
+        let ab_list = collect_rpg_abilities(mi);
+
+        match plugin {
+            "crucible" => {
+                let mut y = format!(
+                    "# MythicCrucible / MythicMobs Custom Item generated by KaizerHUD Studio\n\
+                     # Drop into plugins/MythicMobs/Items/{id}.yml and run /mm reload (then /kcore reload)\n\n",
+                    id = id_low
+                );
+                y.push_str(&format!("{id}:\n  Id: {mat}\n  Display: '{name}'\n", id = id_up, mat = mat, name = name));
+                if !spec.item_model.trim().is_empty() {
+                    y.push_str(&format!("  ItemModel: '{}'\n", spec.item_model.trim().replace('\'', "''")));
+                }
+                if !lore_lines.is_empty() {
+                    y.push_str("  Lore:\n");
+                    for line in &lore_lines {
+                        y.push_str(&format!("    - '{}'\n", line.replace('\'', "''")));
+                    }
+                }
+                y.push_str("  Options:\n    Unbreakable: true\n");
+                if mi.attack_damage.is_some() || mi.attack_speed.is_some() || mi.max_health.is_some() {
+                    y.push_str("  Attributes:\n    MainHand:\n");
+                    if let Some(v) = mi.attack_damage {
+                        y.push_str(&format!("      Damage: {}\n", v));
+                    }
+                    if let Some(v) = mi.attack_speed {
+                        y.push_str(&format!("      AttackSpeed: {}\n", v));
+                    }
+                    if let Some(v) = mi.max_health {
+                        y.push_str(&format!("      Health: {}\n", v));
+                    }
+                }
+                if !ab_list.is_empty() {
+                    y.push_str("  Skills:\n");
+                    const CRUCIBLE_BUILTINS: &[&str] = &[
+                        "damage", "ignite", "lightning", "heal", "leap", "lunge", "potion",
+                        "pull", "push", "teleport", "explosion", "shootfireball", "projectile",
+                        "throw", "forcepull", "shieldpercent",
+                    ];
+                    for ab in &ab_list {
+                        let raw_sk = ab.ability_type.trim().replace(' ', "_");
+                        let sk_low = raw_sk.to_ascii_lowercase();
+                        let trig = map_crucible_trigger(&ab.mode);
+                        let cd_opt = ab.cooldown.map(|c| format!(";cd={}", c)).unwrap_or_default();
+                        if CRUCIBLE_BUILTINS.contains(&sk_low.as_str()) {
+                            let arg = match sk_low.as_str() {
+                                "damage" => format!("a={}", ab.damage.unwrap_or(10.0)),
+                                "heal" => format!("a={}", ab.damage.unwrap_or(6.0)),
+                                "ignite" => "ticks=80".to_string(),
+                                "explosion" => "yield=2;bd=false;fd=false".to_string(),
+                                "leap" => "v=180".to_string(),
+                                "lunge" => "velocity=1.4;velocityY=0.4".to_string(),
+                                "potion" => "type=SPEED;duration=100;level=1".to_string(),
+                                _ => String::new(),
+                            };
+                            let inner = if arg.is_empty() {
+                                cd_opt.trim_start_matches(';').to_string()
+                            } else {
+                                format!("{}{}", arg, cd_opt)
+                            };
+                            if inner.is_empty() {
+                                y.push_str(&format!("    - {sk} @target {trig}\n", sk = sk_low, trig = trig));
+                            } else {
+                                y.push_str(&format!("    - {sk}{{{inner}}} @target {trig}\n", sk = sk_low, inner = inner, trig = trig));
+                            }
+                        } else {
+                            y.push_str(&format!("    - skill{{s={sk}{cd}}} @target {trig}\n", sk = raw_sk, cd = cd_opt, trig = trig));
+                        }
+                    }
+                }
+                out.push((format!("MythicMobs/Items/{}.yml", id_low), y));
+            }
+            "executableitems" => {
+                let mut y = format!(
+                    "# ExecutableItems Custom Item generated by KaizerHUD Studio\n\
+                     # Drop into plugins/ExecutableItems/items/{id}.yml and run /ei reload (then /kcore reload)\n\n",
+                    id = id_low
+                );
+                y.push_str(&format!("name: '{name}'\nmaterial: {mat}\n", name = name, mat = mat));
+                if !spec.item_model.trim().is_empty() {
+                    y.push_str(&format!("itemModel: '{}'\n", spec.item_model.trim().replace('\'', "''")));
+                }
+                if !lore_lines.is_empty() {
+                    y.push_str("lore:\n");
+                    for line in &lore_lines {
+                        y.push_str(&format!("  - '{}'\n", line.replace('\'', "''")));
+                    }
+                }
+                y.push_str("unbreakable: true\n");
+                y.push_str(&format!("nbt:\n  - 'STRING::kaizer_item_id::{}'\n", id_low));
+                let mut attrs: Vec<(&str, f64)> = Vec::new();
+                if let Some(v) = mi.attack_damage {
+                    attrs.push(("GENERIC_ATTACK_DAMAGE", v));
+                }
+                if let Some(v) = mi.attack_speed {
+                    attrs.push(("GENERIC_ATTACK_SPEED", v));
+                }
+                if let Some(v) = mi.max_health {
+                    attrs.push(("GENERIC_MAX_HEALTH", v));
+                }
+                if !attrs.is_empty() {
+                    y.push_str("attributes:\n");
+                    for (ai, (attr_name, val)) in attrs.iter().enumerate() {
+                        y.push_str(&format!(
+                            "  attribute{idx}:\n    attribute: {attr}\n    operation: ADD_NUMBER\n    amount: {val}\n    slot: HAND\n",
+                            idx = ai,
+                            attr = attr_name,
+                            val = val
+                        ));
+                    }
+                }
+                if !ab_list.is_empty() {
+                    y.push_str("activators:\n");
+                    for (ai, ab) in ab_list.iter().enumerate() {
+                        let sk = ab.ability_type.trim().replace('\'', "''");
+                        let sk_up = sk.to_ascii_uppercase();
+                        let opt = map_ei_activator_option(&ab.mode);
+                        let cd = ab.cooldown.unwrap_or(0.0).max(0.0).round() as u32;
+                        let cmd = match sk_up.as_str() {
+                            "DAMAGE" => format!("DAMAGE {}", ab.damage.unwrap_or(10.0)),
+                            "HEAL" => format!("HEAL {}", ab.damage.unwrap_or(6.0)),
+                            "BURN" => "BURN 80".to_string(),
+                            "LIGHTNING" | "STRIKE_LIGHTNING" => "LIGHTNING".to_string(),
+                            "LAUNCH" => "LAUNCH 1.2".to_string(),
+                            "JUMP" => "JUMP 1.2".to_string(),
+                            "DASH" => "DASH 1.5".to_string(),
+                            "EXPLOSION" => "EXPLOSION 2 false false".to_string(),
+                            "FIREBALL" => "FIREBALL".to_string(),
+                            "TELEPORT" => "TELEPORT 8".to_string(),
+                            "VEIN_BREAKER" => "VEIN_BREAKER 16".to_string(),
+                            "SMELT" => "SMELT".to_string(),
+                            _ => sk.clone(),
+                        };
+                        y.push_str(&format!(
+                            "  activator{idx}:\n    name: '{sk}'\n    option: {opt}\n    usageModification: 0\n    cooldownOptions:\n      cooldown: {cd}\n    playerCommands:\n      - '{cmd}'\n",
+                            idx = ai,
+                            sk = sk,
+                            opt = opt,
+                            cd = cd,
+                            cmd = cmd
+                        ));
+                    }
+                }
+                out.push((format!("ExecutableItems/items/{}.yml", id_low), y));
+            }
+            "ecoitems" => {
+                let mut y = format!(
+                    "# EcoItems Custom Item generated by KaizerHUD Studio\n\
+                     # Drop into plugins/EcoItems/items/{id}.yml and run /ecoitems reload (then /kcore reload)\n\n",
+                    id = id_low
+                );
+                let item_line = if spec.item_model.trim().is_empty() {
+                    format!("{} unbreakable", mat_low)
+                } else {
+                    format!("{} unbreakable item_model:{}", mat_low, spec.item_model.trim())
+                };
+                y.push_str(&format!(
+                    "item:\n  item: {item_line}\n  display-name: '{name}'\n",
+                    item_line = item_line,
+                    name = name
+                ));
+                if !lore_lines.is_empty() {
+                    y.push_str("  lore:\n");
+                    for line in &lore_lines {
+                        y.push_str(&format!("    - '{}'\n", line.replace('\'', "''")));
+                    }
+                }
+                y.push_str("slot: mainhand\n");
+                let mut effects = String::new();
+                if let Some(v) = mi.attack_damage {
+                    effects.push_str(&format!("  - id: bonus_damage\n    args:\n      damage: {}\n    triggers:\n      - melee_attack\n", v));
+                }
+                if let Some(v) = mi.max_health {
+                    effects.push_str(&format!("  - id: bonus_health\n    args:\n      health: {}\n", v));
+                }
+                if let Some(v) = mi.crit_chance {
+                    effects.push_str(&format!("  - id: crit_multiplier\n    args:\n      multiplier: 1.5\n      chance: {}\n    triggers:\n      - melee_attack\n", v));
+                }
+                const ECO_BUILTINS: &[&str] = &[
+                    "bonus_damage", "damage_multiplier", "crit_multiplier", "lifesteal", "give_health",
+                    "potion_effect", "ignite", "strike_lightning", "launch", "pull_in",
+                    "knockback_multiplier", "aoe", "drill", "vein_mine", "auto_smelt",
+                    "telekinesis", "give_xp", "run_player_command", "play_sound", "spawn_particle",
+                ];
+                for ab in &ab_list {
+                    let sk = ab.ability_type.trim().replace('\'', "''");
+                    let sk_low = sk.to_ascii_lowercase().replace(' ', "_");
+                    let trig = map_eco_trigger(&ab.mode);
+                    if ECO_BUILTINS.contains(&sk_low.as_str()) {
+                        effects.push_str(&format!("  - id: {}\n    args:\n", sk_low));
+                        match sk_low.as_str() {
+                            "bonus_damage" => effects.push_str(&format!("      damage: {}\n", ab.damage.unwrap_or(10.0))),
+                            "damage_multiplier" => effects.push_str("      multiplier: 1.25\n"),
+                            "crit_multiplier" => effects.push_str("      multiplier: 1.5\n"),
+                            "lifesteal" => effects.push_str("      percent: 15\n"),
+                            "give_health" => effects.push_str(&format!("      amount: {}\n", ab.damage.unwrap_or(4.0))),
+                            "ignite" => effects.push_str("      ticks: 80\n"),
+                            "strike_lightning" => effects.push_str(&format!("      damage: {}\n", ab.damage.unwrap_or(8.0))),
+                            "launch" => effects.push_str("      velocity: 1.2\n"),
+                            "pull_in" => effects.push_str("      velocity: 1.0\n"),
+                            "vein_mine" => effects.push_str("      limit: 16\n"),
+                            "drill" => effects.push_str("      amount: 3\n"),
+                            _ => effects.push_str("      amount: 1\n"),
+                        }
+                    } else {
+                        effects.push_str(&format!("  - id: {}\n    args:\n      amount: 1\n", sk_low));
+                    }
+                    if let Some(cd) = ab.cooldown {
+                        effects.push_str(&format!("      cooldown: {}\n", cd));
+                    }
+                    effects.push_str(&format!("    triggers:\n      - {}\n", trig));
+                }
+                if !effects.is_empty() {
+                    y.push_str("effects:\n");
+                    y.push_str(&effects);
+                } else {
+                    y.push_str("effects: []\n");
+                }
+                y.push_str("conditions: []\n");
+                out.push((format!("EcoItems/items/{}.yml", id_low), y));
+            }
+            "myitems" => {
+                let mut y = format!(
+                    "# MyItems Custom Item generated by KaizerHUD Studio\n\
+                     # Drop into plugins/MyItems/Items/{id}.yml and run /myitems reload (then /kcore reload)\n\n",
+                    id = id_low
+                );
+                y.push_str(&format!("{id}:\n  Material: {mat}\n  DisplayName: '{name}'\n", id = id_up, mat = mat, name = name));
+                if !spec.item_model.trim().is_empty() {
+                    y.push_str(&format!("  ItemModel: '{}'\n", spec.item_model.trim().replace('\'', "''")));
+                }
+                if !lore_lines.is_empty() {
+                    y.push_str("  Lore:\n");
+                    for line in &lore_lines {
+                        y.push_str(&format!("    - '{}'\n", line.replace('\'', "''")));
+                    }
+                }
+                let has_stats = mi.attack_damage.is_some()
+                    || mi.crit_chance.is_some()
+                    || mi.max_health.is_some()
+                    || mi.required_level.unwrap_or(0) > 0;
+                if has_stats {
+                    y.push_str("  Stats:\n");
+                    if let Some(v) = mi.attack_damage {
+                        y.push_str(&format!("    Damage: '{0}-{0}'\n", v));
+                    }
+                    if let Some(v) = mi.crit_chance {
+                        y.push_str(&format!("    CriticalChance: {}\n", v));
+                    }
+                    if let Some(v) = mi.max_health {
+                        y.push_str(&format!("    MaxHealth: {}\n", v));
+                    }
+                    if let Some(rl) = mi.required_level {
+                        if rl > 0 {
+                            y.push_str(&format!("    Level: {}\n", rl));
+                        }
+                    }
+                }
+                if !ab_list.is_empty() {
+                    y.push_str("  Abilities:\n");
+                    for ab in &ab_list {
+                        let sk = ab.ability_type.trim().to_ascii_uppercase().replace(' ', "_");
+                        let trig = if ab.mode.trim().is_empty() { "RIGHT_CLICK".to_string() } else { ab.mode.trim().to_ascii_uppercase() };
+                        let cd = ab.cooldown.unwrap_or(10.0);
+                        y.push_str(&format!("    - '{}:{}:{}'\n", sk, trig, cd));
+                    }
+                }
+                y.push_str(&format!("  NBT:\n    kaizer_myitems_id: '{}'\n", id_low));
+                out.push((format!("MyItems/Items/{}.yml", id_low), y));
+            }
+            _ => {}
+        }
+    }
+
+    for (type_low, entries) in mmo_by_type {
+        let mut y = format!(
+            "# MMOItems Custom Items generated by KaizerHUD Studio Tooltip Designer\n\
+             # Merge into plugins/MMOItems/item/{t}.yml and run /mi reload (then /kcore reload)\n\n",
+            t = type_low
+        );
+        for (spec, mi) in entries {
+            let id_up = mi
+                .item_id
+                .trim()
+                .chars()
+                .map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_uppercase() } else { '_' })
+                .collect::<String>();
+            let mat = if spec.material.trim().is_empty() {
+                "NETHERITE_SWORD".to_string()
+            } else {
+                spec.material.trim().trim_start_matches("minecraft:").to_ascii_uppercase()
+            };
+            let name = if mi.display_name.trim().is_empty() {
+                spec.id.clone()
+            } else {
+                mi.display_name.trim().replace('\'', "''")
+            };
+            y.push_str(&format!("{id}:\n  base:\n    material: {mat}\n    name: '{name}'\n", id = id_up, mat = mat, name = name));
+            if !spec.item_model.trim().is_empty() {
+                y.push_str(&format!("    item-model: '{}'\n", spec.item_model.trim().replace('\'', "''")));
+            }
+            if !mi.tier.trim().is_empty() {
+                y.push_str(&format!("    tier: {}\n", mi.tier.trim().to_ascii_uppercase()));
+            }
+            if let Some(rl) = mi.required_level {
+                if rl > 0 {
+                    y.push_str(&format!("    required-level: {}\n", rl));
+                }
+            }
+            if let Some(v) = mi.attack_damage {
+                y.push_str(&format!("    attack-damage: {}\n", v));
+            }
+            if let Some(v) = mi.crit_chance {
+                y.push_str(&format!("    critical-strike-chance: {}\n", v));
+            }
+            if let Some(v) = mi.attack_speed {
+                y.push_str(&format!("    attack-speed: {}\n", v));
+            }
+            if let Some(v) = mi.max_health {
+                y.push_str(&format!("    max-health: {}\n", v));
+            }
+            let lore_lines: Vec<&str> = mi.lore.iter().map(|s| s.trim()).filter(|s| !s.is_empty()).collect();
+            if !lore_lines.is_empty() {
+                y.push_str("    lore:\n");
+                for line in lore_lines {
+                    y.push_str(&format!("      - '{}'\n", line.replace('\'', "''")));
+                }
+            }
+            let ab_list = collect_rpg_abilities(mi);
+            if !ab_list.is_empty() {
+                y.push_str("    ability:\n");
+                for (ai, ab) in ab_list.iter().enumerate() {
+                    let ab_type = ab.ability_type.trim().to_ascii_uppercase().replace(' ', "_");
+                    let ab_mode = if ab.mode.trim().is_empty() {
+                        "RIGHT_CLICK".to_string()
+                    } else {
+                        ab.mode.trim().to_ascii_uppercase().replace('-', "_").replace(' ', "_")
+                    };
+                    y.push_str(&format!("      ability{}:\n", ai + 1));
+                    y.push_str(&format!("        type: {}\n", ab_type));
+                    y.push_str(&format!("        mode: {}\n", ab_mode));
+                    if let Some(cd) = ab.cooldown {
+                        y.push_str(&format!("        cooldown: {}\n", cd));
+                    }
+                    if let Some(mana) = ab.mana {
+                        y.push_str(&format!("        mana: {}\n", mana));
+                    }
+                    if let Some(dmg) = ab.damage {
+                        y.push_str(&format!("        damage: {}\n", dmg));
+                    }
+                }
+            }
+            y.push('\n');
+        }
+        out.push((format!("MMOItems/item/{}.yml", type_low), y));
+    }
+    out
+}
+
+/// Export a complete cross-platform tooltip bundle (Java target RP/plugin files + Bedrock `.mcpack` +
+/// `KaizerCore/tooltips.yml` + `/minecraft:give` test commands) for ANY Java plugin ecosystem:
+/// `"vanilla" | "itemsadder" | "craftengine" | "nexo" | "oraxen"`.
+pub fn export_tooltip_bundle(
+    cfg: &TooltipConfig,
+    fonts: &BTreeMap<u32, FontGlyph>,
+    space: &HashMap<char, i32>,
+    vfs: Option<&PackVfs>,
+    target_plugin: &str,
+    out_dir: &std::path::Path,
+) -> Result<Value, String> {
+    let target = match target_plugin.trim().to_ascii_lowercase().as_str() {
+        "ia" | "itemsadder" => "itemsadder",
+        "ce" | "craftengine" => "craftengine",
+        "nexo" => "nexo",
+        "oraxen" => "oraxen",
+        _ => "vanilla",
+    };
+    let (styles, cards) = collect_styles_and_cards(cfg, vfs);
+    std::fs::create_dir_all(out_dir).map_err(|e| format!("create out_dir failed: {}", e))?;
+
+    // 1. Bedrock .mcpack (v3 unified pack with valid manifest.json)
+    let mut brp: indexmap::IndexMap<String, Vec<u8>> = indexmap::IndexMap::new();
+    let mut cfg_export = cfg.clone();
+    cfg_export.initialized = false; // ensure styles/cards/rpg_bg are always emitted in standalone export
+    apply_to_pack_with_vfs(&mut brp, &cfg_export, fonts, space, vfs);
+    if !brp.contains_key(MANIFEST_PATH) {
+        // Ensure Mode C built-in RPG frame pack still emits valid manifest + ui_common even with 0 custom styles/cards
+        brp.insert(format!("{}/rpg_bg.png", TEX_DIR), rpg_bg_png());
+        brp.insert(
+            format!("{}/rpg_bg.json", TEX_DIR),
+            serde_json::to_vec_pretty(&json!({ "nineslice_size": [4, 5, 4, 4], "base_size": [24, 24] })).unwrap_or_default(),
+        );
+        let mut obj = Map::new();
+        obj.insert("namespace".into(), json!("common"));
+        obj.extend(build_ui_common_unified(&cfg_export, None, &styles, &cards));
+        brp.insert(UI_COMMON_PATH.into(), serde_json::to_vec_pretty(&Value::Object(obj)).unwrap_or_default());
+        brp.insert(
+            MANIFEST_PATH.into(),
+            serde_json::to_vec_pretty(&build_manifest_v3(&cfg_export, None, None, &styles, &cards)).unwrap_or_default(),
+        );
+    }
+    let b_manifest = crate::j2b::pack::build_manifest("KaizerTooltips", "KaizerHUD Studio Cross-Platform Tooltips v3");
+    brp.insert("manifest.json".into(), serde_json::to_vec_pretty(&b_manifest).unwrap_or_default());
+    let mcpack_bytes = crate::j2b::pack::zip_entries(&brp, true)?;
+    let mcpack_path = out_dir.join("kaizer_tooltips_bedrock.mcpack");
+    std::fs::write(&mcpack_path, &mcpack_bytes).map_err(|e| format!("write mcpack failed: {}", e))?;
+
+    // 2. Java assets packaged for the selected target plugin
+    let (mut java_assets, card_meta) = build_java_tooltip_assets(cfg, &styles, &cards);
+    let pack_mcmeta = serde_json::to_vec_pretty(&json!({
+        "pack": {
+            "pack_format": 46,
+            "supported_formats": { "min_inclusive": 34, "max_inclusive": 99 },
+            "description": "KaizerHUD Studio Cross-Platform Tooltips"
+        }
+    }))
+    .unwrap_or_default();
+
+    let java_output_path: String;
+    match target {
+        "itemsadder" => {
+            let rp_root = out_dir.join("ItemsAdder").join("contents").join("kaizer_tooltips").join("resourcepack");
+            for (rel, bytes) in &java_assets {
+                let dst = rp_root.join(rel);
+                if let Some(p) = dst.parent() {
+                    let _ = std::fs::create_dir_all(p);
+                }
+                std::fs::write(&dst, bytes).map_err(|e| format!("write {} failed: {}", rel, e))?;
+            }
+            java_output_path = out_dir.join("ItemsAdder").join("contents").join("kaizer_tooltips").to_string_lossy().to_string();
+        }
+        "craftengine" => {
+            let rp_root = out_dir.join("CraftEngine").join("resources").join("kaizer_tooltips").join("resourcepack");
+            for (rel, bytes) in &java_assets {
+                let dst = rp_root.join(rel);
+                if let Some(p) = dst.parent() {
+                    let _ = std::fs::create_dir_all(p);
+                }
+                std::fs::write(&dst, bytes).map_err(|e| format!("write {} failed: {}", rel, e))?;
+            }
+            java_output_path = out_dir.join("CraftEngine").join("resources").join("kaizer_tooltips").to_string_lossy().to_string();
+        }
+        "nexo" => {
+            java_assets.insert("pack.mcmeta".into(), pack_mcmeta);
+            let nexo_zip_bytes = crate::j2b::pack::zip_entries(&java_assets, true)?;
+            let nexo_zip = out_dir.join("Nexo").join("pack").join("external_packs").join("kaizer_tooltips.zip");
+            if let Some(p) = nexo_zip.parent() {
+                let _ = std::fs::create_dir_all(p);
+            }
+            std::fs::write(&nexo_zip, &nexo_zip_bytes).map_err(|e| format!("write nexo zip failed: {}", e))?;
+            java_output_path = out_dir.join("Nexo").to_string_lossy().to_string();
+        }
+        "oraxen" => {
+            let rp_root = out_dir.join("Oraxen").join("pack");
+            for (rel, bytes) in &java_assets {
+                let dst = rp_root.join(rel);
+                if let Some(p) = dst.parent() {
+                    let _ = std::fs::create_dir_all(p);
+                }
+                std::fs::write(&dst, bytes).map_err(|e| format!("write {} failed: {}", rel, e))?;
+            }
+            java_output_path = out_dir.join("Oraxen").to_string_lossy().to_string();
+        }
+        _ => {
+            java_assets.insert("pack.mcmeta".into(), pack_mcmeta);
+            let zip_bytes = crate::j2b::pack::zip_entries(&java_assets, true)?;
+            let zp = out_dir.join("kaizer_tooltips_java.zip");
+            std::fs::write(&zp, &zip_bytes).map_err(|e| format!("write java zip failed: {}", e))?;
+            java_output_path = zp.to_string_lossy().to_string();
+        }
+    }
+
+    if let Some((rel_yml, yml_content)) = build_plugin_item_yaml(target, &styles, &card_meta) {
+        let dst = out_dir.join(rel_yml);
+        if let Some(p) = dst.parent() {
+            let _ = std::fs::create_dir_all(p);
+        }
+        std::fs::write(&dst, yml_content).map_err(|e| format!("write plugin yaml failed: {}", e))?;
+    }
+    let mmo_yamls = build_mmoitems_item_yamls(&cfg.custom_cards);
+    for (rel_yml, yml_content) in &mmo_yamls {
+        let dst = out_dir.join(rel_yml);
+        if let Some(p) = dst.parent() {
+            let _ = std::fs::create_dir_all(p);
+        }
+        std::fs::write(&dst, yml_content).map_err(|e| format!("write {} failed: {}", rel_yml, e))?;
+    }
+
+    // 3. KaizerCore/tooltips.yml + KaizerCore/kaizer_tooltips.json (so even Java-only servers without Geyser load live overlays!)
+    let kc_dir = out_dir.join("KaizerCore");
+    std::fs::create_dir_all(&kc_dir).map_err(|e| format!("create KaizerCore dir failed: {}", e))?;
+    let yml_path = kc_dir.join("tooltips.yml");
+    std::fs::write(&yml_path, render_tooltips_yml(&cfg.rules)).map_err(|e| format!("write tooltips.yml failed: {}", e))?;
+    if let Some(man_bytes) = brp.get(MANIFEST_PATH) {
+        let _ = std::fs::write(kc_dir.join("kaizer_tooltips.json"), man_bytes);
+    }
+
+    // 4. Ready-to-run /minecraft:give test commands
+    let mut cmds = String::from("# Ready-to-test Vanilla /minecraft:give commands (Java 1.21.2+ & Bedrock via KaizerCore)\n\n");
+    for st in &styles {
+        cmds.push_str(&format!(
+            "/minecraft:give @p minecraft:netherite_sword[custom_name={{text:\"{id} Blade\",color:\"gold\",italic:false}},lore=[{{text:\"Live dynamic stats + 9-slice frame\",color:\"gray\",italic:false}}],tooltip_style=\"{id}\"]\n",
+            id = st.id
+        ));
+    }
+    for (slug, font, seq, blanks, mat, model, tt_style) in &card_meta {
+        let escaped_seq: String = seq.chars().map(|c| format!("\\u{:04x}", c as u32)).collect();
+        let pad_lines = ",\"\"".repeat((*blanks).min(48) as usize);
+        let mat_low = mat.to_ascii_lowercase();
+        let model_comp = if model.is_empty() { String::new() } else { format!(",item_model=\"{}\"", model) };
+        cmds.push_str(&format!(
+            "/minecraft:give @p minecraft:{mat_low}[item_name=\"\",lore=[{{text:\"{seq}\",font:\"{font}\",color:\"#fdfefc\",italic:false,shadow_color:0}}{pad}],tooltip_style=\"{tt_style}\"{model_comp}] # {slug}\n",
+            mat_low = mat_low,
+            seq = escaped_seq,
+            font = font,
+            pad = pad_lines,
+            tt_style = tt_style,
+            model_comp = model_comp,
+            slug = slug
+        ));
+    }
+    for spec in &cfg.custom_cards {
+        if let Some(ref mi) = spec.mmo_item {
+            if let Some(cmd) = rpg_item_give_command(spec, mi) {
+                cmds.push_str(&cmd);
+            }
+        }
+    }
+    let cmds_path = out_dir.join("give_commands.txt");
+    std::fs::write(&cmds_path, cmds).map_err(|e| format!("write give_commands.txt failed: {}", e))?;
+
+    Ok(json!({
+        "targetPlugin": target,
+        "outDir": out_dir.to_string_lossy(),
+        "javaPath": java_output_path,
+        "bedrockPath": mcpack_path.to_string_lossy(),
+        "tooltipsYmlPath": yml_path.to_string_lossy(),
+        "commandsPath": cmds_path.to_string_lossy(),
+        "stylesCount": styles.len(),
+        "cardsCount": cards.len(),
+        "rulesCount": cfg.rules.len(),
+    }))
+}
+
+/// Export the complete tooltip bundle as a single server-ready `.zip` archive (matching HUD / GUI / DLG):
+/// - `plugins/KaizerCore/tooltips.yml`
+/// - `<geyser_packs_dir>/KaizerTooltips.mcpack`
+/// - `plugins/<ItemsAdder|CraftEngine|Nexo|Oraxen>/...` (or `KaizerTooltips_java_pack.zip` for Vanilla)
+/// - `give_commands.txt` + `README.txt`
+pub fn export_tooltip_bundle_zip(
+    cfg: &TooltipConfig,
+    fonts: &BTreeMap<u32, FontGlyph>,
+    space: &HashMap<char, i32>,
+    vfs: Option<&PackVfs>,
+    target_plugin: &str,
+    geyser_platform: Option<&str>,
+    zip_path: &std::path::Path,
+) -> Result<Value, String> {
+    let target = match target_plugin.trim().to_ascii_lowercase().as_str() {
+        "ia" | "itemsadder" => "itemsadder",
+        "ce" | "craftengine" => "craftengine",
+        "nexo" => "nexo",
+        "oraxen" => "oraxen",
+        _ => "vanilla",
+    };
+    let (styles, cards) = collect_styles_and_cards(cfg, vfs);
+    let mut bundle: indexmap::IndexMap<String, Vec<u8>> = indexmap::IndexMap::new();
+
+    // 1. Bedrock .mcpack placed in the user's chosen Geyser packs directory
+    let mut brp: indexmap::IndexMap<String, Vec<u8>> = indexmap::IndexMap::new();
+    let mut cfg_export = cfg.clone();
+    cfg_export.initialized = false;
+    apply_to_pack_with_vfs(&mut brp, &cfg_export, fonts, space, vfs);
+    if !brp.contains_key(MANIFEST_PATH) {
+        brp.insert(format!("{}/rpg_bg.png", TEX_DIR), rpg_bg_png());
+        brp.insert(
+            format!("{}/rpg_bg.json", TEX_DIR),
+            serde_json::to_vec_pretty(&json!({ "nineslice_size": [4, 5, 4, 4], "base_size": [24, 24] })).unwrap_or_default(),
+        );
+        let mut obj = Map::new();
+        obj.insert("namespace".into(), json!("common"));
+        obj.extend(build_ui_common_unified(&cfg_export, None, &styles, &cards));
+        brp.insert(UI_COMMON_PATH.into(), serde_json::to_vec_pretty(&Value::Object(obj)).unwrap_or_default());
+        brp.insert(
+            MANIFEST_PATH.into(),
+            serde_json::to_vec_pretty(&build_manifest_v3(&cfg_export, None, None, &styles, &cards)).unwrap_or_default(),
+        );
+    }
+    let b_manifest = crate::j2b::pack::build_manifest("KaizerTooltips", "KaizerHUD Studio Cross-Platform Tooltips v3");
+    brp.insert("manifest.json".into(), serde_json::to_vec_pretty(&b_manifest).unwrap_or_default());
+    let mcpack_bytes = crate::j2b::pack::zip_entries(&brp, true)?;
+    let geyser_dir = crate::export::geyser_packs_dir(geyser_platform);
+    let bedrock_entry = format!("{}/KaizerTooltips.mcpack", geyser_dir);
+    bundle.insert(bedrock_entry.clone(), mcpack_bytes);
+
+    // 2. Java assets packaged for the target plugin (under plugins/ so the user drags straight onto their server)
+    let (mut java_assets, card_meta) = build_java_tooltip_assets(cfg, &styles, &cards);
+    let pack_mcmeta = serde_json::to_vec_pretty(&json!({
+        "pack": {
+            "pack_format": 46,
+            "supported_formats": { "min_inclusive": 34, "max_inclusive": 99 },
+            "description": "KaizerHUD Studio Cross-Platform Tooltips"
+        }
+    }))
+    .unwrap_or_default();
+
+    let java_entry: String;
+    match target {
+        "itemsadder" => {
+            for (rel, bytes) in &java_assets {
+                bundle.insert(format!("plugins/ItemsAdder/contents/kaizer_tooltips/resourcepack/{}", rel), bytes.clone());
+            }
+            java_entry = "plugins/ItemsAdder/contents/kaizer_tooltips/".into();
+        }
+        "craftengine" => {
+            for (rel, bytes) in &java_assets {
+                bundle.insert(format!("plugins/CraftEngine/resources/kaizer_tooltips/resourcepack/{}", rel), bytes.clone());
+            }
+            java_entry = "plugins/CraftEngine/resources/kaizer_tooltips/".into();
+        }
+        "nexo" => {
+            java_assets.insert("pack.mcmeta".into(), pack_mcmeta);
+            let nexo_zip_bytes = crate::j2b::pack::zip_entries(&java_assets, true)?;
+            bundle.insert("plugins/Nexo/pack/external_packs/kaizer_tooltips.zip".into(), nexo_zip_bytes);
+            java_entry = "plugins/Nexo/pack/external_packs/kaizer_tooltips.zip".into();
+        }
+        "oraxen" => {
+            for (rel, bytes) in &java_assets {
+                bundle.insert(format!("plugins/Oraxen/pack/{}", rel), bytes.clone());
+            }
+            java_entry = "plugins/Oraxen/pack/".into();
+        }
+        _ => {
+            java_assets.insert("pack.mcmeta".into(), pack_mcmeta);
+            let zip_bytes = crate::j2b::pack::zip_entries(&java_assets, true)?;
+            bundle.insert("KaizerTooltips_java_pack.zip".into(), zip_bytes);
+            java_entry = "KaizerTooltips_java_pack.zip".into();
+        }
+    }
+    if let Some((rel_yml, yml_content)) = build_plugin_item_yaml(target, &styles, &card_meta) {
+        bundle.insert(format!("plugins/{}", rel_yml), yml_content.into_bytes());
+    }
+
+    // 3. plugins/KaizerCore/tooltips.yml + plugins/KaizerCore/kaizer_tooltips.json (for Java-only & cross-platform live overlays)
+    bundle.insert("plugins/KaizerCore/tooltips.yml".into(), render_tooltips_yml(&cfg.rules).into_bytes());
+    if let Some(man_bytes) = brp.get(MANIFEST_PATH) {
+        bundle.insert("plugins/KaizerCore/kaizer_tooltips.json".into(), man_bytes.clone());
+    }
+    // 3b. Optional MMOItems custom item configs (`plugins/MMOItems/item/<type>.yml`)
+    let mmo_yamls = build_mmoitems_item_yamls(&cfg.custom_cards);
+    for (rel_yml, yml_content) in &mmo_yamls {
+        bundle.insert(format!("plugins/{}", rel_yml), yml_content.as_bytes().to_vec());
+    }
+
+    // 4. give_commands.txt
+    let mut cmds = String::from("# Ready-to-test Vanilla /minecraft:give commands (Java 1.21.2+ & Bedrock via KaizerCore)\n\n");
+    for st in &styles {
+        cmds.push_str(&format!(
+            "/minecraft:give @p minecraft:netherite_sword[custom_name={{text:\"{id} Blade\",color:\"gold\",italic:false}},lore=[{{text:\"Live dynamic stats + 9-slice frame\",color:\"gray\",italic:false}}],tooltip_style=\"{id}\"]\n",
+            id = st.id
+        ));
+    }
+    for (slug, font, seq, blanks, mat, model, tt_style) in &card_meta {
+        let escaped_seq: String = seq.chars().map(|c| format!("\\u{:04x}", c as u32)).collect();
+        let pad_lines = ",\"\"".repeat((*blanks).min(48) as usize);
+        let mat_low = mat.to_ascii_lowercase();
+        let model_comp = if model.is_empty() { String::new() } else { format!(",item_model=\"{}\"", model) };
+        cmds.push_str(&format!(
+            "/minecraft:give @p minecraft:{mat_low}[item_name=\"\",lore=[{{text:\"{seq}\",font:\"{font}\",color:\"#fdfefc\",italic:false,shadow_color:0}}{pad}],tooltip_style=\"{tt_style}\"{model_comp}] # {slug}\n",
+            mat_low = mat_low,
+            seq = escaped_seq,
+            font = font,
+            pad = pad_lines,
+            tt_style = tt_style,
+            model_comp = model_comp,
+            slug = slug
+        ));
+    }
+    for spec in &cfg.custom_cards {
+        if let Some(ref mi) = spec.mmo_item {
+            if let Some(cmd) = rpg_item_give_command(spec, mi) {
+                cmds.push_str(&cmd);
+            }
+        }
+    }
+    bundle.insert("give_commands.txt".into(), cmds.into_bytes());
+
+    // 5. README.txt
+    let apply_step = match target {
+        "itemsadder" => "Run /iazip (and /kcore reload) to rebuild your ItemsAdder resource pack.",
+        "craftengine" => "Run /ce reload all (and /kcore reload) to rebuild your CraftEngine resource pack.",
+        "nexo" => "Run /nexo reload all (and /kcore reload) to include external_packs/kaizer_tooltips.zip.",
+        "oraxen" => "Run /o reload all (and /kcore reload) to rebuild your Oraxen resource pack.",
+        _ => "Merge KaizerTooltips_java_pack.zip into your server resource pack and run /kcore reload.",
+    };
+    let readme = format!(
+        "KaizerHUD Studio — Cross-Platform Tooltip Bundle\n\
+         ================================================\n\n\
+         1. Extract plugins/ onto your server (Geyser pack: {bedrock}).\n\
+         2. {apply}\n\
+         3. Restart Geyser so Bedrock players load KaizerTooltips.mcpack.\n\
+         4. Test in-game with commands from give_commands.txt, or update live values with:\n\
+            /kcore tooltip damage 240\n",
+        bedrock = bedrock_entry,
+        apply = apply_step
+    );
+    bundle.insert("README.txt".into(), readme.into_bytes());
+
+    let final_zip = crate::j2b::pack::zip_entries(&bundle, true)?;
+    if let Some(p) = zip_path.parent() {
+        let _ = std::fs::create_dir_all(p);
+    }
+    std::fs::write(zip_path, &final_zip).map_err(|e| format!("write zip failed: {}", e))?;
+
+    Ok(json!({
+        "targetPlugin": target,
+        "outDir": zip_path.to_string_lossy(),
+        "zipPath": zip_path.to_string_lossy(),
+        "javaPath": java_entry,
+        "bedrockPath": bedrock_entry,
+        "tooltipsYmlPath": "plugins/KaizerCore/tooltips.yml",
+        "commandsPath": "give_commands.txt",
+        "stylesCount": styles.len(),
+        "cardsCount": cards.len(),
+        "rulesCount": cfg.rules.len(),
+    }))
+}
+
+// ── Tooltip Studio project storage (multi-project, same pattern as GUI / Dialogue Studio) ──
+
+/// Tooltip Studio projects live in their own folder `<app data>/tooltip_projects/`
+/// (HUD: `projects/`, GUI: `gui_projects/`, Dialogue: `dlg_projects/`).
+pub struct TtState {
+    storage: std::sync::Mutex<crate::storage::Storage>,
+}
+
+impl TtState {
+    pub fn new(dir: std::path::PathBuf) -> Result<Self, String> {
+        Ok(Self { storage: std::sync::Mutex::new(crate::storage::Storage::new(dir)?) })
+    }
+}
+
+#[tauri::command]
+pub fn tt_list_projects(state: tauri::State<TtState>) -> Result<Vec<Value>, String> {
+    state.storage.lock().unwrap().list()
+}
+
+#[tauri::command]
+pub fn tt_get_project(state: tauri::State<TtState>, id: String) -> Result<Value, String> {
+    state.storage.lock().unwrap().get(&id)
+}
+
+#[tauri::command]
+pub fn tt_create_project(state: tauri::State<TtState>, name: String, data: Value) -> Result<Value, String> {
+    state.storage.lock().unwrap().create(&name, data)
+}
+
+#[tauri::command]
+pub fn tt_update_project(state: tauri::State<TtState>, id: String, name: Option<String>, data: Value) -> Result<Value, String> {
+    state.storage.lock().unwrap().update(&id, name.as_deref(), data)
+}
+
+#[tauri::command]
+pub fn tt_delete_project(state: tauri::State<TtState>, id: String) -> Result<Value, String> {
+    state.storage.lock().unwrap().delete(&id)
+}
+
+#[tauri::command]
+pub fn tt_open_projects_folder(state: tauri::State<TtState>) -> Result<(), String> {
+    let dir = state.storage.lock().unwrap().dir().to_path_buf();
+    crate::open_path_in_system(&dir)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use image::GenericImageView;
+
+    #[test]
+    fn tooltip_projects_live_in_their_own_folder() {
+        let dir = std::env::temp_dir().join(format!("kz_tt_test_{}", std::process::id()));
+        let st = TtState::new(dir.join("tooltip_projects")).unwrap();
+        let s = st.storage.lock().unwrap();
+        let data = json!({ "kind": "kaizer-tooltip", "id": "blade", "box": {}, "blocks": [{ "type": "header" }] });
+        let id = s.create("blade", data).unwrap()["projectId"].as_str().unwrap().to_string();
+        assert!(dir.join("tooltip_projects").join(format!("{}.json", id)).exists());
+        assert_eq!(s.get(&id).unwrap()["data"]["id"], "blade");
+        s.update(&id, Some("blade_2"), json!({ "id": "blade_2", "blocks": [] })).unwrap();
+        assert_eq!(s.get(&id).unwrap()["name"], "blade_2");
+        assert_eq!(s.list().unwrap().len(), 1);
+        s.delete(&id).unwrap();
+        assert!(s.list().unwrap().is_empty());
+        drop(s);
+        let _ = std::fs::remove_dir_all(dir);
+    }
 
     fn opaque(w: u32, h: u32) -> RgbaImage {
         RgbaImage::from_pixel(w, h, Rgba([255, 255, 255, 255]))
@@ -1623,6 +4992,242 @@ mod tests {
         assert!(top[2] > bottom[2], "frame darkens toward the bottom: {:?} {:?}", top, bottom);
     }
 
+    #[test]
+    fn tooltip_v3_converts_9slice_styles_and_full_cards_with_icon_anim() {
+        // 1. Build a 9-slice Java tooltip_style (`kaizer:ice`) with background + frame + mcmeta
+        let bg = RgbaImage::from_pixel(24, 24, Rgba([16, 28, 46, 235]));
+        let mut fr = RgbaImage::new(24, 24);
+        for x in 0..24 {
+            fr.put_pixel(x, 0, Rgba([120, 210, 255, 255]));
+            fr.put_pixel(x, 23, Rgba([120, 210, 255, 255]));
+        }
+        // 2. Build a 2-slice full-card font tooltip (`rpai:tooltip/c5/starfall`) with alpha=254 shimmer pixels
+        let mut slice0 = RgbaImage::from_pixel(200, 128, Rgba([22, 18, 28, 255]));
+        for y in 12..44 {
+            for x in 10..42 {
+                slice0.put_pixel(x, y, Rgba([200, 160, 80, 254])); // role = 1 (shimmer)
+            }
+        }
+        let slice1 = RgbaImage::from_pixel(200, 72, Rgba([22, 18, 28, 255]));
+        let card_font = json!({
+            "providers": [
+                { "type": "bitmap", "file": "rpai:font/tooltip/c5/starfall_0.png", "ascent": 19, "height": 128, "chars": ["\u{E000}"] },
+                { "type": "bitmap", "file": "rpai:font/tooltip/c5/starfall_1.png", "ascent": -109, "height": 72, "chars": ["\u{E001}"] }
+            ]
+        });
+
+        let vfs = PackVfs::from_entries(
+            "V3TooltipPack",
+            vec![
+                ("assets/kaizer/textures/gui/sprites/tooltip/ice_background.png".into(), png_bytes(&bg)),
+                ("assets/kaizer/textures/gui/sprites/tooltip/ice_frame.png".into(), png_bytes(&fr)),
+                ("assets/kaizer/textures/gui/sprites/tooltip/ice_frame.png.mcmeta".into(), br#"{"gui":{"scaling":{"type":"nine_slice","border":6}}}"#.to_vec()),
+                ("assets/rpai/textures/gui/sprites/tooltip/clear_background.png".into(), png_bytes(&RgbaImage::new(1, 1))),
+                ("assets/rpai/textures/font/tooltip/c5/starfall_0.png".into(), png_bytes(&slice0)),
+                ("assets/rpai/textures/font/tooltip/c5/starfall_1.png".into(), png_bytes(&slice1)),
+                ("assets/rpai/font/tooltip/c5/starfall.json".into(), serde_json::to_vec(&card_font).unwrap()),
+            ],
+        );
+
+        let cfg = TooltipConfig::default();
+        let mut rp = indexmap::IndexMap::new();
+        rp.insert(UI_COMMON_PATH.to_string(), serde_json::to_vec(&json!({ "namespace": "common", "container_item": { "ok": true } })).unwrap());
+        let count = apply_to_pack_with_vfs(&mut rp, &cfg, &BTreeMap::new(), &HashMap::new(), Some(&vfs));
+        assert_eq!(count, 2, "expected 1 9-slice style (clear skipped) + 1 stitched full card");
+
+        assert!(rp.contains_key("textures/kz_tt/s01.png"));
+        assert!(rp.contains_key("textures/kz_tt/s01.json"));
+        assert!(rp.contains_key("textures/kz_tt/c01.png"));
+        assert!(rp.contains_key("textures/kz_tt/a01.png"));
+
+        let c_img = image::load_from_memory(&rp["textures/kz_tt/c01.png"]).unwrap();
+        assert_eq!(c_img.dimensions(), (200, 200), "2 slices stitched vertically 128 + 72 = 200");
+        let a_img = image::load_from_memory(&rp["textures/kz_tt/a01.png"]).unwrap();
+        assert_eq!(a_img.dimensions(), (32 * CARD_ANIM_FRAMES, 32), "horizontal flip_book strip for 32x32 icon");
+
+        let manifest: Value = serde_json::from_slice(&rp[MANIFEST_PATH]).unwrap();
+        assert_eq!(manifest["version"], 3);
+        assert_eq!(manifest["styles"][0]["id"], "kaizer:ice");
+        assert_eq!(manifest["cards"][0]["font"], "rpai:tooltip/c5/starfall");
+        assert_eq!(manifest["cards"][0]["hasAnim"], true);
+
+        let ui: Value = serde_json::from_slice(&rp[UI_COMMON_PATH]).unwrap();
+        assert!(ui.get("container_item").is_some(), "existing ui_common override preserved");
+        assert!(ui.get("kz_style_root").is_some() && ui.get("kz_card_root").is_some());
+        assert!(ui.get("kz_rpg_root").is_some() && ui.get("kz_rpg_root_g").is_some());
+        assert!(ui.get("kz_card_anim_01").is_some());
+        assert!(rp.contains_key("textures/kz_tt/rpg_bg.png"));
+    }
+
+    #[test]
+    fn designer_exports_multi_plugin_bundles_for_ia_ce_nexo_oraxen_and_vanilla() {
+        let mut card_img = RgbaImage::from_pixel(180, 140, Rgba([20, 16, 28, 255]));
+        for y in 12..44 {
+            for x in 12..44 {
+                card_img.put_pixel(x, y, Rgba([200, 140, 255, 255]));
+            }
+        }
+        let card_b64 = png_bytes_data_url(&png_bytes(&card_img));
+        let mut cfg = TooltipConfig::default();
+        cfg.custom_styles.push(CustomStyleSpec {
+            id: "kaizer:legendary".into(),
+            bg_hex: "#14101C".into(),
+            border_hex: "#3E2F54".into(),
+            accent_hex: "#FFAA00".into(),
+            border_px: 4,
+            pad_x: 8,
+            pad_y: 8,
+            width: 24,
+            height: 24,
+            png_b64: None,
+        });
+        let mut ov_defs = BTreeMap::new();
+        ov_defs.insert("damage".into(), "%player_ping%".into());
+        cfg.custom_cards.push(CustomCardSpec {
+            id: "starfall_blade".into(),
+            font: String::new(),
+            png_b64: card_b64,
+            fx_mode: "shimmer".into(),
+            fx_rect: Some([12, 12, 32, 32]),
+            material: "NETHERITE_SWORD".into(),
+            item_model: String::new(),
+            overlays: vec![CardOverlaySpec {
+                template: "{damage}".into(),
+                defaults: ov_defs,
+                x: 10,
+                y: 48,
+                width: 60,
+                scale: 2,
+                color: "#ffffff".into(),
+                bold: false,
+                align: "left".into(),
+            }],
+            res_scale: 1,
+            mmo_item: None,
+            anim_frames_b64: Vec::new(),
+            anim_frametime: 2,
+        });
+        cfg.rules.push(TooltipRuleSpec {
+            name: "mmo_legendary".into(),
+            mmoitems_tier: "LEGENDARY".into(),
+            mmoitems_type: String::new(),
+            mmoitems_id: String::new(),
+            nbt_key: String::new(),
+            nbt_value: String::new(),
+            item_model: String::new(),
+            material: String::new(),
+            lore_contains: String::new(),
+            output_mode: "rpg-card".into(),
+            style: "kaizer:legendary".into(),
+            card: String::new(),
+            accent: "#FFAA00".into(),
+            stars: 5,
+            stats: vec!["ATTACK_DAMAGE".into(), "CRITICAL_STRIKE_CHANCE".into(), "ATTACK_SPEED".into()],
+            badge_left: "Level {req_level} Raid".into(),
+            badge_right: "{type}".into(),
+            preserve_lore: true,
+            apply_to_java: true,
+        });
+
+        let fonts = BTreeMap::new();
+        let space = HashMap::new();
+        let base_tmp = std::env::temp_dir().join(format!("kz_tt_bundle_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base_tmp);
+
+        for (target, expected_rel) in [
+            ("itemsadder", "ItemsAdder/contents/kaizer_tooltips/configs/tooltips.yml"),
+            ("craftengine", "CraftEngine/resources/kaizer_tooltips/configuration/tooltips.yml"),
+            ("nexo", "Nexo/pack/external_packs/kaizer_tooltips.zip"),
+            ("oraxen", "Oraxen/items/kaizer_tooltips.yml"),
+            ("vanilla", "kaizer_tooltips_java.zip"),
+        ] {
+            let out = base_tmp.join(target);
+            let res = export_tooltip_bundle(&cfg, &fonts, &space, None, target, &out).expect("bundle export");
+            assert_eq!(res["stylesCount"], 1);
+            assert_eq!(res["cardsCount"], 1);
+            assert_eq!(res["rulesCount"], 1);
+            assert!(out.join(expected_rel).is_file(), "missing {} for target {}", expected_rel, target);
+            assert!(out.join("kaizer_tooltips_bedrock.mcpack").is_file());
+            assert!(out.join("KaizerCore/kaizer_tooltips.json").is_file());
+            if target == "itemsadder" {
+                let rp = out.join("ItemsAdder/contents/kaizer_tooltips/resourcepack/assets/kaizer_tt/font");
+                assert!(rp.join("space.json").is_file(), "space.json emitted for live overlays");
+                assert!(rp.join("back2.json").is_file(), "back2.json emitted for 2x overlays");
+                assert!(rp.join("ov_48_2.json").is_file(), "ov_48_2.json emitted for y=48 scale=2");
+                let sp = out.join("ItemsAdder/contents/kaizer_tooltips/resourcepack/assets/kaizer_tt/textures/gui/sprites/tooltip");
+                assert!(sp.join("card_starfall_blade_background.png").is_file(), "zero-shader Java animated sprite strip emitted");
+                let mcmeta = std::fs::read_to_string(sp.join("card_starfall_blade_background.png.mcmeta")).unwrap();
+                assert!(mcmeta.contains("\"animation\"") && mcmeta.contains("\"tile\""), "animated sprite mcmeta has animation + tile scaling");
+            }
+            assert!(out.join("KaizerCore/tooltips.yml").is_file());
+            assert!(out.join("give_commands.txt").is_file());
+            let cmds_txt = std::fs::read_to_string(out.join("give_commands.txt")).unwrap();
+            assert!(cmds_txt.contains("tooltip_style=\"kaizer_tt:card_starfall_blade\""), "give command binds animated tooltip_style");
+            let yml = std::fs::read_to_string(out.join("KaizerCore/tooltips.yml")).unwrap();
+            assert!(yml.contains("mmoitems_tier: \"LEGENDARY\""));
+            assert!(yml.contains("rpg-card:"));
+        }
+        let _ = std::fs::remove_dir_all(&base_tmp);
+    }
+
+    #[test]
+    fn multi_plugin_rpg_item_yamls_emit_valid_configs() {
+        let make_card = |id: &str, plugin: &str| CustomCardSpec {
+            id: id.into(),
+            font: format!("kaizer_tt:tooltip/{}", id),
+            png_b64: String::new(),
+            fx_mode: "none".into(),
+            fx_rect: None,
+            material: "NETHERITE_SWORD".into(),
+            item_model: "myns:blade".into(),
+            overlays: vec![],
+            res_scale: 1,
+            anim_frames_b64: Vec::new(),
+            anim_frametime: 2,
+            mmo_item: Some(MmoItemExportSpec {
+                enabled: true,
+                plugin: plugin.into(),
+                item_type: "SWORD".into(),
+                item_id: format!("SOLARIS_{}", plugin.to_ascii_uppercase()),
+                tier: "LEGENDARY".into(),
+                display_name: "Solaris Edge".into(),
+                required_level: Some(45),
+                attack_damage: Some(148.0),
+                crit_chance: Some(18.0),
+                attack_speed: Some(1.4),
+                max_health: Some(20.0),
+                lore: vec!["Forged in a dying star.".into()],
+                abilities: vec![MmoAbilityExportSpec {
+                    ability_type: "FIREBOLT".into(),
+                    mode: "RIGHT_CLICK".into(),
+                    cooldown: Some(12.0),
+                    mana: Some(25.0),
+                    damage: Some(80.0),
+                }],
+                ..Default::default()
+            }),
+        };
+        let cards = vec![
+            make_card("c_mmo", "mmoitems"),
+            make_card("c_crucible", "crucible"),
+            make_card("c_ei", "executableitems"),
+            make_card("c_eco", "ecoitems"),
+            make_card("c_my", "myitems"),
+        ];
+        let yamls = build_mmoitems_item_yamls(&cards);
+        let map: HashMap<String, String> = yamls.into_iter().collect();
+        assert!(map.get("MMOItems/item/sword.yml").unwrap().contains("attack-damage: 148"));
+        assert!(map.get("MythicMobs/Items/solaris_crucible.yml").unwrap().contains("~onUse"));
+        assert!(map.get("ExecutableItems/items/solaris_executableitems.yml").unwrap().contains("PLAYER_RIGHT_CLICK"));
+        assert!(map.get("EcoItems/items/solaris_ecoitems.yml").unwrap().contains("bonus_damage"));
+        assert!(map.get("MyItems/Items/solaris_myitems.yml").unwrap().contains("kaizer_myitems_id: 'solaris_myitems'"));
+        assert!(rpg_item_give_command(&cards[0], cards[0].mmo_item.as_ref().unwrap()).unwrap().starts_with("/mi give SWORD"));
+        assert!(rpg_item_give_command(&cards[1], cards[1].mmo_item.as_ref().unwrap()).unwrap().starts_with("/mm items give"));
+        assert!(rpg_item_give_command(&cards[2], cards[2].mmo_item.as_ref().unwrap()).unwrap().starts_with("/ei give"));
+        assert!(rpg_item_give_command(&cards[3], cards[3].mmo_item.as_ref().unwrap()).unwrap().starts_with("/ecoitems give"));
+        assert!(rpg_item_give_command(&cards[4], cards[4].mmo_item.as_ref().unwrap()).unwrap().starts_with("/myitems load"));
+    }
+
     /// `KZ_TT_PACK=<folder or zip> cargo test --lib -j 1 tooltip_pack_report -- --ignored --nocapture`
     #[test]
     #[ignore]
@@ -1657,5 +5262,28 @@ mod tests {
                 let _ = std::fs::write(p, v);
             }
         }
+    }
+
+    /// `KZ_TT_CFG=<cfg.json> KZ_TT_ZIP=<out.zip> KZ_TT_TARGET=itemsadder KZ_TT_GEYSER=spigot cargo test --lib -j 1 tooltip_export_from_env -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn tooltip_export_from_env() {
+        let Ok(cfg_path) = std::env::var("KZ_TT_CFG") else { return; };
+        let Ok(zip_path) = std::env::var("KZ_TT_ZIP") else { return; };
+        let target = std::env::var("KZ_TT_TARGET").unwrap_or_else(|_| "itemsadder".into());
+        let geyser = std::env::var("KZ_TT_GEYSER").ok();
+        let raw = std::fs::read_to_string(&cfg_path).expect("read KZ_TT_CFG");
+        let cfg: TooltipConfig = serde_json::from_str(&raw).expect("parse TooltipConfig");
+        let res = export_tooltip_bundle_zip(
+            &cfg,
+            &BTreeMap::new(),
+            &HashMap::new(),
+            None,
+            &target,
+            geyser.as_deref(),
+            std::path::Path::new(&zip_path),
+        )
+        .expect("export_tooltip_bundle_zip");
+        println!("{}", serde_json::to_string_pretty(&res).unwrap());
     }
 }

@@ -35,7 +35,7 @@
         sw.className = 'ws-switch';
         sw.id = 'ws-switch';
         sw.title = 'Workspace';
-        sw.innerHTML = '<button data-ws="hud" class="active" title="HUD editor">HUD</button><button data-ws="gui" title="GUI Studio — cursor menus for Java + Bedrock">GUI</button><button data-ws="j2b" title="J2B Pack Converter — Java to Bedrock resource packs & Geyser mappings">J2B</button><button data-ws="dlg" title="Dialogue Studio — Interactive RPG Dialogues for Java + Bedrock">DLG</button>';
+        sw.innerHTML = '<button data-ws="hud" class="active" title="HUD editor">HUD</button><button data-ws="gui" title="GUI Studio — cursor menus for Java + Bedrock">GUI</button><button data-ws="j2b" title="J2B Pack Converter — Java to Bedrock resource packs & Geyser mappings">J2B</button><button data-ws="dlg" title="Dialogue Studio — Interactive RPG Dialogues for Java + Bedrock">DLG</button><button data-ws="tt" title="Tooltip Studio — Visual Block-Based Tooltip Builder for Java + Bedrock">TT</button>';
         sw.addEventListener('mousedown', e => e.stopPropagation());
         sw.addEventListener('click', e => {
             const b = e.target.closest('[data-ws]');
@@ -43,6 +43,7 @@
             if (b.dataset.ws === 'gui') goWorkspace('gui.html', 'GUI Studio');
             else if (b.dataset.ws === 'j2b') goWorkspace('j2b.html', 'J2B Pack Converter');
             else if (b.dataset.ws === 'dlg') goWorkspace('dialogue.html', 'Dialogue Studio');
+            else if (b.dataset.ws === 'tt') goWorkspace('tooltip.html', 'Tooltip Studio');
         });
         left.appendChild(sw);
 
@@ -75,6 +76,15 @@
                 goWorkspace('dialogue.html', 'Dialogue Studio');
             });
             exitBtn.parentNode.insertBefore(dlgItem, exitBtn);
+
+            const ttItem = document.createElement('button');
+            ttItem.setAttribute('data-ws-item-tt', '');
+            ttItem.innerHTML = '<span>Switch to Tooltip Studio</span><kbd></kbd>';
+            ttItem.addEventListener('click', () => {
+                document.querySelectorAll('.menu.open').forEach(m => m.classList.remove('open'));
+                goWorkspace('tooltip.html', 'Tooltip Studio');
+            });
+            exitBtn.parentNode.insertBefore(ttItem, exitBtn);
         }
     }
 

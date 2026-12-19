@@ -1,0 +1,560 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Tooltip Studio — KaizerHUD Studio</title>
+  <link rel="stylesheet" href="css/shell.css" />
+  <link rel="stylesheet" href="css/pixelstudio.css" />
+  <link rel="stylesheet" href="css/tooltip_studio.css" />
+  <link rel="stylesheet" href="css/theme_pixel.css" />
+  <script src="js/theme_pixel.js"></script>
+  <link rel="shortcut icon" href="img/favicon.png" type="image/x-icon" />
+  <svg xmlns="http://www.w3.org/2000/svg" style="display:none">
+    <symbol id="t-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="t-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 00-2-2H6a2 2 0 00-2 2v8a2 2 0 002 2h2"/></symbol>
+    <symbol id="t-trash" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></symbol>
+    <symbol id="t-save" viewBox="0 0 24 24"><path d="M5 3h11l4 4v14H4V4a1 1 0 011-1z"/><path d="M8 3v5h7V3M8 21v-7h8v7"/></symbol>
+    <symbol id="t-import" viewBox="0 0 24 24"><path d="M12 15V3M7 8l5-5 5 5M4 17v3h16v-3"/></symbol>
+    <symbol id="t-export" viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M4 17v3h16v-3"/></symbol>
+    <symbol id="t-template" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 8h18M8 12h8M8 16h5"/></symbol>
+    <symbol id="t-palette" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="9" cy="10" r="1"/><circle cx="15" cy="10" r="1"/><circle cx="12" cy="15" r="1"/></symbol>
+    <symbol id="t-assets" viewBox="0 0 24 24"><path d="M21 16V8a2 2 0 00-1-1.73l-7-4a2 2 0 00-2 0l-7 4A2 2 0 003 8v8a2 2 0 001 1.73l7 4a2 2 0 002 0l7-4A2 2 0 0021 16z"/><path d="M3.27 6.96L12 12.01l8.73-5.05M12 22.08V12"/></symbol>
+    <symbol id="t-pixel" viewBox="0 0 24 24"><rect x="3" y="3" width="12" height="12"/><path d="M3 9h12M9 3v12"/><path d="M13 21l.8-3.5 5.7-5.7 2.7 2.7-5.7 5.7z"/></symbol>
+    <symbol id="t-layers" viewBox="0 0 24 24"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></symbol>
+    <symbol id="t-sliders" viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></symbol>
+    <symbol id="t-item" viewBox="0 0 24 24"><path d="M14.5 17.5L3 6V3h3l11.5 11.5M13 19l6-6M16 16l4 4M19 21l2-2"/></symbol>
+    <symbol id="t-undo" viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M20 20v-7a4 4 0 00-4-4H4"/></symbol>
+    <symbol id="t-redo" viewBox="0 0 24 24"><path d="M15 14l5-5-5-5"/><path d="M4 20v-7a4 4 0 014-4h12"/></symbol>
+    <symbol id="t-open" viewBox="0 0 24 24"><path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2z"/></symbol>
+    <symbol id="t-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+  </svg>
+</head>
+
+<body class="kz-shell tts-body" spellcheck="false">
+
+  <!-- ═══════════ Title bar (shared with HUD, GUI, J2B & DLG) ═══════════ -->
+  <header id="titlebar">
+    <div class="tb-left">
+      <img src="img/favicon.png" alt="" class="tb-logo" />
+      <nav class="menubar" id="menubar">
+        <div class="menu">
+          <button class="menu-trigger">File</button>
+          <div class="menu-pop">
+            <button data-cmd="new-tt"><span>New Tooltip Project</span><kbd>Ctrl+N</kbd></button>
+            <button data-cmd="open-project"><span>Open Tooltip Project…</span><kbd>Ctrl+O</kbd></button>
+            <button data-cmd="import-json"><span>Import JSON Project…</span></button>
+            <button data-cmd="export-json"><span>Download JSON Project</span></button>
+            <div class="menu-sep"></div>
+            <button data-cmd="save"><span>Save</span><kbd>Ctrl+S</kbd></button>
+            <button data-cmd="save-as"><span>Save As…</span><kbd>Ctrl+Shift+S</kbd></button>
+            <button data-cmd="projects-folder"><span>Show Tooltip Projects Folder</span></button>
+            <div class="menu-sep"></div>
+            <button data-cmd="dup-tt"><span>Duplicate Tooltip</span></button>
+            <button data-cmd="templates"><span>Starter Templates…</span><kbd>M</kbd></button>
+            <button data-cmd="open-assets"><span>Assets Library (Minecraft &amp; Packs)…</span></button>
+            <button data-cmd="download-mc"><span>Download Minecraft assets…</span></button>
+            <div class="menu-sep"></div>
+            <button data-cmd="export-bundle"><span>Export Tooltip Bundle…</span><kbd>Ctrl+E</kbd></button>
+            <button data-cmd="copy-give"><span>Copy /minecraft:give</span></button>
+            <div class="menu-sep"></div>
+            <button data-cmd="to-hud"><span>Switch to HUD Editor</span></button>
+            <button data-cmd="to-gui"><span>Switch to GUI Studio</span></button>
+            <button data-cmd="to-j2b"><span>Switch to J2B Pack Converter</span></button>
+            <button data-cmd="to-dlg"><span>Switch to Dialogue Studio</span></button>
+            <div class="menu-sep"></div>
+            <button data-cmd="exit"><span>Exit</span><kbd>Alt+F4</kbd></button>
+          </div>
+        </div>
+        <div class="menu">
+          <button class="menu-trigger">Edit</button>
+          <div class="menu-pop">
+            <button data-cmd="undo"><span>Undo</span><kbd>Ctrl+Z</kbd></button>
+            <button data-cmd="redo"><span>Redo</span><kbd>Ctrl+Y</kbd></button>
+            <div class="menu-sep"></div>
+            <button data-cmd="add-block"><span>Add Block…</span><kbd>N</kbd></button>
+            <button data-cmd="dup-block"><span>Duplicate Block</span></button>
+            <button data-cmd="del-block"><span>Delete Block</span><kbd>Del</kbd></button>
+            <div class="menu-sep"></div>
+            <button data-cmd="draw-icon"><span>Draw Icon (Pixel Studio)…</span><kbd>Shift+P</kbd></button>
+          </div>
+        </div>
+        <div class="menu">
+          <button class="menu-trigger">View</button>
+          <div class="menu-pop">
+            <button data-cmd="view-single"><span>Editor + Item Slot</span></button>
+            <button data-cmd="view-all3"><span>Java · Bedrock PC · Mobile</span></button>
+            <div class="menu-sep"></div>
+            <button data-cmd="zoom-in"><span>Zoom In</span><kbd>+</kbd></button>
+            <button data-cmd="zoom-out"><span>Zoom Out</span><kbd>−</kbd></button>
+            <div class="menu-sep"></div>
+            <button data-theme-pixel><span>Pixel Theme</span></button>
+          </div>
+        </div>
+        <div class="menu">
+          <button class="menu-trigger">Help</button>
+          <div class="menu-pop">
+            <button data-cmd="open-assets"><span>Manage Shared Custom Assets…</span></button>
+          </div>
+        </div>
+      </nav>
+      <div class="ws-switch" id="ws-switch" title="Workspace">
+        <button data-ws="hud" title="HUD Editor">HUD</button>
+        <button data-ws="gui" title="GUI Studio">GUI</button>
+        <button data-ws="j2b" title="J2B Pack Converter">J2B</button>
+        <button data-ws="dlg" title="Dialogue Studio">DLG</button>
+        <button data-ws="tt" class="active" title="Tooltip Studio">TT</button>
+      </div>
+    </div>
+    <div class="tb-title">
+      <span id="tts-doc-title">starfall_greatsword</span><span class="tb-dirty" id="tb-dirty">●</span>
+      <span class="tb-app">— KaizerHUD Studio</span>
+    </div>
+    <div class="tb-controls" id="window-controls">
+      <button class="wc" data-wc="min" title="Minimize"><svg viewBox="0 0 10 10"><path d="M1 5h8"/></svg></button>
+      <button class="wc" data-wc="max" title="Maximize"><svg viewBox="0 0 10 10"><rect x="1.5" y="1.5" width="7" height="7"/></svg></button>
+      <button class="wc wc-close" data-wc="close" title="Close"><svg viewBox="0 0 10 10"><path d="M1.5 1.5l7 7M8.5 1.5l-7 7"/></svg></button>
+    </div>
+  </header>
+
+  <!-- ═══════════ Options bar (matches HUD, GUI & DLG) ═══════════ -->
+  <div id="optionsbar">
+    <div class="ob-group">
+      <label for="tts-ob-id" class="ob-label">Tooltip</label>
+      <input type="text" id="tts-ob-id" value="starfall_greatsword" spellcheck="false" />
+    </div>
+    <div class="ob-sep"></div>
+    <div class="ob-group">
+      <label for="tts-target-plugin" class="ob-label">Plugin</label>
+      <select id="tts-target-plugin" title="Choose target Java server plugin for exported pack">
+        <option value="itemsadder">ItemsAdder (IA)</option>
+        <option value="craftengine">CraftEngine (CE)</option>
+        <option value="nexo">Nexo</option>
+        <option value="oraxen">Oraxen</option>
+        <option value="vanilla">Vanilla Java RP</option>
+      </select>
+    </div>
+    <div class="ob-sep"></div>
+    <div class="ob-group">
+      <button class="icon-btn" data-cmd="undo" title="Undo (Ctrl+Z)"><svg><use href="#t-undo"/></svg></button>
+      <button class="icon-btn" data-cmd="redo" title="Redo (Ctrl+Y)"><svg><use href="#t-redo"/></svg></button>
+    </div>
+    <div class="ob-sep"></div>
+    <div class="ob-group">
+      <button class="icon-btn" data-cmd="zoom-out" title="Zoom Out">−</button>
+      <span class="ob-zoom" id="tts-zoom-lbl">300%</span>
+      <button class="icon-btn" data-cmd="zoom-in" title="Zoom In">+</button>
+    </div>
+    <div class="ob-sep"></div>
+    <div class="ob-group">
+      <button class="icon-btn with-label" data-cmd="templates" title="Starter Templates (M)"><svg><use href="#t-template"/></svg><span>Templates</span></button>
+      <button class="icon-btn with-label" data-cmd="open-assets" title="Assets Library (Vanilla Minecraft items/blocks + ItemsAdder / CraftEngine / Nexo / Oraxen)"><svg><use href="#t-assets"/></svg><span>Assets</span><span class="tts-asset-pill" id="tts-asset-count">0</span></button>
+    </div>
+    <div class="ob-spacer"></div>
+    <div class="ob-group">
+      <button class="ghost-btn" data-cmd="open-project" title="Open a saved tooltip project (Ctrl+O)"><svg><use href="#t-open"/></svg><span>Open</span></button>
+      <button class="ghost-btn" data-cmd="save" title="Save (Ctrl+S)"><svg><use href="#t-save"/></svg><span>Save</span></button>
+      <button class="ghost-btn" data-cmd="copy-give" title="Copy /minecraft:give test command"><svg><use href="#t-copy"/></svg><span>Copy /give</span></button>
+      <button class="primary-btn" id="tts-export-btn" data-cmd="export-bundle" title="Export Java plugin pack + Bedrock .mcpack + KaizerCore tooltips.yml (Ctrl+E)"><svg><use href="#t-export"/></svg><span>Export</span></button>
+    </div>
+  </div>
+
+  <!-- ═══════════ Main body (identical shell structure to GUI & DLG) ═══════════ -->
+  <div class="shell-body">
+
+    <!-- Far-Left Vertical Tool Strip (36px) -->
+    <aside id="toolstrip">
+      <button class="tool" data-cmd="add-block" title="Add a Block (N)"><svg><use href="#t-plus"/></svg></button>
+      <button class="tool" data-cmd="dup-block" title="Duplicate Selected Block"><svg><use href="#t-copy"/></svg></button>
+      <div class="tool-sep"></div>
+      <button class="tool" data-cmd="templates" title="Starter Templates (M)"><svg><use href="#t-template"/></svg></button>
+      <button class="tool" data-cmd="open-assets" title="Custom Assets Library (shared with HUD & GUI)"><svg><use href="#t-assets"/></svg></button>
+      <button class="tool" data-cmd="draw-icon" title="Draw Custom Icon in Pixel Studio (Shift+P)"><svg><use href="#t-pixel"/></svg></button>
+      <div class="tool-sep"></div>
+      <button class="tool" data-cmd="tab-style" title="Theme & Box Style"><svg><use href="#t-palette"/></svg></button>
+      <button class="tool" data-cmd="tab-item" title="Item & MMOItems Binding"><svg><use href="#t-item"/></svg></button>
+      <div class="tool-flex"></div>
+      <button class="tool" data-cmd="export-bundle" title="Export Tooltip Bundle (Ctrl+E)"><svg><use href="#t-export"/></svg></button>
+    </aside>
+
+    <!-- LEFT DOCK: Composable Blocks Stack (matches DLG Pages / GUI Menus) -->
+    <aside class="tts-left-dock">
+      <div class="dock-head">
+        <div class="dock-tab active"><svg><use href="#t-layers"/></svg>Blocks <span class="tts-cnt" id="tts-block-count">0</span></div>
+        <div class="tts-head-actions">
+          <button class="icon-btn small" data-cmd="add-block" title="Add block (N)"><svg><use href="#t-plus"/></svg></button>
+          <button class="icon-btn small" data-cmd="dup-block" title="Duplicate block"><svg><use href="#t-copy"/></svg></button>
+          <button class="icon-btn small danger" data-cmd="del-block" title="Delete block (Del)"><svg><use href="#t-trash"/></svg></button>
+        </div>
+      </div>
+      <div class="tts-block-list" id="tts-block-list"></div>
+      <div class="tts-live-pill" id="tts-ph-badge" hidden>
+        <span>Live Placeholders: <strong id="tts-ph-count">0</strong></span>
+        <button class="ghost-btn small" id="tts-open-ph-btn">Edit PAPI…</button>
+      </div>
+      <div class="tts-left-hint" id="tts-left-hint">
+        Use <code>{damage}</code>, <code>{name}</code> or <code>%player_ping%</code> in any block — works live on Java &amp; Bedrock!
+      </div>
+    </aside>
+
+    <!-- CENTER: Document Tabs + Checkerboard Pasteboard -->
+    <main class="doc-area tts-center">
+      <div class="doc-tabs">
+        <div class="kz-doc-tabs" id="tts-doc-tabs"></div>
+        <button class="kz-tab-add" id="tts-tab-add" title="New tooltip tab">+</button>
+        <div class="doc-tabs-fill"></div>
+        <div class="view-switch" id="tts-view-seg" role="tablist">
+          <button class="active" data-view="single" title="Focused editor with Minecraft item slot">Editor</button>
+          <button data-view="all3" title="Compare Java, Bedrock PC (1:1), and Bedrock Mobile">Java · PC · Mobile</button>
+        </div>
+        <span class="doc-meta" id="tts-doc-meta">220×214px · GUI 3x</span>
+      </div>
+
+      <div class="tts-pasteboard" id="tts-pasteboard">
+        <div class="tts-stage-frame">
+          <canvas id="tts-canvas" width="900" height="600"></canvas>
+        </div>
+      </div>
+    </main>
+
+    <!-- RIGHT INSPECTOR: Clean 3-Tab Resizable Inspector (matches DLG Page|Style) -->
+    <div class="tts-resizer" id="tts-insp-resizer" title="Drag to resize panel (double-click to reset)"></div>
+    <aside class="tts-inspector" id="inspector">
+      <div class="dock-head">
+        <button class="dock-tab active" data-itab="block"><svg><use href="#t-sliders"/></svg>Block</button>
+        <button class="dock-tab" data-itab="style"><svg><use href="#t-palette"/></svg>Style</button>
+        <button class="dock-tab" data-itab="item"><svg><use href="#t-item"/></svg>Item</button>
+      </div>
+
+      <div class="tts-insp-scroll">
+        <!-- TAB 1: Selected Block Properties -->
+        <div class="tts-insp-pane active" data-ipane="block">
+          <div class="tts-insp-title-row">
+            <strong id="tts-sel-block-title">Header</strong>
+            <div class="tts-head-actions">
+              <button class="ghost-btn small" id="tts-blk-papi-btn" title="Open full searchable PlaceholderAPI & MMOItems picker">{ } PAPI / MMO</button>
+              <button class="icon-btn small" data-cmd="dup-block" title="Duplicate"><svg><use href="#t-copy"/></svg></button>
+              <button class="icon-btn small danger" data-cmd="del-block" title="Delete"><svg><use href="#t-trash"/></svg></button>
+            </div>
+          </div>
+          <div class="tts-form-col" id="tts-block-fields"></div>
+        </div>
+
+        <!-- TAB 2: Looks (Themes) + Panel Background Presets + Pixel Studio + Box & Frame -->
+        <div class="tts-insp-pane" data-ipane="style">
+          <div class="tts-subhead">Looks (One-Click Themes)</div>
+          <div class="tts-theme-grid" id="tts-theme-grid"></div>
+
+          <div class="tts-subhead" style="margin-top:10px">Background &amp; Frame Art (9-Slice)</div>
+          <div class="tts-panel-presets" id="tts-panel-presets"></div>
+          <div id="tts-imported-styles-wrap" hidden style="margin-top:6px">
+            <div class="tts-imp-styles-head">
+              <span>Imported Styles <em id="tts-imp-styles-count">0</em></span>
+              <button class="ghost-btn small danger" id="tts-imp-styles-clear" style="height:18px;padding:0 6px;font-size:10px">Clear</button>
+            </div>
+            <div class="tts-imp-styles-grid" id="tts-imported-styles"></div>
+          </div>
+          <div class="tts-icon-preview-row" style="margin-top:6px">
+            <canvas id="tts-bg-prev" width="40" height="40" style="width:40px;height:40px"></canvas>
+            <div style="flex:1;display:flex;flex-direction:column;gap:4px">
+              <div style="display:flex;gap:4px;flex-wrap:wrap">
+                <button class="ghost-btn small" id="tts-bg-import-pack" title="Import 1.21.2+ tooltip style resource pack (.zip — Vanilla, ItemsAdder, Nexo, Animated)">Import Pack (.zip)…</button>
+                <button class="ghost-btn small" id="tts-bg-pixel" title="Draw custom tooltip background / frame in Pixel Studio">Pixel Studio</button>
+                <button class="ghost-btn small" id="tts-bg-upload" title="Upload a custom PNG background or 9-slice frame">PNG…</button>
+                <button class="ghost-btn small danger" id="tts-bg-clear" hidden>Reset</button>
+              </div>
+              <div style="display:flex;gap:6px;align-items:center;font-size:10px;color:var(--ink-dim)">
+                <span>9-Slice <strong id="tts-val-slice">6px</strong></span>
+                <input type="range" id="tts-box-slice" min="2" max="48" step="1" value="6" style="flex:1" />
+              </div>
+            </div>
+          </div>
+
+          <div class="tts-subhead" style="margin-top:10px">Box &amp; Frame</div>
+          <div class="tts-form-col">
+            <label class="tts-range-row"><span>Width <strong id="tts-val-width">220px</strong></span><input type="range" id="tts-box-width" min="150" max="280" step="2" value="220" /></label>
+            <label class="tts-range-row"><span>Min Height <strong id="tts-val-minh">Auto</strong></span><input type="range" id="tts-box-minh" min="0" max="240" step="4" value="0" /></label>
+            <label class="tts-range-row"><span>Padding <strong id="tts-val-pad">8px</strong></span><input type="range" id="tts-box-pad" min="4" max="24" step="1" value="8" /></label>
+            <label class="tts-range-row"><span>Block Gap <strong id="tts-val-gap">6px</strong></span><input type="range" id="tts-box-gap" min="2" max="12" step="1" value="6" /></label>
+            <label class="tts-field">
+              <span>Frame Style</span>
+              <select id="tts-box-frame">
+                <option value="band">Top Accent Band</option>
+                <option value="rim">Full Accent Rim</option>
+                <option value="minecraft">Minecraft Purple</option>
+                <option value="none">Borderless</option>
+              </select>
+            </label>
+            <label class="tts-field">
+              <span>Card Resolution</span>
+              <select id="tts-box-res">
+                <option value="2">2× HD (Crisp 64px Custom Items)</option>
+                <option value="1">1× Classic Pixel</option>
+              </select>
+            </label>
+            <div class="tts-color-grid">
+              <label><span>Background</span><input type="color" id="tts-col-bg" value="#14101c" /></label>
+              <label><span>Rim</span><input type="color" id="tts-col-rim" value="#3e2f54" /></label>
+              <label><span>Accent</span><input type="color" id="tts-col-accent" value="#ffaa22" /></label>
+              <label><span>Text</span><input type="color" id="tts-col-text" value="#ffffff" /></label>
+              <label><span>Labels</span><input type="color" id="tts-col-label" value="#a8a8b8" /></label>
+              <label><span>Sub-Card</span><input type="color" id="tts-col-card" value="#1b1526" /></label>
+            </div>
+            <label class="tts-check-row"><input type="checkbox" id="tts-box-shadow" checked /> <span>Minecraft Text Drop Shadow</span></label>
+          </div>
+        </div>
+
+        <!-- TAB 3: Item & Server Binding (clean 3-section layout) -->
+        <div class="tts-insp-pane" data-ipane="item">
+          <div class="tts-form-col">
+            <div class="tts-row-2">
+              <label class="tts-field"><span>Tooltip ID</span><input type="text" id="tts-meta-id" value="starfall_greatsword" /></label>
+              <label class="tts-field"><span>Display Name</span><input type="text" id="tts-meta-name" value="Starfall Greatsword" /></label>
+            </div>
+            <label class="tts-field"><span>Base Material</span>
+              <div style="display:flex;gap:4px">
+                <input type="text" id="tts-meta-mat" value="netherite_sword" placeholder="netherite_sword, bread…" />
+                <button class="ghost-btn small" id="tts-pick-vanilla-mat" title="Pick a vanilla Minecraft item or block">Pick…</button>
+              </div>
+            </label>
+            <label class="tts-field"><span>Custom Item / Model (optional)</span>
+              <div style="display:flex;gap:4px">
+                <input type="text" id="tts-meta-model" placeholder="itemsadder:ns:id or myns:model" />
+                <button class="ghost-btn small" id="tts-pick-bound-asset" title="Pick from shared Custom Assets Library">Pick…</button>
+              </div>
+            </label>
+            <label class="tts-check-row"><input type="checkbox" id="tts-meta-glint" checked /> <span>Enchanted Glint on Item Slot</span></label>
+            <label class="tts-check-row"><input type="checkbox" id="tts-meta-export-9slice" /> <span>Also export frame as 9-Slice <code>tooltip_style</code></span></label>
+
+            <!-- Collapsible Section 1: RPG Item Plugin (MMOItems / MythicCrucible / ExecutableItems / EcoItems / MyItems) -->
+            <details class="tts-acc" id="tts-acc-mmo">
+              <summary><span>⚔ RPG Item Plugin</span><em id="tts-acc-mmo-state">Off</em></summary>
+              <div class="tts-acc-body">
+                <label class="tts-field"><span>RPG Plugin</span>
+                  <select id="tts-rpg-plugin">
+                    <option value="mmoitems">MMOItems (item/&lt;type&gt;.yml)</option>
+                    <option value="crucible">MythicCrucible / MythicMobs (Items/&lt;id&gt;.yml)</option>
+                    <option value="executableitems">ExecutableItems (items/&lt;id&gt;.yml)</option>
+                    <option value="ecoitems">EcoItems (items/&lt;id&gt;.yml)</option>
+                    <option value="myitems">MyItems (Items/&lt;id&gt;.yml)</option>
+                  </select>
+                </label>
+                <label class="tts-field" id="tts-meta-mmo-wrap"><span id="tts-meta-mmo-lbl">Match Existing MMOItems (Tier or Type:ID)</span><input type="text" id="tts-meta-mmo" placeholder="LEGENDARY or SWORD:MYTHRIL_SWORD" /></label>
+                <label class="tts-check-row"><input type="checkbox" id="tts-mmo-enable" /> <span id="tts-rpg-yaml-lbl"><b>Create MMOItems Item YAML</b> (<code>item/&lt;type&gt;.yml</code>)</span></label>
+                <div id="tts-mmo-box" class="tts-mmo-box" hidden>
+                  <div class="tts-row-2">
+                    <label class="tts-field" id="tts-mmo-type-wrap"><span>Type</span>
+                      <select id="tts-mmo-type">
+                        <option value="SWORD">SWORD</option>
+                        <option value="AXE">AXE</option>
+                        <option value="BOW">BOW</option>
+                        <option value="STAFF">STAFF</option>
+                        <option value="DAGGER">DAGGER</option>
+                        <option value="SPEAR">SPEAR</option>
+                        <option value="SHIELD">SHIELD</option>
+                        <option value="ARMOR">ARMOR</option>
+                        <option value="TOOL">TOOL</option>
+                        <option value="ACCESSORY">ACCESSORY</option>
+                        <option value="CONSUMABLE">CONSUMABLE</option>
+                        <option value="MISCELLANEOUS">MISCELLANEOUS</option>
+                      </select>
+                    </label>
+                    <label class="tts-field"><span>Item ID</span><input type="text" id="tts-mmo-id" placeholder="SOLARIS_EDGE" /></label>
+                  </div>
+                  <div class="tts-row-2" id="tts-mmo-tier-lvl-row">
+                    <label class="tts-field" id="tts-mmo-tier-wrap"><span>Tier</span>
+                      <select id="tts-mmo-tier-sel"></select>
+                    </label>
+                    <label class="tts-field" id="tts-mmo-reqlvl-wrap"><span>Req. Lv</span><input type="number" id="tts-mmo-reqlvl" min="0" placeholder="0" /></label>
+                  </div>
+                  <div id="tts-mmo-tier-custom-row" class="tts-ph-add-row" hidden>
+                    <input type="text" id="tts-mmo-tier" placeholder="Custom tier ID e.g. CELESTIAL" />
+                    <button type="button" class="ghost-btn small" id="tts-mmo-tier-save" title="Save this custom tier to dropdown">+ Save</button>
+                  </div>
+                  <div class="tts-row-4">
+                    <label class="tts-field"><span>Dmg</span><input type="number" id="tts-mmo-dmg" step="0.5" placeholder="148" /></label>
+                    <label class="tts-field"><span>Crit%</span><input type="number" id="tts-mmo-crit" step="0.5" placeholder="18" /></label>
+                    <label class="tts-field"><span>Spd</span><input type="number" id="tts-mmo-spd" step="0.1" placeholder="1.4" /></label>
+                    <label class="tts-field"><span>HP</span><input type="number" id="tts-mmo-hp" step="1" placeholder="" /></label>
+                  </div>
+                  <details class="tts-ab-group" id="tts-mmo-ab-group" open>
+                    <summary>
+                      <span><span id="tts-mmo-ab-heading">Abilities</span> <em id="tts-mmo-ab-count">0</em></span>
+                      <div class="tts-ab-group-btns">
+                        <button type="button" class="ghost-btn small" id="tts-mmo-ab-toggle-all" style="height:20px;padding:0 6px;font-size:10px" title="Collapse or expand all ability cards">Collapse All</button>
+                        <button type="button" class="ghost-btn small" id="tts-mmo-ab-add" style="height:20px;padding:0 7px;font-size:10.5px">+ Add Ability</button>
+                      </div>
+                    </summary>
+                    <div id="tts-mmo-ab-cards" class="tts-mmo-ab-cards"></div>
+                  </details>
+                  <label class="tts-field"><span id="tts-mmo-lore-lbl">Item Lore (previews {lore1}..{lore4})</span><textarea id="tts-mmo-lore" rows="3" placeholder="Forged in a dying star.&#10;Burns enemies on hit."></textarea></label>
+                </div>
+              </div>
+            </details>
+
+            <!-- Collapsible Section 2: Custom {variable} Overrides -->
+            <details class="tts-acc" id="tts-acc-ph">
+              <summary><span>{ } Custom Variables &amp; Preview</span><em id="tts-acc-ph-count">0</em></summary>
+              <div class="tts-acc-body">
+                <div class="tts-ph-hint">Tip: Click <b>{ } PAPI / MMO</b> in the <b>Block</b> tab to browse all 1,000+ placeholders. Use this list only to map custom <code>{keys}</code> or preview text.</div>
+                <div class="tts-ph-add-row">
+                  <input type="text" id="tts-ph-new-key" placeholder="New variable e.g. kills, mana" />
+                  <button class="ghost-btn small" id="tts-ph-add-btn" title="Add custom {key}">+ Add</button>
+                </div>
+                <div id="tts-ph-list" class="tts-ph-list"></div>
+              </div>
+            </details>
+
+            <button class="ghost-btn danger" id="tts-del-card-btn" style="justify-content:center;margin-top:4px"title="Closes this tab. A saved project stays in File > Open.">Close This Tooltip</button>
+          </div>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <!-- ═══════════ Status bar (shared with HUD, GUI, J2B & DLG) ═══════════ -->
+  <footer id="statusbar">
+    <span class="sb-item"><span class="sb-dot"></span><span id="tts-status-msg">Ready</span></span>
+    <span class="sb-item" id="tts-save-state">Saved</span>
+    <span class="sb-item" id="tts-stat-sel">Click any block on the canvas to edit</span>
+    <span class="sb-spacer"></span>
+    <span class="sb-item sb-mono" id="tts-stat-dims">220×214px · 6 blocks</span>
+    <span class="sb-item" id="tts-sb-plugin">ItemsAdder (IA)</span>
+    <span class="sb-item sb-brand">KaizerHUD Studio · TT</span>
+  </footer>
+
+  <!-- ═══════════ Open Tooltip Project (same window as HUD, GUI & Dialogue Studio) ═══════════ -->
+  <div class="tts-modal-bg" id="tts-open-modal" hidden>
+    <div class="tts-modal tts-modal-open">
+      <div class="tts-modal-head">
+        <strong>Open Tooltip Project</strong>
+        <button class="icon-btn small" id="tts-open-x" title="Close"><svg><use href="#t-close"/></svg></button>
+      </div>
+      <div id="tts-open-list"></div>
+      <div class="tts-exp-foot">
+        <button class="ghost-btn" id="tts-open-folder">Open Projects Folder</button>
+        <button class="ghost-btn" id="tts-open-import">Import .json…</button>
+        <button class="primary-btn" id="tts-open-close">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ═══════════ Add Block Modal ═══════════ -->
+  <div class="tts-modal-bg" id="tts-add-modal" hidden>
+    <div class="tts-modal">
+      <div class="tts-modal-head">
+        <strong>Add a Block</strong>
+        <button class="icon-btn small" id="tts-add-close"><svg><use href="#t-close"/></svg></button>
+      </div>
+      <input type="search" id="tts-add-search" class="tts-modal-search" placeholder="Search blocks (header, stats, bar, card, gems…)" />
+      <div class="tts-add-grid" id="tts-add-grid"></div>
+    </div>
+  </div>
+
+  <!-- ═══════════ Starter Templates Modal ═══════════ -->
+  <div class="tts-modal-bg" id="tts-tpl-modal" hidden>
+    <div class="tts-modal tts-modal-wide">
+      <div class="tts-modal-head">
+        <div>
+          <strong>Tooltip Starter Templates</strong>
+          <span class="tts-modal-sub">Pick any full-featured preset — every block, frame &amp; position can be edited or dragged freely</span>
+        </div>
+        <button class="icon-btn small" id="tts-tpl-close"><svg><use href="#t-close"/></svg></button>
+      </div>
+      <div class="tts-assets-bar">
+        <input type="search" id="tts-tpl-search" class="tts-modal-search" placeholder="Search templates (freeform, mmoitems, papi, quest, boss, potion, pet…)" style="flex:1;min-width:220px" />
+      </div>
+      <div class="tts-assets-tabs" id="tts-tpl-tabs">
+        <button class="active" data-tcat="all">All (34)</button>
+        <button data-tcat="mmo">MMOItems (12)</button>
+        <button data-tcat="papi">Live PAPI (10)</button>
+        <button data-tcat="freeform">Freeform XY (4)</button>
+        <button data-tcat="rpg">RPG Gear</button>
+        <button data-tcat="quest">Quests &amp; Shop</button>
+        <button data-tcat="consumable">Potions &amp; Pets</button>
+      </div>
+      <div class="tts-tpl-grid" id="tts-tpl-grid"></div>
+    </div>
+  </div>
+
+  <!-- ═══════════ Unified Assets Library Modal (Vanilla Minecraft + IA / CE / Nexo / Oraxen / Models) ═══════════ -->
+  <div class="tts-modal-bg" id="tts-assets-modal" hidden>
+    <div class="tts-modal tts-modal-wide">
+      <div class="tts-modal-head">
+        <div>
+          <strong>Assets Library (Minecraft &amp; Server Packs)</strong>
+          <span class="tts-modal-sub">Vanilla Minecraft items &amp; blocks + custom plugin packs — shared across HUD, GUI, DLG &amp; Tooltip Studio</span>
+        </div>
+        <button class="icon-btn small" id="tts-assets-close"><svg><use href="#t-close"/></svg></button>
+      </div>
+      <div class="tts-assets-bar">
+        <input type="search" id="tts-assets-search" class="tts-modal-search" placeholder="Search items &amp; blocks (diamond_sword, bread, golden_apple, itemsadder, nexo…)" style="flex:1;min-width:220px" />
+        <button class="ghost-btn small" id="tts-assets-import-folder">+ Plugin Folder</button>
+        <button class="ghost-btn small" id="tts-assets-import-zip">+ Pack .zip</button>
+      </div>
+      <div class="tts-assets-tabs" id="tts-assets-tabs">
+        <button class="active" data-atab="all">All</button>
+        <button data-atab="mc_combat">Combat</button>
+        <button data-atab="mc_tools">Tools</button>
+        <button data-atab="mc_food">Food</button>
+        <button data-atab="mc_ingredients">Ingredients</button>
+        <button data-atab="mc_building">Building</button>
+        <button data-atab="mc_nature">Nature</button>
+        <button data-atab="mc_functional">Functional</button>
+        <button data-atab="mc_eggs">Spawn Eggs</button>
+        <span class="tts-tabs-sep" aria-hidden="true"></span>
+        <button data-atab="itemsadder">ItemsAdder</button>
+        <button data-atab="craftengine">CraftEngine</button>
+        <button data-atab="nexo">Nexo / Oraxen</button>
+        <button data-atab="models">3D Models</button>
+      </div>
+      <div class="tts-vanilla-bar">
+        <span class="tts-vanilla-status" id="tts-vanilla-status">Vanilla Minecraft assets: checking…</span>
+        <button class="primary-btn small" id="tts-mc-download">Download Minecraft Assets</button>
+        <button class="ghost-btn small" id="tts-mc-file">Minecraft .jar / .zip…</button>
+        <div id="tts-mc-prog" style="flex-basis:100%" hidden>
+          <div class="gsi-bar"><i id="tts-mc-bar"></i></div>
+          <div class="gsi-msg" id="tts-mc-msg">Starting…</div>
+        </div>
+      </div>
+      <div class="tts-assets-sources" id="tts-assets-sources"></div>
+      <div class="tts-assets-grid" id="tts-assets-grid"></div>
+    </div>
+  </div>
+
+  <!-- ═══════════ Export Tooltip Bundle Dialog (matches GUI & Dialogue Studio) ═══════════ -->
+  <div class="tts-modal-bg" id="tts-export-modal" hidden>
+    <div class="tts-modal tts-modal-export">
+      <div class="tts-modal-head">
+        <div>
+          <strong>Export Tooltip Bundle</strong>
+          <span class="tts-modal-sub">One server-ready archive for Java 1.21.2+, Bedrock PC (1:1) &amp; Bedrock Mobile</span>
+        </div>
+        <button class="icon-btn small" id="tts-exp-close"><svg><use href="#t-close"/></svg></button>
+      </div>
+      <div class="tts-exp-body" id="tts-exp-body"></div>
+      <div class="tts-exp-foot">
+        <button class="ghost-btn" id="tts-exp-cancel">Cancel</button>
+        <button class="primary-btn" id="tts-exp-go"><svg><use href="#t-export"/></svg><span>Export…</span></button>
+      </div>
+    </div>
+  </div>
+
+  <input type="file" id="tts-icon-upload" accept="image/png" hidden />
+  <input type="file" id="tts-bg-upload-input" accept="image/png" hidden />
+  <input type="file" id="tts-style-pack-input" accept=".zip" multiple hidden />
+  <input type="file" id="tts-mc-jar-input" accept=".jar,.zip" hidden />
+  <div id="tts-toast-wrap" class="tts-toast-wrap"></div>
+
+  <script src="js/desktop.js"></script>
+  <script src="js/geyser_platforms.js"></script>
+  <script src="js/pixelstudio.js"></script>
+  <script src="js/guistudio/gs_mcrender.js"></script>
+  <script src="js/guistudio/gs_custom_assets.js"></script>
+  <script src="js/guistudio/gs_items.js"></script>
+  <script src="js/papi_catalog.js"></script>
+  <script src="js/papi_picker.js"></script>
+  <script src="js/tooltip_studio.js"></script>
+</body>
+</html>

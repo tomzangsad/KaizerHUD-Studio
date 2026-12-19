@@ -262,6 +262,8 @@ pub fn run() {
             app.manage(guistudio::GuiState::new(data_dir.join("gui_projects")).map_err(|e| Box::<dyn std::error::Error>::from(e))?);
             // Dialogue Studio (dialogue.html) projects — without this every dlg_* command fails with "state not managed"
             app.manage(dialogue::DlgState::new(data_dir.join("dlg_projects")).map_err(|e| Box::<dyn std::error::Error>::from(e))?);
+            // Tooltip Studio (tooltip.html) projects
+            app.manage(j2b::tooltip::TtState::new(data_dir.join("tooltip_projects")).map_err(|e| Box::<dyn std::error::Error>::from(e))?);
             app.manage(custom_assets::CustomAssetsState::new(data_dir.join("custom_assets")).map_err(|e| Box::<dyn std::error::Error>::from(e))?);
             app.manage(j2b::J2BState::default());
             let bridge = mcp_bridge::start_bridge(app.handle().clone(), data_dir).map_err(|e| Box::<dyn std::error::Error>::from(e))?;
@@ -322,6 +324,13 @@ pub fn run() {
             j2b::j2b_save_chest_guis,
             j2b::j2b_get_tooltips,
             j2b::j2b_save_tooltips,
+            j2b::j2b_export_tooltip_bundle,
+            j2b::tooltip::tt_list_projects,
+            j2b::tooltip::tt_get_project,
+            j2b::tooltip::tt_create_project,
+            j2b::tooltip::tt_update_project,
+            j2b::tooltip::tt_delete_project,
+            j2b::tooltip::tt_open_projects_folder,
             j2b::j2b_upsert_emoji,
             j2b::j2b_toggle_emoji,
             j2b::j2b_set_emojis_included,

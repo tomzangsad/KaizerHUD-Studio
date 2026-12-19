@@ -840,14 +840,11 @@ pub fn compile_native_bbmodel_bytes(
         .unwrap_or(16.0)
         .max(1.0);
 
-    // Pre-scan visible cubes to find which texture indices are actually referenced
+    // Pre-scan all cube elements to find which texture indices are referenced
+    // (ModelEngine exports cubes even when Blockbench editor `visibility` is false on hidden groups — e.g. krokmou's head)
     let mut used_tex_indices: HashSet<usize> = HashSet::new();
     if let Some(elements) = doc.get("elements").and_then(|v| v.as_array()) {
         for el in elements {
-            let visible = el.get("visibility").and_then(|v| v.as_bool()).unwrap_or(true);
-            if !visible {
-                continue;
-            }
             let el_type = el.get("type").and_then(|v| v.as_str()).unwrap_or("cube");
             if !el_type.eq_ignore_ascii_case("cube") {
                 continue;
@@ -928,7 +925,7 @@ pub fn compile_native_bbmodel_bytes(
         "entity_alphatest"
     };
 
-    // 2. Index elements by UUID
+    // 2. Index elements & Blockbench v5 top-level `groups` by UUID
     let mut elements_by_uuid: HashMap<String, &Value> = HashMap::new();
     let mut all_elements: Vec<&Value> = Vec::new();
     if let Some(elements) = doc.get("elements").and_then(|v| v.as_array()) {
@@ -936,6 +933,16 @@ pub fn compile_native_bbmodel_bytes(
             all_elements.push(el);
             if let Some(u) = el.get("uuid").and_then(|v| v.as_str()) {
                 elements_by_uuid.insert(u.to_string(), el);
+            }
+        }
+    }
+    let mut groups_by_uuid: HashMap<String, &Map<String, Value>> = HashMap::new();
+    if let Some(groups) = doc.get("groups").and_then(|v| v.as_array()) {
+        for g in groups {
+            if let Some(gobj) = g.as_object() {
+                if let Some(u) = gobj.get("uuid").and_then(|v| v.as_str()) {
+                    groups_by_uuid.insert(u.to_string(), gobj);
+                }
             }
         }
     }
@@ -956,7 +963,9 @@ pub fn compile_native_bbmodel_bytes(
         nodes: &[Value],
         parent_name: Option<&str>,
         parent_is_head: bool,
+        parent_hidden: bool,
         elements_by_uuid: &HashMap<String, &Value>,
+        groups_by_uuid: &HashMap<String, &Map<String, Value>>,
         tex_rects: &[AtlasTexRect],
         res_w: f64,
         res_h: f64,
@@ -975,38 +984,59 @@ pub fn compile_native_bbmodel_bytes(
             if let Some(elem_uuid) = node.as_str() {
                 if let Some(el) = elements_by_uuid.get(elem_uuid) {
                     assigned_elems.insert(elem_uuid.to_string());
-                    if let Some(c) = build_bedrock_cube(el, tex_rects, res_w, res_h, bbox_min, bbox_max, has_uv_rotation) {
+                    if let Some(c) = build_bedrock_cube(el, parent_hidden, tex_rects, res_w, res_h, bbox_min, bbox_max, has_uv_rotation) {
                         loose_cubes.push(c);
                     }
                 }
                 continue;
             }
             let Some(obj) = node.as_object() else { continue };
-            let raw_name = obj.get("name").and_then(|v| v.as_str()).unwrap_or("bone");
+            let uuid = obj.get("uuid").and_then(|v| v.as_str()).unwrap_or("");
+            let meta = if !uuid.is_empty() {
+                groups_by_uuid.get(uuid).copied().unwrap_or(obj)
+            } else {
+                obj
+            };
+            let raw_name = meta
+                .get("name")
+                .or_else(|| obj.get("name"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("bone");
             let lower_raw = raw_name.trim().to_ascii_lowercase();
             if is_utility_bone(&lower_raw) {
                 mark_descendant_elements(obj, assigned_elems);
                 continue;
             }
+            // In Blockbench, hiding a bone group sets `visibility: false` on both the group and its child cubes
+            // (e.g. krokmou's neck/head or VFX bones). Preserve cubes inside hidden groups while still skipping
+            // stray individual hidden cubes inside visible groups (matches BbModelConverter.java 1:1).
+            let this_group_hidden = meta.get("visibility").and_then(|v| v.as_bool()) == Some(false)
+                || obj.get("visibility").and_then(|v| v.as_bool()) == Some(false);
+            let group_hidden = parent_hidden || this_group_hidden;
+
             let bname = unique_bone_name(raw_name, used_bone_names);
-            if let Some(u) = obj.get("uuid").and_then(|v| v.as_str()) {
-                uuid_to_bone.insert(u.to_string(), bname.clone());
+            if !uuid.is_empty() {
+                uuid_to_bone.insert(uuid.to_string(), bname.clone());
             }
             let this_is_head = is_head_bone(&bname);
             if this_is_head && !parent_is_head {
                 head_bones.push(bname.clone());
             }
-            let origin = parse_vec3_f64(obj.get("origin"), [0.0, 0.0, 0.0]);
-            let rot = parse_vec3_f64(obj.get("rotation"), [0.0, 0.0, 0.0]);
+            let origin = parse_vec3_f64(meta.get("origin").or_else(|| obj.get("origin")), [0.0, 0.0, 0.0]);
+            let rot = parse_vec3_f64(meta.get("rotation").or_else(|| obj.get("rotation")), [0.0, 0.0, 0.0]);
 
             let mut my_cubes: Vec<Value> = Vec::new();
             let mut child_groups: Vec<Value> = Vec::new();
-            if let Some(children) = obj.get("children").and_then(|v| v.as_array()) {
+            if let Some(children) = obj
+                .get("children")
+                .or_else(|| meta.get("children"))
+                .and_then(|v| v.as_array())
+            {
                 for ch in children {
                     if let Some(elem_uuid) = ch.as_str() {
                         if let Some(el) = elements_by_uuid.get(elem_uuid) {
                             assigned_elems.insert(elem_uuid.to_string());
-                            if let Some(c) = build_bedrock_cube(el, tex_rects, res_w, res_h, bbox_min, bbox_max, has_uv_rotation) {
+                            if let Some(c) = build_bedrock_cube(el, group_hidden, tex_rects, res_w, res_h, bbox_min, bbox_max, has_uv_rotation) {
                                 my_cubes.push(c);
                             }
                         }
@@ -1037,7 +1067,9 @@ pub fn compile_native_bbmodel_bytes(
                     &child_groups,
                     Some(&bname),
                     parent_is_head || this_is_head,
+                    group_hidden,
                     elements_by_uuid,
+                    groups_by_uuid,
                     tex_rects,
                     res_w,
                     res_h,
@@ -1062,7 +1094,9 @@ pub fn compile_native_bbmodel_bytes(
             outliner,
             None,
             false,
+            false,
             &elements_by_uuid,
+            &groups_by_uuid,
             &tex_rects,
             res_w,
             res_h,
@@ -1084,7 +1118,7 @@ pub fn compile_native_bbmodel_bytes(
         if !u.is_empty() && assigned_elems.contains(u) {
             continue;
         }
-        if let Some(c) = build_bedrock_cube(el, &tex_rects, res_w, res_h, &mut bbox_min, &mut bbox_max, &mut has_uv_rotation) {
+        if let Some(c) = build_bedrock_cube(el, false, &tex_rects, res_w, res_h, &mut bbox_min, &mut bbox_max, &mut has_uv_rotation) {
             loose_cubes.push(c);
         }
     }
@@ -1599,8 +1633,10 @@ fn stitch_model_atlas(decoded: &[Option<(RgbaImage, f64, f64)>]) -> (RgbaImage, 
     (canvas, rects)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn build_bedrock_cube(
     el: &Value,
+    allow_hidden: bool,
     tex_rects: &[AtlasTexRect],
     res_w: f64,
     res_h: f64,
@@ -1608,7 +1644,7 @@ fn build_bedrock_cube(
     bbox_max: &mut [f64; 3],
     has_uv_rotation: &mut bool,
 ) -> Option<Value> {
-    if el.get("visibility").and_then(|v| v.as_bool()) == Some(false) {
+    if !allow_hidden && el.get("visibility").and_then(|v| v.as_bool()) == Some(false) {
         return None;
     }
     if let Some(t) = el.get("type").and_then(|v| v.as_str()) {
@@ -2373,5 +2409,32 @@ mod tests {
         assert_eq!(th % 4, 0);
         // Unused 512x512 texture must NOT bloat atlas!
         assert!(tw <= 128 && th <= 128, "Expected compact align4 atlas without unused 512x512, got {}x{}", tw, th);
+    }
+
+    #[test]
+    fn bbmodel_preserves_cubes_in_hidden_group_and_resolves_v5_groups() {
+        let bb = json!({
+            "model_identifier": "krokmou_hidden_test",
+            "groups": [
+                { "uuid": "g_head", "name": "h_head", "origin": [0, 12, 0], "visibility": false },
+                { "uuid": "g_body", "name": "body", "origin": [0, 6, 0], "visibility": true }
+            ],
+            "elements": [
+                { "uuid": "c_head", "visibility": false, "from": [-4, 10, -4], "to": [4, 18, 4], "faces": {} },
+                { "uuid": "c_body", "visibility": true, "from": [-5, 0, -5], "to": [5, 10, 5], "faces": {} },
+                { "uuid": "c_stray_hidden", "visibility": false, "from": [0, 0, 0], "to": [2, 2, 2], "faces": {} }
+            ],
+            "outliner": [
+                { "uuid": "g_body", "children": ["c_body", "c_stray_hidden", { "uuid": "g_head", "children": ["c_head"] }] }
+            ]
+        });
+        let compiled = compile_native_bbmodel_bytes(&serde_json::to_vec(&bb).unwrap(), "krokmou_hidden_test").unwrap();
+        let slug = short_model_hash("krokmou_hidden_test");
+        let geo: Value = serde_json::from_slice(&compiled.bedrock_entries[&format!("models/entity/{}.geo.json", slug)]).unwrap();
+        let bones = geo["minecraft:geometry"][0]["bones"].as_array().unwrap();
+        let head_bone = bones.iter().find(|b| b["name"] == "h_head").expect("v5 h_head bone resolved");
+        assert_eq!(head_bone["cubes"].as_array().map(|a| a.len()), Some(1), "hidden group cube must be preserved");
+        let body_bone = bones.iter().find(|b| b["name"] == "body").expect("v5 body bone resolved");
+        assert_eq!(body_bone["cubes"].as_array().map(|a| a.len()), Some(1), "stray hidden cube in visible group must be skipped");
     }
 }

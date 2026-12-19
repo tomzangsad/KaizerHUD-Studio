@@ -6,6 +6,24 @@ function getProjectSignature() {
     return JSON.stringify((App.elements || []).map(e => ({ id: e.id, type: e.type })));
 }
 
+/** The open HUD as project data (the same fields a saved project file has) */
+function collectProjectData() {
+    return {
+        elements: App.elements,
+        namespace: App.getNamespace(),
+        selectedIds: App.selectedIds,
+        groups: App.groups,
+        currentGroup: App.currentGroup,
+        widgetsImageData: window.Widgets ? window.Widgets.getWidgetsImageData() : null,
+        codeOverrides: App.codeOverrides || {},
+        packUuids: App.packUuids || null,
+        syncFolder: App.syncFolder || null,
+        nameplatePosition: getNameplateSettings().position,
+        nameplateMobileOffset: getNameplateSettings().mobileOffset,
+        hudChannel: getHudChannel()
+    };
+}
+
 function initAuth() {
     // Desktop app: no login, projects are stored on this computer
     showUserSection();
@@ -41,20 +59,7 @@ document.getElementById('save-submit').addEventListener('click', async () => {
     }
 
     try {
-        const projectData = {
-            elements: App.elements,
-            namespace: App.getNamespace(),
-            selectedIds: App.selectedIds,
-            groups: App.groups,
-            currentGroup: App.currentGroup,
-            widgetsImageData: window.Widgets ? window.Widgets.getWidgetsImageData() : null,
-            codeOverrides: App.codeOverrides || {},
-            packUuids: App.packUuids || null,
-            syncFolder: App.syncFolder || null,
-            nameplatePosition: getNameplateSettings().position,
-            nameplateMobileOffset: getNameplateSettings().mobileOffset,
-            hudChannel: getHudChannel()
-        };
+        const projectData = collectProjectData();
 
         const currentProjectName = localStorage.getItem('current_project_name');
         const shouldUpdateExisting = currentProjectName === name;
@@ -97,11 +102,21 @@ document.getElementById('load-cancel').addEventListener('click', () => {
     document.getElementById('load-modal').style.display = 'none';
 });
 
+document.getElementById('load-open-folder').addEventListener('click', () => {
+    document.getElementById('load-modal').style.display = 'none';
+    API.openProjectsFolder().catch(err => alert('Could not open folder: ' + err.message));
+});
+
+document.getElementById('load-import-json').addEventListener('click', () => {
+    document.getElementById('load-modal').style.display = 'none';
+    importJsonProject();
+});
+
 function renderProjectList(projects, isAdmin) {
     const container = document.getElementById('project-list');
     
     if (projects.length === 0) {
-        container.innerHTML = '<p style="text-align: center; color: var(--text-secondary);">No projects found</p>';
+        container.innerHTML = '<p style="text-align: center; color: var(--text-secondary);">No HUD projects yet. Use File &rarr; Save or Import .json below.</p>';
         return;
     }
 
@@ -145,8 +160,9 @@ function renderProjectList(projects, isAdmin) {
 
     // Attach event listeners
     container.querySelectorAll('.btn-load-project').forEach(btn => {
-        btn.addEventListener('click', (e) => {
+        btn.addEventListener('click', async (e) => {
             e.stopPropagation();
+            if (window.KZDoc && KZDoc.dirty && !(await kzConfirm('You have unsaved changes.\n\nOpen another project and discard them?'))) return;
             loadProject(btn.dataset.id);
         });
     });
@@ -204,62 +220,69 @@ function normalizeLoadedProjectData(projectData) {
     };
 }
 
+/** Replaces the open HUD with `data` (from a saved project or an imported .json) */
+function applyProjectData(data) {
+    const normalizedProjectData = normalizeLoadedProjectData(data);
+
+    // Clear current state
+    App.elements = [];
+    App.selectedIds = [];
+
+    // Load project data
+    if (normalizedProjectData.elements) {
+        App.elements = normalizedProjectData.elements;
+    }
+    App.selectedIds = normalizedProjectData.selectedIds || [];
+    App.nextId = normalizedProjectData.nextId || 1;
+    if (data.namespace) {
+        App.namespace = data.namespace;
+        document.getElementById('namespace-input').value = data.namespace;
+    }
+
+    // Restore widgets image data if available
+    if (normalizedProjectData.widgetsImageData && window.Widgets && typeof Widgets.setWidgetsImageData === 'function') {
+        Widgets.setWidgetsImageData(normalizedProjectData.widgetsImageData);
+    } else if (window.Widgets && typeof Widgets.clearWidgetsImageData === 'function') {
+        Widgets.clearWidgetsImageData();
+    }
+    // Restore groups
+    if (normalizedProjectData.groups && Array.isArray(normalizedProjectData.groups)) {
+        App.groups = normalizedProjectData.groups;
+    } else {
+        App.groups = ['Main'];
+        // If any loaded elements have a group that doesn't exist, we should add it
+        App.elements.forEach(el => {
+            if (el.group && !App.groups.includes(el.group)) {
+                App.groups.push(el.group);
+            }
+        });
+    }
+    App.currentGroup = normalizedProjectData.currentGroup || 'Main';
+
+    // Code overrides, pack UUIDs and live-sync folder (desktop features)
+    App.codeOverrides = normalizedProjectData.codeOverrides && typeof normalizedProjectData.codeOverrides === 'object'
+        ? normalizedProjectData.codeOverrides : {};
+    App.packUuids = Array.isArray(normalizedProjectData.packUuids) ? normalizedProjectData.packUuids : null;
+    // nameplate position (old projects: top_right, 26 px phone push-down)
+    App.nameplatePosition = normalizedProjectData.nameplatePosition;
+    App.nameplateMobileOffset = normalizedProjectData.nameplateMobileOffset;
+    const np = getNameplateSettings();
+    App.nameplatePosition = np.position;
+    App.nameplateMobileOffset = np.mobileOffset;
+    // Bedrock data channel (old projects: bossbar)
+    App.hudChannel = normalizedProjectData.hudChannel;
+    App.hudChannel = getHudChannel();
+    App.syncFolder = normalizedProjectData.syncFolder || null;
+    if (window.KZCode) { KZCode.ensureProjectFields(); KZCode.renderSyncPane(); }
+}
+
+/** Resolves true when the project was opened */
 async function loadProject(projectId) {
     try {
         const project = await API.getProject(projectId);
-        const normalizedProjectData = normalizeLoadedProjectData(project.data || {});
-        
-        // Clear current state
-        App.elements = [];
-        App.selectedIds = [];
-        
-        // Load project data
-        if (normalizedProjectData.elements) {
-            App.elements = normalizedProjectData.elements;
-        }
-        App.selectedIds = normalizedProjectData.selectedIds || [];
-        App.nextId = normalizedProjectData.nextId || 1;
-        if (project.data.namespace) {
-            App.namespace = project.data.namespace;
-            document.getElementById('namespace-input').value = project.data.namespace;
-        }
-        
-        // Restore widgets image data if available
-        if (normalizedProjectData.widgetsImageData && window.Widgets && typeof Widgets.setWidgetsImageData === 'function') {
-            Widgets.setWidgetsImageData(normalizedProjectData.widgetsImageData);
-        } else if (window.Widgets && typeof Widgets.clearWidgetsImageData === 'function') {
-            Widgets.clearWidgetsImageData();
-        }
-        // Restore groups
-        if (normalizedProjectData.groups && Array.isArray(normalizedProjectData.groups)) {
-            App.groups = normalizedProjectData.groups;
-        } else {
-            App.groups = ['Main'];
-            // If any loaded elements have a group that doesn't exist, we should add it
-            App.elements.forEach(el => {
-                if (el.group && !App.groups.includes(el.group)) {
-                    App.groups.push(el.group);
-                }
-            });
-        }
-        App.currentGroup = normalizedProjectData.currentGroup || 'Main';
+        if (!(await kzConfirmOpen(project))) return false;
+        applyProjectData(project.data || {});
 
-        // Code overrides, pack UUIDs and live-sync folder (desktop features)
-        App.codeOverrides = normalizedProjectData.codeOverrides && typeof normalizedProjectData.codeOverrides === 'object'
-            ? normalizedProjectData.codeOverrides : {};
-        App.packUuids = Array.isArray(normalizedProjectData.packUuids) ? normalizedProjectData.packUuids : null;
-        // nameplate position (old projects: top_right, 26 px phone push-down)
-        App.nameplatePosition = normalizedProjectData.nameplatePosition;
-        App.nameplateMobileOffset = normalizedProjectData.nameplateMobileOffset;
-        const np = getNameplateSettings();
-        App.nameplatePosition = np.position;
-        App.nameplateMobileOffset = np.mobileOffset;
-        // Bedrock data channel (old projects: bossbar)
-        App.hudChannel = normalizedProjectData.hudChannel;
-        App.hudChannel = getHudChannel();
-        App.syncFolder = normalizedProjectData.syncFolder || null;
-        if (window.KZCode) { KZCode.ensureProjectFields(); KZCode.renderSyncPane(); }
-        
         // Store current project info
         localStorage.setItem('current_project_id', projectId);
         localStorage.setItem('current_project_name', project.name);
@@ -270,8 +293,81 @@ async function loadProject(projectId) {
         
         document.getElementById('load-modal').style.display = 'none';
         App.showToast(`Opened “${project.name}”`, 'success');
+        return true;
     } catch (error) {
         alert('Load failed: ' + error.message);
+        return false;
+    }
+}
+
+/* ───────────── Import / download a shareable .json project ───────────── */
+
+/** File > Import JSON Project: accepts the raw project or a saved project file ({ name, data }) */
+function importJsonProject() {
+    const inp = document.createElement('input');
+    inp.type = 'file';
+    inp.accept = '.json,application/json';
+    inp.onchange = async () => {
+        const f = inp.files && inp.files[0];
+        if (!f) return;
+        try {
+            await openImportedProject(kzCheckImport(JSON.parse(await f.text())), f.name.replace(/\.json$/i, ''));
+        } catch (err) {
+            App.showToast('Could not import JSON: ' + err.message, 'error');
+        }
+    };
+    inp.click();
+}
+
+async function openImportedProject(raw, fallbackName) {
+    if (!raw || typeof raw !== 'object') throw new Error('Invalid JSON project file');
+    const wrapped = raw.data && typeof raw.data === 'object' ? raw : null;
+    const data = { ...(wrapped ? wrapped.data : raw) };
+    if (!Array.isArray(data.elements) || data.elements.some(el => !el || typeof el !== 'object')) {
+        throw new Error('This JSON file does not look like a HUD project (missing "elements")');
+    }
+    if (window.KZDoc && KZDoc.dirty && !(await kzConfirm('You have unsaved changes.\n\nImport this project and discard them?'))) return false;
+    const name = String((wrapped && wrapped.name) || raw.name || data.namespace || fallbackName || '').trim() || 'Imported HUD';
+    delete data.name;
+    data.namespace = data.namespace || 'custom_hud';
+    data.syncFolder = null;   // a folder on the computer the file was made on
+    data.packUuids = null;    // a new pack identity: Bedrock caches packs by UUID, so two HUDs made from one file must not share it
+    const before = collectProjectData(), wasDirty = !!(window.KZDoc && KZDoc.dirty);
+    try {
+        applyProjectData(data);
+        App.render();
+    } catch (err) {
+        // a broken element: put the open HUD back instead of leaving half of the file in it
+        applyProjectData(before);
+        App.render();
+        if (window.KZDoc && !wasDirty) KZDoc.markClean();
+        throw new Error('the file has an element that cannot be shown (' + err.message + ')');
+    }
+    // not saved on this computer yet: Save asks for a name and creates a new project
+    localStorage.removeItem('current_project_id');
+    localStorage.removeItem('project_saved_signature');
+    localStorage.setItem('current_project_name', name);
+    if (window.KZDoc) { KZDoc.markClean(); KZDoc.markDirty(); }
+    App.showToast(`Imported “${name}” — press Ctrl+S to save`, 'success');
+    return true;
+}
+
+/** File > Download JSON Project: one .json file to share; Import JSON Project opens it again */
+function downloadJsonProject() {
+    try {
+        const { syncFolder, selectedIds, ...data } = collectProjectData();   // syncFolder is a path on this computer: never shared
+        const name = localStorage.getItem('current_project_name') || data.namespace || 'custom_hud';
+        // letters, digits, _ and - only: the projects folder lists no other file names
+        const safe = String(data.namespace || name).replace(/[^a-zA-Z0-9_-]+/g, '_') || 'custom_hud';
+        const url = URL.createObjectURL(new Blob([JSON.stringify({ name, ...data }, null, 2)], { type: 'application/json' }));
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `${safe}.json`;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        App.showToast(`Downloaded ${safe}.json`, 'success');
+    } catch (err) {
+        App.showToast('Download failed: ' + err.message, 'error');
     }
 }
 

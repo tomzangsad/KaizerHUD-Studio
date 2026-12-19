@@ -555,6 +555,7 @@
             if (b.dataset.ws === 'hud') window.location.href = 'index.html';
             else if (b.dataset.ws === 'gui') window.location.href = 'gui.html';
             else if (b.dataset.ws === 'dlg') window.location.href = 'dialogue.html';
+            else if (b.dataset.ws === 'tt') window.location.href = 'tooltip.html';
         });
 
         function switchMainTab(tab) {
@@ -578,6 +579,7 @@
             else if (cmd === 'to-hud') window.location.href = 'index.html';
             else if (cmd === 'to-gui') window.location.href = 'gui.html';
             else if (cmd === 'to-dlg') window.location.href = 'dialogue.html';
+            else if (cmd === 'to-tt') window.location.href = 'tooltip.html';
             else if (cmd === 'exit' && appWindow) { appWindow.close().catch(() => {}); setTimeout(() => { appWindow.destroy?.().catch(() => {}); }, 600); }
         });
 
@@ -791,7 +793,7 @@
         // Inspector actions
         state.orbit = window.J2BRenderer ? new window.J2BRenderer.OrbitPreview($('#j2b-orbit-canvas')) : null;
         if (window.J2BGuiEmoji) window.J2BGuiEmoji.init({ invoke, toast });
-        if (window.J2BTooltip) window.J2BTooltip.init({ invoke, toast });
+        if (window.J2BTooltip) window.J2BTooltip.init({ invoke, toast, getItems: () => state.items });
         $('#btn-reset-cam').addEventListener('click', () => state.orbit && state.orbit.resetCamera());
         const toggleAnimBtn = $('#btn-toggle-anim');
         if (toggleAnimBtn) {

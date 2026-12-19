@@ -1,0 +1,50 @@
+# KaizerCore Cross-Platform Custom Tooltips (Java + Bedrock PC & Mobile)
+# Hot-reloaded via /kcore reload. Rewrites outgoing item packets only (never mutates server items).
+#
+# Automatic detection (zero config needed):
+#   - Mode A (9-Slice Frame): items with Java 1.21.2+ minecraft:tooltip_style matching kaizer_tooltips.json styles
+#   - Mode B (Full Card + Icon FX): items whose lore font (e.g. rpai:tooltip/...) matches kaizer_tooltips.json cards
+#   - Legacy v2 (Font-Art Rows): items using bitmap tooltip glyphs in kaizer_tooltips.json parts
+
+auto-detect-tooltip-style: true
+auto-detect-full-card-fonts: true
+
+# Optional server-side rules for MMOItems, MythicMobs, ItemsAdder, Nexo, CraftEngine, or Vanilla items.
+# The first matching rule wins. All keys inside a rule's "match:" block must match (case-insensitive).
+#
+# Supported match keys:
+#   mmoitems_tier: "LEGENDARY"        # MMOITEMS_TIER NBT tag (top-level or PublicBukkitValues)
+#   mmoitems_type: "SWORD"            # MMOITEMS_ITEM_TYPE NBT tag
+#   mmoitems_id: "STARFALL_SWORD"     # MMOITEMS_ITEM_ID NBT tag
+#   nbt_key: "MYTHIC_TYPE"            # Any string NBT tag inside custom_data / PublicBukkitValues
+#   nbt_value: "BossSword"            # Expected value for nbt_key (omit to check tag existence only)
+#   item_model: "myns:starfall"       # minecraft:item_model component
+#   material: "NETHERITE_SWORD"       # Item type (with or without minecraft: prefix)
+#   lore_contains: "Legendary"        # Substring match on plain lore text
+#
+# Output keys (set one of "style:", "card:", OR "rpg-card:"):
+#   style: "kaizer:legendary"         # Mode A: auto-sizing 9-slice frame (keeps live MMOItems stats/lore!)
+#   card: "starfall_greatsword"       # Mode B: full-card PNG + per-icon animation (card id or font id)
+#   rpg-card:                         # Mode C: live dynamic RPG Stat Card (reads MMOItems NBT stats live!)
+#     style: "kaizer:legendary"       #   Optional 9-slice frame (omit to use built-in dark gold RPG frame)
+#     accent: "#ffaa00"               #   Accent colour for stars, crit stat, and badges
+#     stars: 5                        #   0..5 star rating
+#     stats: ["ATTACK_DAMAGE", "CRITICAL_STRIKE_CHANCE", "ATTACK_SPEED"]
+#     badge-left: "Level {req_level} {tier}"
+#     badge-right: "{type}"
+#     preserve-lore: true
+#   apply-to-java: true               # Optional (Mode A / Mode C): also applies styling/card on Java
+rules: []
+# Example:
+# rules:
+#   - name: mmo_legendary_rpg
+#     match:
+#       mmoitems_tier: "LEGENDARY"
+#     rpg-card:
+#       style: "kaizer:legendary"
+#       accent: "#ffaa00"
+#       stars: 5
+#       stats: ["ATTACK_DAMAGE", "CRITICAL_STRIKE_CHANCE", "ATTACK_SPEED"]
+#       badge-left: "Level {req_level} Raid"
+#       badge-right: "{type}"
+#     apply-to-java: true

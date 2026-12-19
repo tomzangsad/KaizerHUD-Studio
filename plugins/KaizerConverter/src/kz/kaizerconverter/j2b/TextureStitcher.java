@@ -88,29 +88,45 @@ public final class TextureStitcher {
             return new StitchedAtlas(empty, 16, 16, Map.of());
         }
 
-        int maxFrames = 1;
+        int rawMaxFrames = 1;
         int chosenFrametime = 2;
         if (keepAnimationFrames) {
             for (InputTex it : inputs.values()) {
-                if (it.frameCount() > maxFrames) {
-                    maxFrames = Math.min(MAX_ANIM_FRAMES, it.frameCount());
+                if (it.frameCount() > rawMaxFrames) {
+                    rawMaxFrames = it.frameCount();
                     chosenFrametime = it.frametime();
                 }
             }
+        }
+        int maxFrames;
+        int effectiveFrametime;
+        if (rawMaxFrames <= MAX_ANIM_FRAMES) {
+            maxFrames = rawMaxFrames;
+            effectiveFrametime = chosenFrametime;
+        } else {
+            // Evenly sample across the FULL animation cycle in <= MAX_ANIM_FRAMES frames (matches Desktop Rust atlas.rs!)
+            int totalTicks = rawMaxFrames * Math.max(1, chosenFrametime);
+            effectiveFrametime = Math.max(1, (int) Math.ceil((double) totalTicks / MAX_ANIM_FRAMES));
+            maxFrames = Math.max(2, Math.min(MAX_ANIM_FRAMES, (totalTicks + effectiveFrametime - 1) / effectiveFrametime));
         }
 
         if (inputs.size() == 1) {
             Map.Entry<String, InputTex> only = inputs.entrySet().iterator().next();
             InputTex it = only.getValue();
             List<BufferedImage> fList = new ArrayList<>(maxFrames);
-            for (int f = 0; f < maxFrames; f++) fList.add(it.frame(f));
+            for (int f = 0; f < maxFrames; f++) {
+                int srcIdx = (rawMaxFrames <= MAX_ANIM_FRAMES)
+                        ? f
+                        : ((f * effectiveFrametime) / Math.max(1, it.frametime()));
+                fList.add(it.frame(srcIdx));
+            }
             return new StitchedAtlas(
                     fList.get(0),
                     it.frameW(),
                     it.frameH(),
                     Map.of(only.getKey(), new SpriteRect(only.getKey(), 0, 0, it.frameW(), it.frameH())),
                     fList,
-                    chosenFrametime
+                    effectiveFrametime
             );
         }
 
@@ -153,12 +169,16 @@ public final class TextureStitcher {
             Graphics2D g = out.createGraphics();
             for (var e : placed.entrySet()) {
                 SpriteRect r = e.getValue();
-                g.drawImage(inputs.get(e.getKey()).frame(f), r.x(), r.y(), null);
+                InputTex it = inputs.get(e.getKey());
+                int srcIdx = (rawMaxFrames <= MAX_ANIM_FRAMES)
+                        ? f
+                        : ((f * effectiveFrametime) / Math.max(1, it.frametime()));
+                g.drawImage(it.frame(srcIdx), r.x(), r.y(), null);
             }
             g.dispose();
             frames.add(out);
         }
-        return new StitchedAtlas(frames.get(0), atlasW, atlasH, placed, frames, chosenFrametime);
+        return new StitchedAtlas(frames.get(0), atlasW, atlasH, placed, frames, effectiveFrametime);
     }
 
     private static int align4(int v) {

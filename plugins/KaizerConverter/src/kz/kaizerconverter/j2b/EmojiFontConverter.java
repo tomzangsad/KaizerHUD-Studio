@@ -122,17 +122,19 @@ public final class EmojiFontConverter {
             Map<Integer, BufferedImage> cells = pe.getValue();
             if (cells.isEmpty()) continue;
 
-            // Choose clean 16px or 32px cell resolution (256x256 or 512x512 sheet)
+            // Pick power-of-two cell size matching Desktop J2B (16..128px -> 256..2048px sheet)
+            // so wide rank/NPC badges (e.g. 35..95px wide) are never crushed down to 32px!
             int maxDim = 16;
             for (BufferedImage img : cells.values()) {
                 maxDim = Math.max(maxDim, Math.max(img.getWidth(), img.getHeight()));
             }
-            int cellSize = maxDim > 16 ? 32 : 16;
+            int cellSize = nextPowerOfTwo(maxDim);
+            if (cellSize < 16) cellSize = 16;
+            if (cellSize > 128) cellSize = 128;
             int sheetDim = cellSize * 16;
 
             BufferedImage pageImg = new BufferedImage(sheetDim, sheetDim, BufferedImage.TYPE_INT_ARGB);
             Graphics2D g = pageImg.createGraphics();
-            g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
 
             for (Map.Entry<Integer, BufferedImage> ce : cells.entrySet()) {
                 int local = ce.getKey();
@@ -140,10 +142,18 @@ public final class EmojiFontConverter {
                 int dstY = ((local >> 4) & 0x0F) * cellSize;
                 BufferedImage src = ce.getValue();
 
-                // Aspect-preserving fit inside cellSize x cellSize
+                // Aspect-preserving fit inside cellSize x cellSize:
+                // - Nearest-Neighbor when upscaling/1:1 (keeps 16x16 emojis full-size & rank tags crisp)
+                // - Bilinear only when downscaling images > 128px (avoids dropping pixel columns)
                 double scale = Math.min(cellSize / (double) src.getWidth(), cellSize / (double) src.getHeight());
-                int dw = Math.max(1, (int) Math.round(src.getWidth() * scale));
-                int dh = Math.max(1, (int) Math.round(src.getHeight() * scale));
+                g.setRenderingHint(
+                        RenderingHints.KEY_INTERPOLATION,
+                        scale < 1.0
+                                ? RenderingHints.VALUE_INTERPOLATION_BILINEAR
+                                : RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR
+                );
+                int dw = Math.max(1, Math.min(cellSize, (int) Math.round(src.getWidth() * scale)));
+                int dh = Math.max(1, Math.min(cellSize, (int) Math.round(src.getHeight() * scale)));
                 int ox = dstX + (cellSize - dw) / 2;
                 int oy = dstY + (cellSize - dh) / 2;
                 g.drawImage(src, ox, oy, dw, dh, null);
@@ -162,6 +172,13 @@ public final class EmojiFontConverter {
                     + pagesWritten + " Bedrock font/glyph_XX.png sheet(s).");
         }
         return new ConvertResult(glyphCount, pagesWritten);
+    }
+
+    private static int nextPowerOfTwo(int n) {
+        if (n <= 16) return 16;
+        int p = 16;
+        while (p < n && p < 1024) p <<= 1;
+        return p;
     }
 
     private static boolean isFullyTransparent(BufferedImage img) {

@@ -318,7 +318,7 @@ pub fn convert_blocks(
                 );
             }
 
-            state_overrides.insert(state_key.clone(), Value::Object(ov));
+            state_overrides.insert(sorted_state(state_key), Value::Object(ov));
             count += 1;
         }
 
@@ -700,8 +700,11 @@ pub struct ConvertedFonts {
 /// Extract all BMP bitmap font glyphs across all namespaces (`assets/*/font/*.json`),
 /// automatically classifying small icons as Emojis and large images (`height >= 40` or `gui`/`menu` path)
 /// as Chest GUI candidates.
+///
+/// `skip_fonts`: font ids (`ns:path`) that only dialogs use; KaizerCore draws those as pictures.
 pub fn extract_font_glyphs(
     vfs: &PackVfs,
+    skip_fonts: &std::collections::BTreeSet<String>,
     diagnostics: &mut Vec<ConversionDiagnostic>,
 ) -> BTreeMap<u32, ExtractedGlyph> {
     let mut glyphs: BTreeMap<u32, ExtractedGlyph> = BTreeMap::new();
@@ -776,6 +779,10 @@ pub fn extract_font_glyphs(
         if let Some(after) = rel.strip_prefix("assets/") {
             if let Some(ns) = after.split('/').next() {
                 if skip_ns.contains(ns) {
+                    continue;
+                }
+                let font = after.split_once("/font/").map(|(n, p)| format!("{}:{}", n, p.trim_end_matches(".json")));
+                if font.is_some_and(|f| skip_fonts.contains(&f)) {
                     continue;
                 }
             }
@@ -1098,7 +1105,7 @@ pub fn compile_glyph_sheets(glyphs: &BTreeMap<u32, ExtractedGlyph>) -> Converted
 /// Convenience helper used by tests & direct calls: extract and compile all bitmap font glyphs.
 #[allow(dead_code)]
 pub fn convert_fonts(vfs: &PackVfs, diagnostics: &mut Vec<ConversionDiagnostic>) -> ConvertedFonts {
-    let extracted = extract_font_glyphs(vfs, diagnostics);
+    let extracted = extract_font_glyphs(vfs, &Default::default(), diagnostics);
     compile_glyph_sheets(&extracted)
 }
 
@@ -1250,6 +1257,13 @@ fn extract_after_assets(path: &str, marker: &str) -> Option<(String, String)> {
     Some((ns.to_ascii_lowercase(), sub.to_string()))
 }
 
+
+/// Geyser knows a block state only by its properties in alphabetical order; a pack may write them in any order.
+fn sorted_state(state: &str) -> String {
+    let mut props: Vec<&str> = state.split(',').collect();
+    props.sort_by_key(|p| p.split('=').next().unwrap_or_default());
+    props.join(",")
+}
 
 #[cfg(test)]
 mod remap_tests {

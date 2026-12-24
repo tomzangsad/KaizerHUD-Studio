@@ -40,11 +40,22 @@ public final class EmojiFontConverter {
             Map<String, byte[]> zipFiles,
             ReportWriter report
     ) {
+        return convert(assets, java.util.Set.of(), zipFiles, report);
+    }
+
+    /** {@code skipFonts}: font ids ({@code ns:path}) that only dialogs use; KaizerCore draws those as pictures. */
+    public static ConvertResult convert(
+            PackAssetSource assets,
+            java.util.Set<String> skipFonts,
+            Map<String, byte[]> zipFiles,
+            ReportWriter report
+    ) {
         Map<Integer, Map<Integer, BufferedImage>> byPage = new TreeMap<>();
         int glyphCount = 0;
 
         java.util.Set<String> skipNs = ChestGuiConverter.detectInternalUiFontNamespaces(assets, java.util.Set.of());
         for (String p : ChestGuiConverter.listPrioritizedFontJsons(assets, skipNs)) {
+            if (skipFonts.contains(ChestGuiConverter.fontId(p))) continue;
             Optional<JsonObject> opt = assets.readJson(p);
             if (opt.isEmpty() || !opt.get().has("providers")) continue;
             JsonArray providers = opt.get().getAsJsonArray("providers");

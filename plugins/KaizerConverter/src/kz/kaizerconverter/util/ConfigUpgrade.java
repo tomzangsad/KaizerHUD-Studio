@@ -11,7 +11,7 @@ import java.util.List;
  */
 public final class ConfigUpgrade {
 
-    public static final int VERSION = 4;
+    public static final int VERSION = 5;
     public static final int DEFAULT_ICON_SIZE = 128;
     public static final int DEFAULT_MAX_BACKUPS = 2;
 

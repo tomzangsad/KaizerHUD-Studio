@@ -24,5 +24,8 @@ auto-detect-conflicts: true
 # Automatically register all .mcpack / .zip files placed inside extensions/KaizerExtension/packs/
 auto-load-packs: true
 
+# Tell the console when a newer KaizerExtension is on GitHub Releases (nothing is installed by itself)
+update-check: true
+
 # Verbose diagnostics on startup
 debug: false

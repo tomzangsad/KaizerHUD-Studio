@@ -68,6 +68,16 @@ final class GeyserOps {
         return out;
     }
 
+    /** Version of KaizerExtension on this Geyser, or "" */
+    String kaizerExtensionVersion() {
+        try {
+            for (Extension ext : GeyserApi.api().extensionManager().extensions()) {
+                if ("kaizerextension".equals(ext.description().id())) return ext.description().version();
+            }
+        } catch (Throwable ignored) {}
+        return "";
+    }
+
     void forget(UUID viewer) {
         pending.removeIf(p -> p.viewer.equals(viewer));
     }

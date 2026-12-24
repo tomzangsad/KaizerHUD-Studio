@@ -309,6 +309,29 @@
         inp.click();
     }
 
+    /** Dialogs of a data pack or a dialog plugin export (RP Engine, Dialog Engine) as Real mouse pages */
+    async function importDialogs() {
+        if (!window.__TAURI__) { GS.toast('Importing dialogs works in the desktop app', 'error'); return; }
+        const res = await modal('Import Dialogs', `<p>Pick a <b>RP Engine</b> or <b>Dialog Engine</b> export, or a <b>data pack</b> that has the dialogs together with the <b>resource pack</b> with their pictures. You can pick several .zip files at once.</p>
+            <p class="gs-muted">RP Engine on a server: <code>world/datapacks/rpengine_dialogs</code> and <code>plugins/RPEngine/output/studio.zip</code>. A folder that holds both works too.</p>`,
+            [['cancel', 'Cancel'], ['folder', 'Choose folder...'], ['files', 'Choose .zip files...', 'primary']]);
+        if (!res || (res.button !== 'files' && res.button !== 'folder')) return;
+        try {
+            const out = await window.__TAURI__.core.invoke('gui_import_dialogs', { folder: res.button === 'folder' });
+            if (!out) return;
+            const project = GS.DialogImport.toProject(window.kzCheckImport(out));
+            const notes = (out.warnings || []).map(w => `<li>${esc(w)}</li>`).join('');
+            if (!project) {
+                await modal('Import Dialogs', `<p>No dialog files were found in what you picked.</p>${notes ? `<ul>${notes}</ul>` : ''}`, [['close', 'Close', 'primary']]);
+                return;
+            }
+            openProjectData(project, out.pages[0].title || out.pages[0].id, null);
+            if (notes) await modal('Imported with notes', `<ul>${notes}</ul>`, [['close', 'OK', 'primary']]);
+        } catch (err) {
+            GS.toast('Could not import the dialogs: ' + (err && err.message || err), 'error');
+        }
+    }
+
     function downloadJsonProject() {
         try {
             const data = projectData();
@@ -726,6 +749,7 @@
         'new': newProject,
         'open': openDialog,
         'import-json': importJsonProject,
+        'import-dialogs': importDialogs,
         'export-json': downloadJsonProject,
         'save': () => save(false),
         'save-as': () => save(true),

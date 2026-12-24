@@ -559,6 +559,8 @@ public final class MenuDef {
     public final int bedrockSlots;
     /** Optional single baked static PNG sheet for Bedrock Dynamic HUD (textures/<ns>_gui/bhud_<menu>). */
     public final String bedrockSheet;
+    /** Height of the strips of {@link #bedrockSheet} on a page that scrolls on Bedrock (0 = drawn whole) */
+    public final int bedrockScroll;
     /** True when Bedrock should render this page with zero-blink Dynamic HUD even if Java uses hologram mode. */
     public final boolean bedrockDynamic;
     /** Java: size the menu to (almost) the whole screen and dim everything around it */
@@ -621,6 +623,7 @@ public final class MenuDef {
         this.bedrockTitle = y.getString("bedrock-title", "kz::" + id + "|" + title);
         this.bedrockSlots = y.getInt("bedrock-slots", 0);
         this.bedrockSheet = y.getString("bedrock-sheet", "").trim();
+        this.bedrockScroll = Math.max(0, y.getInt("bedrock-scroll", 0));
         this.bedrockDynamic = y.getBoolean("bedrock-dynamic", false);
         this.fullscreen = y.getBoolean("fullscreen", false);
         this.fovLock = y.getBoolean("fov-lock", false);

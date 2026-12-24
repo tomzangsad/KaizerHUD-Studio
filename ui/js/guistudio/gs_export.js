@@ -2668,16 +2668,11 @@
             uiDefs.push('ui/kz_bhud.json');
             files.push({ path: 'ui/kz_bhud.json', text: bhud.kzBhudJson });
             hudScreenJson = bhud.hudScreenJson;
-            root.third_party_server_screen = {
-                force_render_below: true,
-                '$screen_animations': [],
-                '$background_animations': []
-            };
-            const clickEntry = { 'bhud_click@kz_bhud.click_screen': {} };
+            root.third_party_server_screen = bhudServerScreen();
             if (mySlot === 'kz_gui_forms_15') {
-                root[mySlot].controls.push(clickEntry);
+                root[mySlot].controls.push(bhudClickEntry());
             } else {
-                root.kz_gui_forms_15 = { type: 'panel', size: ['100%', '100%'], controls: [clickEntry] };
+                root.kz_gui_forms_15 = { type: 'panel', size: ['100%', '100%'], controls: [bhudClickEntry()] };
             }
         }
 
@@ -2691,6 +2686,25 @@
 
     /* ───────────── Bedrock: Dynamic HUD Menu Renderer (hud_screen.json + kz_bhud.json) ───────────── */
 
+    function bhudServerScreen() { return { force_render_below: true, '$screen_animations': [], '$background_animations': [] }; }
+    function bhudClickEntry() { return { 'bhud_click@kz_bhud.click_screen': {} }; }
+
+    /** Only the HUD menu UI, without any menu: J2B and KaizerConverter ship it so KaizerCore can draw dialogs */
+    function hudUiFiles(p) {
+        const bhud = buildBedrockHudUi();
+        const root = Object.assign({ namespace: 'server_form' }, sharedFormRouter());
+        guiFormBranches().forEach(b => { root[b] = Object.assign({}, KZ_FORM_BRANCH_STUB); });
+        root.kz_dlg_forms = Object.assign({}, KZ_FORM_BRANCH_STUB);
+        root.third_party_server_screen = bhudServerScreen();
+        root.kz_gui_forms_15 = { type: 'panel', size: ['100%', '100%'], controls: [bhudClickEntry()] };
+        return [
+            { path: 'ui/_ui_defs.json', text: JSON.stringify({ ui_defs: ['ui/kz_bhud.json'] }, null, 2) + '\n' },
+            { path: 'ui/hud_screen.json', text: bhud.hudScreenJson },
+            { path: 'ui/kz_bhud.json', text: bhud.kzBhudJson },
+            { path: 'ui/server_form.json', text: JSON.stringify(root, null, 2) + '\n' }
+        ].concat(bhudTexturesFor(p));
+    }
+
     function usesBhudMenu(menu) {
         if (!menu) return false;
         if (menu.javaMode === 'mouse') return true;
@@ -2698,6 +2712,10 @@
     }
 
     const BHUD_SLOT_COUNT = 128;
+    /** A Real mouse page taller than this scrolls on Bedrock (drawn smaller it could not be read), in steps of BHUD_STRIP */
+    const BHUD_SCROLL_H = 327;
+    const BHUD_STRIP = 36;
+    function bhudScrolls(menu) { return menu.javaMode === 'mouse' && M().int(menu.height, 0) > BHUD_SCROLL_H; }
     const BEDROCK_TOOLTIP_STYLES = Object.freeze({
         kaizer_slate: {
             label: 'Kaizer Slate',
@@ -3588,6 +3606,7 @@
         const isBhudMenu = !!(mouseInfo || usesBhudMenu(menu));
         const bhudSheet = isBhudMenu ? planBedrockHudSheet(p, menu) : null;
         if (bhudSheet && bhudSheet.sheetPath) L.push(`bedrock-sheet: ${q(bhudSheet.sheetPath)}`);
+        if (bhudScrolls(menu)) L.push(`bedrock-scroll: ${BHUD_STRIP}`);
         if (isBhudMenu && !mouseInfo) L.push('bedrock-dynamic: true');
         L.push(`fullscreen: ${!!menu.fullscreen}`);
         if (menu.fovLock) L.push('fov-lock: true');
@@ -4030,7 +4049,7 @@ when you install this one (KaizerCore warns about them on /kcore reload).
 
 Install
 -------
-1. Put KaizerCore-1.1.2.jar (or newer) in plugins/ (from GitHub Releases, or plugins/KaizerCore/target).
+1. Put KaizerCore-1.1.8.jar (or newer) in plugins/ (from GitHub Releases, or plugins/KaizerCore/target).
    Needed: Paper / Purpur / Folia 1.21+.
    Recommended: PacketEvents (locks the camera so the mouse moves a cursor),
                 PlaceholderAPI (placeholders in texts and labels),
@@ -4146,7 +4165,7 @@ ${creditText}`;
                     e.type === 'text' ? [e.text, e.color, e.scale, e.shadow, e.align] : '',
                     e.type === 'button' && !item.faceOnly ? [e.label, e.labelColor, e.labelScale, e.labelShadow] : '',
                     e.type === 'input' ? [e.bgColor, e.borderColor] : '',
-                    e.type === 'control' ? [e.skin === 'pixel' ? e.controlKind + ':px' : e.controlKind, e.min, e.max, e.step, e.unit, e.showArrows, e.showValue, e.choices, e.onLabel, e.offLabel, e.accentColor, e.bgColor, e.textColor, e.borderColor, item.controlValue || ''] : '',
+                    e.type === 'control' ? [e.skin === 'pixel' ? e.controlKind + ':px' : e.controlKind, e.min, e.max, e.step, e.unit, e.showArrows, e.showValue, e.choices, e.onLabel, e.offLabel, e.accentColor, e.bgColor, e.textColor, e.borderColor, item.controlValue || ''].concat(e.controlKind === 'sprites' ? imageHash(p.images[(e.stateImages || {})[item.controlValue]]) : []) : '',
                     e.type === 'item' ? e.item : '',
                     e.type === 'custom_model' ? e.modelId : ''
                 ];
@@ -4208,6 +4227,7 @@ ${creditText}`;
         const { glyphs, cursorSrc } = files;
         const out = [];
         const providers = [];
+        if (GS.Controls && GS.Controls.useImages) GS.Controls.useImages(p.images);
         for (const g of glyphs.all()) {
             let png;
             if (g.imageId === '__cursor') png = await renderPng(cursorSrc ? cursorSrc.data : defaultCursorPng(), g.w, g.h, null, true);
@@ -4668,6 +4688,17 @@ ${creditText}`;
                         for (const item of plan.items) {
                             await drawMouseElement(g, p, item, null);
                         }
+                        if (bhudScrolls(m)) {
+                            // strips, so a scrolled page needs no clipping
+                            for (let i = 0; i * BHUD_STRIP < mh; i++) {
+                                const part = document.createElement('canvas');
+                                part.width = cv.width; part.height = Math.min(BHUD_STRIP, mh - i * BHUD_STRIP) * sc;
+                                const pg = part.getContext('2d');
+                                pg.drawImage(cv, 0, i * BHUD_STRIP * sc, cv.width, part.height, 0, 0, cv.width, part.height);
+                                bedrockPack.push({ path: `${plan.sheetPath}_${i}.png`, base64: part.toDataURL('image/png').split(',')[1] });
+                            }
+                            continue;
+                        }
                         bedrockPack.push({ path: `${plan.sheetPath}.png`, base64: cv.toDataURL('image/png').split(',')[1] });
                     }
                 }
@@ -4689,6 +4720,7 @@ ${creditText}`;
         for (const [key, st] of strips) bedrockPack.push({ path: `textures/${texDir}/${key}.png`, base64: await stripPng(st.ids.map(id => p.images[id].data), st.w, st.h) });
         // Inline control state sprites + dropdown popup sprites (3x crisp vector PNGs, identical to Java)
         if (GS.Controls && typeof document !== 'undefined') {
+            if (GS.Controls.useImages) GS.Controls.useImages(p.images);
             if (document.fonts && document.fonts.ready) {
                 try { await document.fonts.ready; } catch (err) { /* ignore */ }
             }
@@ -4728,6 +4760,8 @@ ${creditText}`;
                 }
             }
         }
+
+        if (GS.Controls && GS.Controls.useImages) GS.Controls.useImages(null);
 
         const packPaths = new Set(bedrockPack.map(f => f.path));
         const bedrockReport = validateBedrockUi(uiOut, { ns, packPaths });
@@ -4918,5 +4952,5 @@ delete that file from the Geyser packs folder — this pack replaces it.
         };
     }
 
-    GS.Export = { PACK_HOSTS, BEDROCK_TOOLTIP_STYLES, GUI_FORM_SLOTS, formSlotOf, guiFormBranch, bundleProblems, buildBundle, buildLive, buildLivePack, bedrockScale, BEDROCK_MAX_W, BEDROCK_MAX_H, build, bedrockMarker, slotMarker, bedrockSlots, hexToRgb, defaultCursorPng, menuYaml, bedrockUiFiles, serverFormJson, sharedFormRouter, validateBedrockUi, inspectBedrockUi, bedrockMotion, mapTextures, DlgTable, dlgTileGrid, mouseLayers, dlgSpaceFontJson, dlgTextFontJson, pluginFiles };
+    GS.Export = { PACK_HOSTS, BEDROCK_TOOLTIP_STYLES, GUI_FORM_SLOTS, formSlotOf, guiFormBranch, bundleProblems, buildBundle, buildLive, buildLivePack, bedrockScale, BEDROCK_MAX_W, BEDROCK_MAX_H, build, bedrockMarker, slotMarker, bedrockSlots, hexToRgb, defaultCursorPng, menuYaml, bedrockUiFiles, serverFormJson, sharedFormRouter, validateBedrockUi, inspectBedrockUi, bedrockMotion, mapTextures, DlgTable, dlgTileGrid, mouseLayers, dlgSpaceFontJson, dlgTextFontJson, pluginFiles, hudUiFiles };
 })();

@@ -609,7 +609,7 @@ function resolveBarForRender(elements, bar, visited = new Set()) {
 
 
 
-const App = {
+const App = window.App = {
 
     elements: [],
 

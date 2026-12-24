@@ -7,7 +7,7 @@
     'use strict';
 
     const GS = window.GS = window.GS || {};
-    const KINDS = ['slider', 'stepper', 'segmented', 'dropdown', 'switch', 'checkbox', 'picture'];
+    const KINDS = ['slider', 'stepper', 'segmented', 'dropdown', 'switch', 'checkbox', 'picture', 'sprites'];
     const KIND_LABELS = {
         slider: 'Slider',
         stepper: 'Stepper',
@@ -15,7 +15,8 @@
         dropdown: 'Dropdown',
         switch: 'Switch',
         checkbox: 'Checkbox',
-        picture: 'Item picture'
+        picture: 'Item picture',
+        sprites: 'Pictures'
     };
     const MAX_STATES = 65;
 
@@ -65,6 +66,10 @@
         if (k === 'picture') {
             return Object.assign(base, { w: 48, h: 48, varName: 'item', defaultValue: 'minecraft:diamond', choices: ['minecraft:diamond', 'minecraft:emerald'] });
         }
+        if (k === 'sprites') {
+            // one picture per value; zones (relative to the control) say what a click does, none = click for the next value
+            return Object.assign(base, { w: 51, h: 18, varName: 'setting', defaultValue: 'off', choices: ['off', 'on'], stateImages: {}, zones: [], zoneSize: null });
+        }
         return Object.assign(base, { w: 96, h: 18, varName: 'checked', defaultValue: 'on', onLabel: 'Enable', offLabel: 'Enable' });
     }
 
@@ -101,7 +106,7 @@
         if (!e) return ['on', 'off'];
         const k = e.controlKind || 'slider';
         if (k === 'switch' || k === 'checkbox') return ['off', 'on'];
-        if (k === 'segmented' || k === 'dropdown' || k === 'picture') {
+        if (k === 'segmented' || k === 'dropdown' || k === 'picture' || k === 'sprites') {
             const clean = [];
             const seen = new Set();
             choicesOf(e).forEach(c => {
@@ -186,6 +191,17 @@
         const vals = valuesOf(e);
 
         if (k === 'picture') return [{ x, y, w, h, op: 'none', val: '' }];
+        if (k === 'sprites') {
+            if (!Array.isArray(e.zones)) return [{ x, y, w, h, op: 'toggle', val: '' }];
+            // only shows its value: a 1 px zone keeps what lies under it clickable
+            if (!e.zones.length) return [{ x, y, w: 1, h: 1, op: 'none', val: '' }];
+            const base = Array.isArray(e.zoneSize) && e.zoneSize[0] > 0 && e.zoneSize[1] > 0 ? e.zoneSize : [w, h];
+            const kx = w / base[0], ky = h / base[1];
+            return e.zones.map(z => ({
+                x: x + Math.round(z.x * kx), y: y + Math.round(z.y * ky),
+                w: Math.max(1, Math.round(z.w * kx)), h: Math.max(1, Math.round(z.h * ky)), op: z.op, val: z.val || ''
+            }));
+        }
         if (k === 'switch' || k === 'checkbox') {
             return [{ x, y, w, h, op: 'toggle', val: '' }];
         }
@@ -516,8 +532,16 @@
         if (GS.CustomAssets && GS.CustomAssets.isCustomId && GS.CustomAssets.isCustomId(id)) return GS.CustomAssets.iconUrl(id);
         return GS.Items && GS.Items.url ? GS.Items.url(id) : null;
     };
-    function itemImage(id, onReady) {
-        const url = itemUrl(id);
+    /** Pictures of the project being drawn (the exporter sets its own; else the open project's) */
+    let projectImages = null;
+    function useImages(images) { projectImages = images || null; }
+    function spriteUrl(e, value) {
+        const id = e.stateImages && e.stateImages[value];
+        const all = projectImages || (GS.Editor && GS.Editor.project && GS.Editor.project.images) || {};
+        return id && all[id] ? all[id].data : null;
+    }
+    function itemImage(id, onReady, ownUrl) {
+        const url = ownUrl || itemUrl(id);
         if (!url || typeof Image === 'undefined') return null;
         let rec = itemImgs.get(id);
         if (!rec || rec.url !== url) {
@@ -532,16 +556,21 @@
     }
     /** Loads every picture a control needs, so it can be drawn at once (export). */
     async function preload(e) {
-        if (!e || e.controlKind !== 'picture') return;
-        for (const v of valuesOf(e)) { const rec = itemImage(v); if (rec) await rec.done; }
+        if (!e || (e.controlKind !== 'picture' && e.controlKind !== 'sprites')) return;
+        for (const v of valuesOf(e)) {
+            const own = e.controlKind === 'sprites' ? spriteUrl(e, v) : null;
+            if (e.controlKind === 'sprites' && !own) continue;
+            const rec = itemImage(own || v, null, own);
+            if (rec) await rec.done;
+        }
     }
     let redrawDue = false;
-    function drawItemPicture(ctx, id, w, h) {
+    function drawItemPicture(ctx, id, w, h, ownUrl) {
         const rec = itemImage(id, () => {
             if (redrawDue || !GS.Editor || !GS.Editor.renderCanvas) return;
             redrawDue = true;
             setTimeout(() => { redrawDue = false; if (GS.Editor.project) GS.Editor.renderCanvas(); }, 60);
-        });
+        }, ownUrl);
         if (!rec || !rec.ready) return;
         ctx.save();
         ctx.imageSmoothingEnabled = false;
@@ -555,6 +584,11 @@
         const vals = valuesOf(e);
         const cur = resolveValue(e, value);
         if (k === 'picture') { drawItemPicture(ctx, cur, w, h); return; }
+        if (k === 'sprites') {
+            const url = spriteUrl(e, cur);
+            if (url) drawItemPicture(ctx, url, w, h, url);
+            return;
+        }
         if (e.skin === 'pixel') { drawPixel(ctx, e, cur, w, h); return; }
         const accent = e.accentColor || '#58a6ff';
         const bg = e.bgColor || '#1b2434';
@@ -793,7 +827,7 @@
     GS.Controls = {
         KINDS, KIND_LABELS, MAX_STATES,
         defaultsFor, valuesOf, resolveValue, labelOf, choicesOf, preload,
-        zonesOf, popupLayoutOf,
+        zonesOf, popupLayoutOf, useImages,
         drawControl, drawDropdownPopupBg, drawDropdownPopupSel
     };
 })();

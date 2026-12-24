@@ -5,7 +5,8 @@
 #  The Bedrock HUD (HUD Studio) is in hud/hud.yml. Studio never writes this file.
 # ─────────────────────────────────────────────────────────────
 
-# Tell the console and ops (kaizerui.update) when a newer KaizerCore is on GitHub Releases
+# Tell the console and admins (kaizerui.update, ops by default) when a newer KaizerCore, KaizerConverter,
+# KaizerExtension or KaizerProxy is on GitHub Releases. Other players never see it, and nothing is installed by itself.
 update-check: true
 
 java:
@@ -85,6 +86,9 @@ bedrock:
   # Reads kaizer_tooltips.json from the KaizerHUD Studio J2B pack (Tooltip tab). Requires PacketEvents.
   # Only packets sent to Bedrock players are rewritten; creative-mode players are skipped.
   custom-tooltips: true
+  # Dialogs other plugins and data packs draw with picture fonts, shown to Bedrock players as on Java (Geyser can
+  # only show them as a plain form). Reads kaizer_dialogs.json from the J2B pack. Requires PacketEvents.
+  dialogs: true
   # Log (first 400 lines after each /kcore reload) what the tooltip bridge sees in Bedrock item packets.
   custom-tooltips-debug: false
   auto-detect-conflicts: true

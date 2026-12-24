@@ -1932,7 +1932,8 @@
                     const ck = e.controlKind || 'slider';
                     const stCount = GS.Controls.valuesOf(e).length;
                     const isNum = ck === 'slider' || ck === 'stepper';
-                    const isChoice = ck === 'segmented' || ck === 'dropdown' || ck === 'picture';
+                    const isChoice = ck === 'segmented' || ck === 'dropdown' || ck === 'picture' || ck === 'sprites';
+                    const look = ck !== 'picture' && ck !== 'sprites';
                     const isBool = ck === 'switch' || ck === 'checkbox';
                     h += `<div class="gs-section"><div class="gs-sec-head">Inline Control (Updates in place)</div>
                           <div class="gs-grid2">${this.field('Control type', 'controlKind', ck, { type: 'select', options: [
@@ -1942,20 +1943,22 @@
                               ['dropdown', 'Dropdown list'],
                               ['switch', 'Switch (On / Off)'],
                               ['checkbox', 'Checkbox'],
-                              ['picture', 'Item picture (follows a variable)']
+                              ['picture', 'Item picture (follows a variable)'],
+                              ['sprites', 'Pictures (one per value)']
                           ] })}${this.field('Variable name', 'varName', e.varName || 'setting', { placeholder: 'setting' })}</div>
                           ${this.field('Default value', 'defaultValue', e.defaultValue == null ? '' : e.defaultValue, { wide: true, placeholder: isBool ? 'on or off' : '' })}
                           ${isNum ? `<div class="gs-grid3">${this.field('Min', 'min', e.min, { type: 'number', step: 1 })}${this.field('Max', 'max', e.max, { type: 'number', step: 1 })}${this.field('Step', 'step', e.step || 1, { type: 'number', step: 1, min: 0.01 })}</div>
                           <div class="gs-grid2">${this.field('Unit (suffix)', 'unit', e.unit || '', { placeholder: '% or px' })}${ck === 'slider' ? this.field('Show arrows', 'showArrows', e.showArrows !== false, { type: 'checkbox' }) : '<div></div>'}</div>
                           ${ck === 'slider' ? this.field('Show value beside bar', 'showValue', e.showValue !== false, { type: 'checkbox' }) : ''}` : ''}
-                          ${isChoice ? this.field(ck === 'picture' ? 'Item ids (one per line)' : 'Choices (one per line)', 'choices', (e.choices || []).join('\n'), { type: 'textarea', rows: 4, hint: ck === 'picture' ? 'Shows the item whose id is in the variable.' : 'Words and value can differ: <code>Night=midnight</code>' }) : ''}
-                          ${ck !== 'picture' ? this.field('Look', 'skin', e.skin === 'pixel' ? 'pixel' : 'smooth', { type: 'select', options: [['pixel', 'Pixel (like the game)'], ['smooth', 'Smooth (rounded)']] }) : ''}
+                          ${ck === 'sprites' ? this.statePicturesHtml(e) : ''}
+                          ${isChoice ? this.field(ck === 'picture' ? 'Item ids (one per line)' : ck === 'sprites' ? 'Values (one per line)' : 'Choices (one per line)', 'choices', (e.choices || []).join('\n'), { type: 'textarea', rows: 4, hint: ck === 'picture' ? 'Shows the item whose id is in the variable.' : ck === 'sprites' ? 'Each value shows its own picture.' : 'Words and value can differ: <code>Night=midnight</code>' }) : ''}
+                          ${look ? this.field('Look', 'skin', e.skin === 'pixel' ? 'pixel' : 'smooth', { type: 'select', options: [['pixel', 'Pixel (like the game)'], ['smooth', 'Smooth (rounded)']] }) : ''}
                           ${ck !== 'picture' ? this.field('Remember the player\'s choice', 'remember', !!e.remember, { type: 'checkbox' }) : ''}
                           ${ck !== 'picture' && e.remember ? this.field('Do it again when they join or respawn', 'applyOnJoin', !!e.applyOnJoin, { type: 'checkbox' }) : ''}
                           ${isBool ? `${this.field('Actions when turned ON (one per line)', 'onActions', (e.onActions || []).join('\n'), { type: 'textarea', rows: 2 })}${this.field('Actions when turned OFF (one per line)', 'offActions', (e.offActions || []).join('\n'), { type: 'textarea', rows: 2 })}` : ''}
                           ${isBool ? `<div class="gs-grid2">${this.field('On label', 'onLabel', e.onLabel != null ? e.onLabel : 'On')}${this.field('Off label', 'offLabel', e.offLabel != null ? e.offLabel : 'Off')}</div>` : ''}
-                          <div class="gs-grid2">${this.field('Accent', 'accentColor', e.accentColor || '#58a6ff', { type: 'color' })}${this.field('Background', 'bgColor', e.bgColor || '#1b2434', { type: 'color' })}</div>
-                          <div class="gs-grid2">${this.field('Border', 'borderColor', e.borderColor || '#3b4f73', { type: 'color' })}${this.field('Text', 'textColor', e.textColor || '#eef4ff', { type: 'color' })}</div>
+                          ${look ? `<div class="gs-grid2">${this.field('Accent', 'accentColor', e.accentColor || '#58a6ff', { type: 'color' })}${this.field('Background', 'bgColor', e.bgColor || '#1b2434', { type: 'color' })}</div>
+                          <div class="gs-grid2">${this.field('Border', 'borderColor', e.borderColor || '#3b4f73', { type: 'color' })}${this.field('Text', 'textColor', e.textColor || '#eef4ff', { type: 'color' })}</div>` : ''}
                           <div class="gs-hint">${stCount} state${stCount === 1 ? '' : 's'} · Use <code>{${esc(e.varName || 'setting')}}</code> in text, tooltips or actions.</div></div>`;
                 }
                 if (e.type === 'roulette') {
@@ -2876,6 +2879,16 @@
                 if (auto) e.name = itemName(id);
                 this.changed();
             });
+        },
+
+        /** Pictures control: the picture of every value, and a button to change it */
+        statePicturesHtml(e) {
+            const rows = GS.Controls.valuesOf(e).map(v => {
+                const im = this.project.images[(e.stateImages || {})[v]];
+                return `<div class="gs-sprite-row"><span class="gs-sprite-pic">${im ? `<img src="${esc(im.data)}" alt="">` : ''}</span><b>${esc(v)}</b>
+                    <button class="ghost-btn small" data-action="state-image" data-state-value="${esc(v)}">${im ? 'Change' : 'Choose'}...</button></div>`;
+            }).join('');
+            return `<div class="gs-sprite-list">${rows}</div>`;
         },
 
         pickImage(cb) {
@@ -4038,6 +4051,15 @@
                         this.fitRouletteFrame(el);
                         this.changed();
                     }
+                }
+                else if (a === 'state-image') {
+                    const se = this.element(), sv = act.dataset.stateValue;
+                    if (se && se.type === 'control') this.pickImage((id) => {
+                        this.checkpoint();
+                        se.stateImages = Object.assign({}, se.stateImages, { [sv]: id });
+                        this.changed();
+                        this.renderProps();
+                    });
                 }
                 else if (a === 'add-spin-btn') {
                     const el = this.element();

@@ -49,11 +49,29 @@ final class BedrockHudMenus implements Listener {
     private static final int MAX_HUD_SLOTS = 128;
     private static final double BEDROCK_MAX_W = 420.0;
     private static final double BEDROCK_MAX_H = 250.0;
+    /** Height of the part of a scrolling page that is shown, and width of its scroll buttons (GUI px) */
+    private static final double SCROLL_VIEW_H = 255.0;
+    private static final double SCROLL_BTN_W = 18.0;
 
     private record HitTarget(String kind, MenuDef.Element el, String op, String val,
                              double x, double y, double w, double h, String tooltip, boolean fastRearm) {}
 
+    /** Something other than a menu page drawn with the same bars and click form (a dialog of another plugin). */
+    interface ExternalHandler {
+        void click(Player p, int index);
+        /** The player closed it (Escape) */
+        void dismissed(Player p);
+        /** It is gone for another reason: teleport, death, another menu */
+        void closed(Player p);
+    }
+
+    /** {@code frames}: {@link #encodeLayer} strings, {@code buttons}: {@link #encodeButton} strings. */
+    record External(String id, List<String> frames, List<String> buttons, ExternalHandler handler) {}
+
     private static final class Session {
+        volatile External external;
+        /** How far a scrolling page is moved up, in menu px */
+        int scroll;
         final List<BossBar> bars;
         final List<String> lastFrames = new ArrayList<>();
         volatile MenuDef menu;          // null when running Phase 0 POC
@@ -209,6 +227,9 @@ final class BedrockHudMenus implements Listener {
             sessions.put(p.getUniqueId(), s);
         }
         s.isPoc = false;
+        dropExternal(p, s);
+        // a page of the same size (an open list drawn as its own page) keeps the position
+        if (s.menu == null || s.menu.height != menu.height || s.menu.width != menu.width) s.scroll = 0;
         s.menu = menu;
         s.openDropdownId = null;
         s.pausedForInput = false;
@@ -239,6 +260,96 @@ final class BedrockHudMenus implements Listener {
         }
     }
 
+    private static void dropExternal(Player p, Session s) {
+        External e = s.external;
+        s.external = null;
+        if (e != null) e.handler().closed(p);
+    }
+
+    /** Draws something that is not a menu page, or redraws it. Replaces whatever is open. */
+    void showExternal(Player p, External view) {
+        if (p == null || !p.isOnline()) return;
+        Session s = sessions.get(p.getUniqueId());
+        boolean fresh = s == null;
+        if (fresh) {
+            s = new Session(new ArrayList<>());
+            sessions.put(p.getUniqueId(), s);
+        } else if (s.menu != null) {
+            String mid = s.menu.id;
+            s.menu = null;
+            plugin.clearBedrockSession(p.getUniqueId());
+            plugin.fireCloseEvent(p, mid, MenuCloseEvent.Reason.BEDROCK_DISMISSED, true);
+        }
+        if (plugin.channel() != null) plugin.channel().setMenuHidden(p, true);
+        External before = s.external;
+        boolean formOpen = s.awaitingForm && before != null;
+        s.isPoc = false;
+        s.external = view;
+        s.pausedForInput = false;
+        s.formRetries = 0;
+        s.openLoc = p.getLocation().clone();
+        s.lastActivityAtMs = System.currentTimeMillis();
+        Session fs = s;
+        if (fresh) {
+            // chat or the previous screen closes first, as for a menu
+            s.formScheduled = true;
+            Sched.entityLater(plugin, p, 2, () -> {
+                External now = fs.external;
+                if (now == null || sessions.get(p.getUniqueId()) != fs) return;
+                applyFrames(p, fs, now.frames());
+                scheduleExternalForm(p, fs, 1);
+            });
+            return;
+        }
+        applyFrames(p, s, view.frames());
+        if (formOpen && before.buttons().equals(view.buttons())) return;
+        if (formOpen) {
+            // other areas to click: the open form has to go first (its close answer is ignored)
+            s.clickGen.incrementAndGet();
+            s.awaitingForm = false;
+            GeyserFormBridge.closeForms(p.getUniqueId());
+        }
+        scheduleExternalForm(p, s, formOpen ? 4 : 2);
+    }
+
+    private void scheduleExternalForm(Player p, Session s, long delay) {
+        long ticket = s.formTicket.incrementAndGet();
+        s.formScheduled = true;
+        s.lastActivityAtMs = System.currentTimeMillis();
+        Sched.entityLater(plugin, p, delay, () -> {
+            External v = s.external;
+            if (!p.isOnline() || v == null || sessions.get(p.getUniqueId()) != s || s.formTicket.get() != ticket) return;
+            s.formScheduled = false;
+            long gen = s.clickGen.incrementAndGet();
+            s.lastFormSentAtMs = s.lastActivityAtMs = System.currentTimeMillis();
+            s.awaitingForm = true;
+            Object form = Forms.build(FORM_PREFIX + v.id(), v.buttons(),
+                    id -> Sched.entity(plugin, p, () -> {
+                        if (sessions.get(p.getUniqueId()) != s || s.clickGen.get() != gen || s.external == null) return;
+                        s.awaitingForm = false;
+                        s.lastActivityAtMs = System.currentTimeMillis();
+                        s.external.handler().click(p, id);
+                    }),
+                    () -> Sched.entity(plugin, p, () -> {
+                        if (sessions.get(p.getUniqueId()) != s || s.clickGen.get() != gen || s.external == null) return;
+                        s.awaitingForm = false;
+                        if (System.currentTimeMillis() - s.lastFormSentAtMs < 250L && s.formRetries < 2) {
+                            s.formRetries++;
+                            scheduleExternalForm(p, s, 5);
+                            return;
+                        }
+                        s.external.handler().dismissed(p);
+                    }));
+            if (!sendFormSafe(p.getUniqueId(), form)) {
+                s.awaitingForm = false;
+                close(p);
+            }
+        });
+    }
+
+    /** Text for a layer, a button or a tooltip, with colours as close as Bedrock gets. */
+    String bedrockText(Component c) { return formatBedrockTooltipComponent(c); }
+
     /** Re-renders and re-sends the invisible click-catcher form (used when an action aborts opening a sub-form). */
     void rearm(Player p) {
         if (p == null || !p.isOnline()) return;
@@ -265,6 +376,15 @@ final class BedrockHudMenus implements Listener {
         long now = System.currentTimeMillis();
         for (Map.Entry<UUID, Session> en : sessions.entrySet()) {
             Session s = en.getValue();
+            if (s != null && s.external != null) {
+                // Escape without an answer from the client would leave the pictures on the screen
+                Player ep = Bukkit.getPlayer(en.getKey());
+                boolean lost = !s.formScheduled && s.awaitingForm && (now - s.lastFormSentAtMs) > 1500L
+                        && GeyserFormBridge.isFormDefinitelyClosed(en.getKey());
+                boolean idle = !s.formScheduled && !s.awaitingForm && (now - s.lastActivityAtMs) > 5000L;
+                if (ep != null && (lost || idle)) Sched.entity(plugin, ep, () -> { if (sessions.get(ep.getUniqueId()) == s) close(ep); });
+                continue;
+            }
             if (s == null || s.isPoc || s.menu == null || s.pausedForInput) continue;
             Player p = Bukkit.getPlayer(en.getKey());
             if (p != null && p.isOnline()) {
@@ -298,6 +418,7 @@ final class BedrockHudMenus implements Listener {
             s.formTicket.incrementAndGet();
             s.awaitingForm = false;
             s.formScheduled = false;
+            dropExternal(p, s);
             GeyserFormBridge.closeForms(p.getUniqueId());
             hideBars(p, s);
             if (plugin.channel() != null) plugin.channel().setMenuHidden(p, false);
@@ -384,6 +505,7 @@ final class BedrockHudMenus implements Listener {
     }
 
     private static double scaleOf(MenuDef m) {
+        if (m.bedrockScroll > 0) return Math.min(1.0, (480.0 - 2 * (SCROLL_BTN_W + 2)) / Math.max(1, m.width));
         double maxW = m.fullscreen ? 480.0 : BEDROCK_MAX_W;
         double maxH = m.fullscreen ? 270.0 : BEDROCK_MAX_H;
         return Math.min(1.0, Math.min(maxW / Math.max(1, m.width), maxH / Math.max(1, m.height)));
@@ -398,7 +520,7 @@ final class BedrockHudMenus implements Listener {
         return false;
     }
 
-    private char textKind(String align, double scale, String text) {
+    char textKind(String align, double scale, String text) {
         String a = align == null ? "center" : align.trim().toLowerCase(Locale.ROOT);
         if (tinyTextSupported && scale <= 0.56 && !hasThinScript(text)) return "left".equals(a) ? 'l' : ("right".equals(a) ? 'y' : 'x');
         if (scale <= 0.85 && !hasThinScript(text)) return "left".equals(a) ? 't' : ("right".equals(a) ? 'r' : 'c');
@@ -602,6 +724,22 @@ final class BedrockHudMenus implements Listener {
         return false;
     }
 
+    /** Adds a layer, moved by the page's scroll position; left out when it is not wholly in view. */
+    private static void put(List<String> frames, double[] clip, char kind, double x, double y, double w, double h, String payload) {
+        if (clip != null) {
+            y -= clip[0];
+            if (y < clip[1] - 0.5 || y + h > clip[2] + 0.5) return;
+        }
+        frames.add(encodeLayer(kind, x, y, w, h, payload));
+    }
+
+    private static void scrollButton(List<String> frames, List<HitTarget> targets, double x, double y, double w, double h,
+                                     String label, String dir) {
+        frames.add(encodeLayer('I', x, y, w, h, "textures/kz_bhud/input_bg"));
+        frames.add(encodeLayer('C', x, y + (h - 9) / 2, w, 9, label));
+        targets.add(new HitTarget("scroll", null, dir, "", x, y, w, h, "", false));
+    }
+
     /** Computes live centered curved-fan (dx, dy) offsets in GUI px for every fan-group so hidden cards pack with zero gaps. */
     private Map<String, double[]> computeFanOffsets(Player p, MenuDef menu) {
         Map<String, List<MenuDef.Element>> groups = new java.util.LinkedHashMap<>();
@@ -663,6 +801,17 @@ final class BedrockHudMenus implements Listener {
         double ox = -(menu.width * k) / 2.0;
         // Shift slightly upward on Bedrock so bottom action buttons stay clear of mobile touch hotbars
         double oy = -(menu.height * k) / 2.0 - 6.0;
+        // A tall page shows a window of whole strips: {how far it is moved up, top, bottom}
+        double[] clip = null;
+        double viewH = 0;
+        if (menu.bedrockScroll > 0) {
+            int strip = menu.bedrockScroll;
+            viewH = Math.min(menu.height, Math.max(2, Math.floor(SCROLL_VIEW_H / k / strip)) * strip);
+            int max = (int) Math.ceil(Math.max(0, menu.height - viewH) / strip) * strip;
+            s.scroll = Math.max(0, Math.min(s.scroll, max));
+            oy = -(viewH * k) / 2.0 - 6.0;
+            clip = new double[]{s.scroll * k, oy, oy + viewH * k};
+        }
         boolean allowFast = s.openDropdownId == null && !hasConditionalHitbox(menu);
 
         List<String> frames = new ArrayList<>();
@@ -672,7 +821,15 @@ final class BedrockHudMenus implements Listener {
         }
         boolean hasSheet = menu.bedrockSheet != null && !menu.bedrockSheet.isEmpty();
         if (hasSheet) {
-            frames.add(encodeLayer('S', ox, oy, menu.width * k, menu.height * k, menu.bedrockSheet));
+            if (clip == null) {
+                frames.add(encodeLayer('S', ox, oy, menu.width * k, menu.height * k, menu.bedrockSheet));
+            } else {
+                int strip = menu.bedrockScroll;
+                for (int i = 0; i * strip < menu.height; i++) {
+                    put(frames, clip, 'S', ox, oy + i * strip * k, menu.width * k,
+                            Math.min(strip, menu.height - i * strip) * k, menu.bedrockSheet + "_" + i);
+                }
+            }
         }
 
         Map<String, double[]> fanOffsets = computeFanOffsets(p, menu);
@@ -712,7 +869,7 @@ final class BedrockHudMenus implements Listener {
                     org.bukkit.inventory.ItemStack dynStack = plugin.dynamicItem(p, e.id);
                     if (dynStack != null && !dynStack.getType().isAir()) {
                         String tex = Items.bedrockTextureOfStack(plugin, dynStack);
-                        if (tex != null && !tex.isEmpty()) frames.add(encodeLayer('I', ex, ey, ew, eh, tex));
+                        if (tex != null && !tex.isEmpty()) put(frames, clip, 'I', ex, ey, ew, eh, tex);
                     }
                 }
                 continue;
@@ -721,7 +878,7 @@ final class BedrockHudMenus implements Listener {
             switch (e.type) {
                 case IMAGE -> {
                     if (!e.bedrockImage.isEmpty()) {
-                        frames.add(encodeLayer('I', ex, ey, ew, eh, e.bedrockImage));
+                        put(frames, clip, 'I', ex, ey, ew, eh, e.bedrockImage);
                     }
                 }
                 case ITEM -> {
@@ -732,11 +889,11 @@ final class BedrockHudMenus implements Listener {
                                     ? e.bedrockTexture
                                     : Items.bedrockTextureOf(plugin, p, e.item));
                     if (tex != null && !tex.isEmpty()) {
-                        frames.add(encodeLayer('I', ex, ey, ew, eh, tex));
+                        put(frames, clip, 'I', ex, ey, ew, eh, tex);
                     }
                 }
                 case PLAYER_HEAD -> {
-                    frames.add(encodeLayer('H', ex, ey, ew, eh, ""));
+                    put(frames, clip, 'H', ex, ey, ew, eh, "");
                 }
                 case TEXT -> {
                     String dyn = plugin.dynamicText(p, e.id);
@@ -744,7 +901,7 @@ final class BedrockHudMenus implements Listener {
                     if (!txt.isEmpty()) {
                         char tk = textKind(e.align, e.scale * k, txt);
                         double ly = ey + Math.max(0.0, (eh - fontHeight(tk) * lineCount(txt)) / 2.0);
-                        frames.add(encodeLayer(tk, ex, ly, ew, eh, txt));
+                        put(frames, clip, tk, ex, ly, ew, eh, txt);
                     }
                 }
                 case BUTTON -> {
@@ -754,7 +911,7 @@ final class BedrockHudMenus implements Listener {
                             tex = e.bedrockOffImage;
                         }
                         if (!tex.isEmpty()) {
-                            frames.add(encodeLayer('I', ex, ey, ew, eh, tex));
+                            put(frames, clip, 'I', ex, ey, ew, eh, tex);
                         }
                     }
                     String dyn = plugin.dynamicText(p, e.id);
@@ -762,13 +919,13 @@ final class BedrockHudMenus implements Listener {
                     if (!lbl.isEmpty()) {
                         char tk = textKind("center", e.labelScale * k, lbl);
                         double ly = ey + Math.max(0.0, (eh - fontHeight(tk) * lineCount(lbl)) / 2.0);
-                        frames.add(encodeLayer(tk, ex, ly, ew, eh, lbl));
+                        put(frames, clip, tk, ex, ly, ew, eh, lbl);
                     }
                     boolean fastBtn = allowFast && !hasMenuClosingOrNavAction(e);
                     rawTargets.add(new HitTarget("btn", e, "", "", ex, ey, ew, eh, cleanTooltip(p, e), fastBtn));
                 }
                 case INPUT -> {
-                    frames.add(encodeLayer('I', ex, ey, ew, eh, "textures/kz_bhud/input_bg"));
+                    put(frames, clip, 'I', ex, ey, ew, eh, "textures/kz_bhud/input_bg");
                     String dyn = plugin.dynamicText(p, e.id);
                     String cur = plugin.getSessionVar(p.getUniqueId(), e.varName, e.defaultValue);
                     boolean empty = (cur == null || cur.isEmpty()) && dyn == null;
@@ -780,14 +937,14 @@ final class BedrockHudMenus implements Listener {
                         char tk = textKind(e.align, e.scale * k, txt);
                         double pad = "left".equalsIgnoreCase(e.align) ? 4.0 * k : 0.0;
                         double ly = ey + Math.max(0.0, (eh - fontHeight(tk)) / 2.0);
-                        frames.add(encodeLayer(tk, ex + pad, ly, Math.max(1.0, ew - pad * 2.0), eh, txt));
+                        put(frames, clip, tk, ex + pad, ly, Math.max(1.0, ew - pad * 2.0), eh, txt);
                     }
                     rawTargets.add(new HitTarget("input", e, "", "", ex, ey, ew, eh, cleanTooltip(p, e), false));
                 }
                 case CONTROL -> {
                     int curIdx = resolveControlIndex(p, e);
                     if (e.bedrockControl != null && !e.bedrockControl.texPrefix().isEmpty()) {
-                        frames.add(encodeLayer('S', ex, ey, ew, eh, e.bedrockControl.texPrefix() + "_s" + curIdx));
+                        put(frames, clip, 'S', ex, ey, ew, eh, e.bedrockControl.texPrefix() + "_s" + curIdx);
                     }
                     String tip = cleanTooltip(p, e);
                     boolean baseFastCtrl = allowFast && !hasMenuClosingOrNavAction(e);
@@ -822,7 +979,7 @@ final class BedrockHudMenus implements Listener {
             double py = oy + openDdPop.y() * k;
             double pw = Math.max(1.0, openDdPop.w() * k);
             double ph = Math.max(1.0, openDdPop.h() * k);
-            frames.add(encodeLayer('S', px, py, pw, ph, openDdEl.bedrockControl.texPrefix() + "_pop_s" + openDdIdx));
+            put(frames, clip, 'S', px, py, pw, ph, openDdEl.bedrockControl.texPrefix() + "_pop_s" + openDdIdx);
             for (HitTarget ht : rawTargets) {
                 if (!overlaps(ht.x, ht.y, ht.w, ht.h, px, py, pw, ph)) {
                     finalTargets.add(ht);
@@ -837,6 +994,20 @@ final class BedrockHudMenus implements Listener {
             }
         } else {
             finalTargets.addAll(rawTargets);
+        }
+
+        if (clip != null) {
+            List<HitTarget> shown = new ArrayList<>(finalTargets.size() + 2);
+            for (HitTarget ht : finalTargets) {
+                double y0 = Math.max(ht.y - clip[0], clip[1]), y1 = Math.min(ht.y + ht.h - clip[0], clip[2]);
+                if (y1 - y0 >= Math.min(4.0, ht.h * 0.5)) {
+                    shown.add(new HitTarget(ht.kind, ht.el, ht.op, ht.val, ht.x, y0, ht.w, y1 - y0, ht.tooltip, ht.fastRearm));
+                }
+            }
+            double sx = ox + menu.width * k + 2, sw = SCROLL_BTN_W, sh = 40;
+            if (s.scroll > 0) scrollButton(frames, shown, sx, clip[1], sw, sh, "\u00A7f\u25B2", "-1");
+            if (s.scroll + viewH < menu.height) scrollButton(frames, shown, sx, clip[2] - sh, sw, sh, "\u00A7f\u25BC", "1");
+            finalTargets = shown;
         }
 
         applyFrames(p, s, frames);
@@ -939,6 +1110,13 @@ final class BedrockHudMenus implements Listener {
             HitTarget ht = curTargets.get(id);
             MenuDef.Element el = ht.el;
             MenuDef.Studio st = plugin.studioOf(menu);
+
+            if ("scroll".equals(ht.kind)) {
+                s.scroll += ("1".equals(ht.op) ? 2 : -2) * menu.bedrockScroll;
+                renderMenu(p, s, false);
+                scheduleClickForm(p, s, 2);
+                return;
+            }
 
             if ("dd_opt".equals(ht.kind)) {
                 s.openDropdownId = null;

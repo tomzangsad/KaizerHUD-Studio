@@ -81,11 +81,22 @@ public final class ChestGuiConverter {
             Map<String, byte[]> zipFiles,
             ReportWriter report
     ) {
+        return convert(assets, pluginsDir, Set.of(), zipFiles, report);
+    }
+
+    /** {@code skipFonts}: font ids ({@code ns:path}) that only dialogs use; KaizerCore draws those as pictures. */
+    public static int convert(
+            PackAssetSource assets,
+            Path pluginsDir,
+            Set<String> skipFonts,
+            Map<String, byte[]> zipFiles,
+            ReportWriter report
+    ) {
         // 1. Extract space font advances & candidate Chest GUI glyphs from Java font JSONs
         //    (prioritizing minecraft:default and skipping KaizerGUI Studio / Dialogue / HUD internal fonts)
         Set<String> kaizerMenuNamespaces = detectKaizerMenuNamespaces(pluginsDir);
         Map<Character, Integer> spaceAdvances = extractSpaceAdvances(assets);
-        Map<Integer, ExtractedGlyph> glyphs = extractGuiGlyphs(assets, kaizerMenuNamespaces);
+        Map<Integer, ExtractedGlyph> glyphs = extractGuiGlyphs(assets, kaizerMenuNamespaces, skipFonts);
         if (glyphs.isEmpty()) return 0;
 
         // 2. Scan server plugins/ YAML configs for exact shift_x, slots, and aliases
@@ -222,6 +233,13 @@ public final class ChestGuiConverter {
         return fonts;
     }
 
+    /** {@code assets/ns/font/a/b.json} -> {@code ns:a/b} */
+    static String fontId(String path) {
+        String low = path.toLowerCase(Locale.ROOT);
+        int dir = low.indexOf("/font/");
+        return dir > 7 ? low.substring(7, dir) + ":" + low.substring(dir + 6, low.length() - 5) : "";
+    }
+
     private static int fontPriority(String lowPath) {
         if (lowPath.equals("assets/minecraft/font/default.json")) return 0;
         if (lowPath.equals("assets/minecraft/font/uniform.json")) return 4;
@@ -241,10 +259,11 @@ public final class ChestGuiConverter {
         return slash > 7 ? lowPath.substring(7, slash) : "";
     }
 
-    private static Map<Integer, ExtractedGlyph> extractGuiGlyphs(PackAssetSource assets, Set<String> kaizerMenuNamespaces) {
+    private static Map<Integer, ExtractedGlyph> extractGuiGlyphs(PackAssetSource assets, Set<String> kaizerMenuNamespaces, Set<String> skipFonts) {
         Map<Integer, ExtractedGlyph> out = new LinkedHashMap<>();
         Set<String> skipNs = detectInternalUiFontNamespaces(assets, kaizerMenuNamespaces);
         for (String p : listPrioritizedFontJsons(assets, skipNs)) {
+            if (skipFonts.contains(fontId(p))) continue;
             Optional<JsonObject> opt = assets.readJson(p);
             if (opt.isEmpty() || !opt.get().has("providers")) continue;
             JsonArray providers = opt.get().getAsJsonArray("providers");
@@ -500,16 +519,18 @@ public final class ChestGuiConverter {
         }
     }
 
+    /** With both a size and rows the larger one is the window: Oraxen's {@code slots: 45} are the items on a 6-row page. */
     private static Integer detectSlots(ConfigurationSection sec) {
+        Integer size = null;
         for (String k : new String[]{"size", "slots", "gui-size", "gui_size", "inventory-size", "inventory_size"}) {
             Integer s = readIntOpt(sec, k);
-            if (s != null && (s == 9 || s == 18 || s == 27 || s == 36 || s == 45 || s == 54)) return s;
+            if (s != null && (s == 9 || s == 18 || s == 27 || s == 36 || s == 45 || s == 54)) { size = s; break; }
         }
         for (String k : new String[]{"rows", "chest-rows", "chest_rows", "lines"}) {
             Integer r = readIntOpt(sec, k);
-            if (r != null && r >= 1 && r <= 6) return r * 9;
+            if (r != null && r >= 1 && r <= 6) return size == null ? r * 9 : Math.max(size, r * 9);
         }
-        return null;
+        return size;
     }
 
     private static Integer readIntOpt(ConfigurationSection sec, String key) {
@@ -761,7 +782,7 @@ public final class ChestGuiConverter {
             oy = snapped[1];
         }
 
-        String id = sanitize(g.name());
+        String id = shortId(sanitize(g.name()));
         if (id.isEmpty()) id = String.format("u%04x", g.codepoint());
         if (!seenIds.add(id)) {
             id = id + "_" + idx;
@@ -1142,6 +1163,14 @@ public final class ChestGuiConverter {
 
     private static String escapeMolang(String s) {
         return s.replace("\\", "\\\\").replace("'", "\\'");
+    }
+
+    /** Bedrock wants pack paths under 80 characters. */
+    static String shortId(String id) {
+        if (id.length() <= 40) return id;
+        int h = 0x811c9dc5;
+        for (int i = 0; i < id.length(); i++) h = (h ^ id.charAt(i)) * 0x01000193;
+        return id.substring(0, 31) + "_" + String.format("%08x", h);
     }
 
     private static String sanitize(String s) {

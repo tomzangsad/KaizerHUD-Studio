@@ -58,7 +58,8 @@ import java.util.zip.ZipFile;
 /**
  * Cross-platform Custom Tooltip Bridge (v2 + v3) for Bedrock &amp; Java players.
  *
- * <p>Reads {@code kaizer_tooltips.json} (v2 or v3) from the J2B {@code .mcpack} and optional rules from
+ * <p>Reads {@code kaizer_tooltips.json} (v2 or v3) from the J2B {@code .mcpack} (for Bedrock), the Tooltip Designer's
+ * copy in {@code plugins/KaizerCore/} (for Java, and for Bedrock without a pack) and optional rules from
  * {@code plugins/KaizerCore/tooltips.yml}, then rewrites outgoing item packets only (never mutating server items):</p>
  * <ul>
  *   <li><b>Mode B — Full-Card + Per-Icon FX ({@code §0§8§X§Y}):</b> auto-detects full-card lore fonts
@@ -168,10 +169,30 @@ final class BedrockTooltipBridge {
             if (byFont != null) return byFont;
             return cardsById.get(low);
         }
+
+        /** These cards plus the ones only {@code other} has. Two files number their cards alike, so those get new codes. */
+        Manifest withCardsOf(Manifest other) {
+            Map<String, String> byId = new HashMap<>(cardsById);
+            Map<String, String> byFont = new HashMap<>(cardsByFont);
+            Map<String, CardMeta> byCode = new HashMap<>(cardsByCode);
+            for (CardMeta c : other.cardsByCode.values()) {
+                if (cardsById.containsKey(c.id()) || cardsByFont.containsKey(c.font())) continue;
+                String code = "+" + c.code();
+                if (!c.id().isEmpty()) byId.put(c.id(), code);
+                if (!c.font().isEmpty()) byFont.put(c.font(), code);
+                byCode.put(code, new CardMeta(c.id(), c.font(), code, c.width(), c.height(), c.slices(), c.hasAnim(), c.overlays()));
+            }
+            return new Manifest(version, sentinel, rows, textX, spaceWidth, overlaySlotBytes, overlayAnchor, parts, strip,
+                    remap, styleSentinel, cardSentinel, rpgSentinel, stylesById,
+                    Map.copyOf(byId), Map.copyOf(byFont), Map.copyOf(byCode));
+        }
     }
 
     private final KaizerCorePlugin plugin;
+    /** What the Bedrock pack draws: its codes and pictures only fit that pack. Null exactly when javaManifest is. */
     private volatile Manifest manifest;
+    /** Cards for Java players: the Tooltip Designer's own file, then the pack's. Its codes mean nothing to Bedrock. */
+    private volatile Manifest javaManifest;
     private volatile TooltipRuleConfig rules = TooltipRuleConfig.DEFAULT;
     private volatile boolean started;
     private volatile boolean debug;
@@ -218,11 +239,15 @@ final class BedrockTooltipBridge {
 
     private void startLiveRefresh() {
         stopLiveRefresh();
-        Manifest m = manifest;
-        if (!started || m == null || !m.hasJavaOverlays()) return;
+        if (!started || !hasLiveCards()) return;
         long period = Math.max(0L, plugin.getConfig().getLong("bedrock.custom-tooltips-refresh-ticks", 20L));
         if (period <= 0L) return;
         liveRefreshTask = Bukkit.getScheduler().runTaskTimer(plugin, this::tickLiveOverlays, period, period);
+    }
+
+    private boolean hasLiveCards() {
+        Manifest bedrock = manifest, java = javaManifest;
+        return bedrock != null && bedrock.hasJavaOverlays() || java != null && java.hasJavaOverlays();
     }
 
     private static int toPlayerWindowSlot(int bukkitSlot) {
@@ -257,9 +282,8 @@ final class BedrockTooltipBridge {
 
     private void tickLiveOverlays() {
         if (!started) return;
-        Manifest m = manifest;
         TooltipRuleConfig r = rules;
-        if (m == null || !m.hasJavaOverlays()) return;
+        if (!hasLiveCards()) return;
 
         liveSigCache.keySet().removeIf(id -> Bukkit.getPlayer(id) == null);
         lastStateId.keySet().removeIf(id -> Bukkit.getPlayer(id) == null);
@@ -271,6 +295,8 @@ final class BedrockTooltipBridge {
             if (p.getOpenInventory().getTopInventory().getType() != InventoryType.CRAFTING) continue;
 
             boolean bedrock = plugin.isBedrock(p.getUniqueId());
+            Manifest m = bedrock ? manifest : javaManifest;
+            if (m == null) continue;
             Map<Integer, String> slotCache = liveSigCache.computeIfAbsent(p.getUniqueId(), k -> new HashMap<>());
             PlayerInventory inv = p.getInventory();
             for (int slot = 0; slot <= 40; slot++) {
@@ -330,7 +356,6 @@ final class BedrockTooltipBridge {
         debugBudget.set(400);
         rules = TooltipRuleConfig.load(plugin);
         Manifest m = loadManifests();
-        manifest = m;
         startLiveRefresh();
         if (m != null) {
             plugin.getLogger().info("BedrockTooltipBridge v" + m.version() + " active ("
@@ -364,6 +389,7 @@ final class BedrockTooltipBridge {
 
     /* ───────────────────────── manifest ───────────────────────── */
 
+    /** Fills {@link #manifest} and {@link #javaManifest}; returns the one for Bedrock. */
     private Manifest loadManifests() {
         List<String> found = new ArrayList<>();
         for (Path dir : PackDirs.all(plugin)) {
@@ -371,12 +397,16 @@ final class BedrockTooltipBridge {
             scanPacksDir(dir, here);
             for (String json : here) if (!found.contains(json)) found.add(json);
         }
-        Path loose = plugin.getDataFolder().toPath().resolve(MANIFEST);
-        if (Files.isRegularFile(loose)) {
+        String loose = null;
+        Path looseFile = plugin.getDataFolder().toPath().resolve(MANIFEST);
+        if (Files.isRegularFile(looseFile)) {
             try {
-                found.add(0, Files.readString(loose, StandardCharsets.UTF_8));
+                loose = Files.readString(looseFile, StandardCharsets.UTF_8);
             } catch (IOException ignored) {}
         }
+        // of several packs with the same version, the one exported together with the loose file
+        if (loose != null && found.remove(loose)) found.add(0, loose);
+        Manifest designed = loose == null ? null : parse(loose);
         Manifest best = null;
         for (String json : found) {
             Manifest m = parse(json);
@@ -387,18 +417,48 @@ final class BedrockTooltipBridge {
                 }
             }
         }
+        manifest = best != null ? best : designed;
+        javaManifest = designed == null ? best : best == null ? designed : designed.withCardsOf(best);
         if (best != null) {
             if (found.size() > 1) {
                 plugin.getLogger().warning("BedrockTooltipBridge: " + found.size() + " packs ship " + MANIFEST
                         + " - using highest-version manifest (v" + best.version() + "). Export all tooltip packs from one J2B project.");
             }
+            List<String> javaOnly = designed == null ? List.of() : cardsWithoutLiveText(best, designed);
+            if (!javaOnly.isEmpty()) {
+                plugin.getLogger().info("BedrockTooltipBridge: the Bedrock pack has no live text for card(s) "
+                        + String.join(", ", javaOnly) + " - Java players see the card, Bedrock players the normal tooltip."
+                        + " Export the J2B pack from KaizerHUD Studio to have them on Bedrock too.");
+            }
             return best;
         }
-        if (!found.isEmpty()) {
+        if (designed != null) return designed;
+        if (!found.isEmpty() || loose != null) {
             plugin.getLogger().warning("BedrockTooltipBridge: " + MANIFEST + " is from an older KaizerHUD Studio - "
                     + "re-export the J2B pack (tooltip header format v2/v3).");
         }
         return null;
+    }
+
+    /** Cards the Designer gave live text that the Bedrock pack cannot write (it lacks the card or its text slots). */
+    static List<String> cardsWithoutLiveText(Manifest pack, Manifest designed) {
+        List<String> out = new ArrayList<>();
+        for (CardMeta card : designed.cardsByCode().values()) {
+            if (!card.overlays().isEmpty() && losesLiveText(card.id(), pack, designed)) out.add(card.id());
+        }
+        java.util.Collections.sort(out);
+        return out;
+    }
+
+    /** True when showing this card on Bedrock would hide the item's text behind a picture without it. */
+    static boolean losesLiveText(String card, Manifest pack, Manifest designed) {
+        if (designed == null || designed == pack) return false;
+        String code = designed.resolveCardCode(card);
+        CardMeta live = code == null ? null : designed.cardsByCode().get(code);
+        if (live == null || live.overlays().isEmpty()) return false;
+        String drawnCode = pack.resolveCardCode(card);
+        CardMeta drawn = drawnCode == null ? null : pack.cardsByCode().get(drawnCode);
+        return drawn == null || drawn.overlays().isEmpty();
     }
 
     private static void scanPacksDir(Path dir, List<String> out) {
@@ -1215,6 +1275,7 @@ final class BedrockTooltipBridge {
                     var user = event.getUser();
                     UUID uid = user == null ? null : user.getUUID();
                     boolean bedrock = uid != null && bridge.plugin.isBedrock(uid);
+                    if (!bedrock) m = bridge.javaManifest;
                     if (bedrock && m == null) return;
                     if (!bedrock && !rules.hasJavaRules() && (m == null || m.cardsByCode().isEmpty())) return;
 
@@ -1400,7 +1461,8 @@ final class BedrockTooltipBridge {
 
             // 1. Mode B: Full-Card PNG + Per-Icon Animation (§0§8§X§Y)
             String cardCode = null;
-            if (matchedRule != null && matchedRule.card() != null) {
+            if (matchedRule != null && matchedRule.card() != null
+                    && !losesLiveText(matchedRule.card(), m, bridge.javaManifest)) {
                 cardCode = m.resolveCardCode(matchedRule.card());
             }
             if (cardCode == null && rules.autoDetectFullCardFonts() && !m.cardsByFont().isEmpty()) {

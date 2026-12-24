@@ -342,6 +342,12 @@ body.gs-body { overflow: hidden; }
 .gs-imgmeta { flex: 1 1 44px; min-width: 44px; font-size: 11px; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.4; }
 .gs-imgmeta em { color: var(--ink-faint); font-style: normal; }
 .gs-row-actions { flex-direction: row; gap: 6px; }
+/* Pictures control: one picture per value */
+.gs-sprite-list { display: flex; flex-direction: column; gap: 4px; }
+.gs-sprite-row { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--ink); }
+.gs-sprite-row b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.gs-sprite-pic { width: 88px; height: 28px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; background: var(--s-1); }
+.gs-sprite-pic img { max-width: 100%; max-height: 100%; image-rendering: pixelated; }
 /* several buttons in the narrow Properties panel: two per row, none cut off */
 .gs-actions-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 .gs-actions-grid > .ghost-btn { justify-content: center; min-width: 0; }

@@ -2,6 +2,56 @@
 
 > เริ่มไฟล์นี้ 2026-11-23 (ก่อนหน้านี้บันทึกอยู่ใน `HANDOFF.md` และ `docs/*.md`)
 
+## v1.2.9 (2026-12-24)
+
+### English
+
+#### Plugins Updated
+- **Updated `KaizerCore-1.1.8.jar`**, **`KaizerConverter-1.0.6.jar`**, **`KaizerExtension-1.0.6.jar`** and **`KaizerProxy-1.0.3.jar`**
+- **Upgrade note:** update `KaizerCore 1.1.8` and `KaizerConverter 1.0.6` together, then run `/kconvert force` and restart. Geyser reads custom blocks and items only when the server starts.
+
+#### Dialogs & data packs
+- **New — GUI Studio imports dialogs** (File → Import Dialogs): pick a data pack with its resource pack, or an RP Engine / Dialog Engine export, and keep editing the pages as Real mouse menus for Java and Bedrock.
+- **New — dialogs drawn with pictures show on Bedrock as on Java**, for dialogs from data packs and other plugins. Needs `KaizerCore 1.1.8`, `KaizerConverter 1.0.6` (or a J2B pack from this version) and PacketEvents. Turn off with `bedrock.dialogs: false`.
+- **New — data packs are read when converting**: custom items sit on the vanilla item they are really used on, and custom hopper windows and translated names show on Bedrock.
+- **New — "Pictures" control in GUI Studio**: one picture per value of a variable.
+- **New — tall Real mouse pages scroll on Bedrock** instead of being shrunk.
+
+#### Fixed
+- **Oraxen packs converted with no items** (Oraxen 1.221): item names, base items, armor, furniture and block variants are read again. `/kconvert` also waits when the resource pack is still being built.
+- **Oraxen plants missing on Bedrock** with `Unknown Java block state` in the Geyser log, and item menu pictures that sat too high.
+- **Purple-black items** from packs whose PNG files have wrong checksums.
+- **The Live button in HUD Studio did nothing** in v1.2.8.
+- **Only one tooltip card worked** when an older `kaizer_tooltips.json` was left in `plugins/KaizerCore`.
+- **Bedrock players could keep an older pack from another server** made with `KaizerConverter`: every conversion now gets a newer pack version.
+
+#### Update notices
+- **Admins and the console are told when a newer KaizerCore, KaizerConverter, KaizerExtension or KaizerProxy is out.** Other players never see it and nothing is installed by itself. Turn off with `update-check: false` (Velocity: `-Dkaizerproxy.update-check=false`).
+
+### ภาษาไทย
+
+#### ปลั๊กอินที่อัปเดตในเวอร์ชันนี้
+- **อัปเดต `KaizerCore-1.1.8.jar`**, **`KaizerConverter-1.0.6.jar`**, **`KaizerExtension-1.0.6.jar`** และ **`KaizerProxy-1.0.3.jar`**
+- **หมายเหตุการอัปเดต:** อัปเดต `KaizerCore 1.1.8` กับ `KaizerConverter 1.0.6` คู่กัน แล้วสั่ง `/kconvert force` + รีสตาร์ทเซิร์ฟ เพราะ Geyser อ่านบล็อกและไอเท็มเฉพาะตอนเปิดเซิร์ฟ
+
+#### Dialog และ Data pack
+- **ใหม่ — Import Dialog เข้า GUI Studio** (File → Import Dialogs): เลือก data pack พร้อม resource pack หรือไฟล์ export ของ RP Engine / Dialog Engine แล้วแก้ต่อเป็นเมนู Real mouse ใช้ได้ทั้ง Java และ Bedrock
+- **ใหม่ — Dialog แบบภาพแสดงบน Bedrock เหมือน Java** ทั้งจาก data pack และปลั๊กอินอื่น ต้องใช้ `KaizerCore 1.1.8`, `KaizerConverter 1.0.6` (หรือแพ็ก J2B จากเวอร์ชันนี้) และ PacketEvents ปิดได้ด้วย `bedrock.dialogs: false`
+- **ใหม่ — อ่าน data pack ตอนแปลง**: ไอเท็มผูกกับไอเท็มหลักที่ใช้จริง และหน้าต่าง hopper แบบกำหนดเองกับชื่อที่แปลไว้แสดงบน Bedrock
+- **ใหม่ — Control แบบ "Pictures" ใน GUI Studio**: หนึ่งรูปต่อหนึ่งค่าของตัวแปร
+- **ใหม่ — หน้า Real mouse ที่สูงมากเลื่อนได้บน Bedrock** แทนการย่อให้เล็กลง
+
+#### แก้ไข
+- **แพ็ก Oraxen แปลงแล้วไม่ได้ไอเท็ม** (Oraxen 1.221): อ่านชื่อ ไอเท็มหลัก ชุดเกราะ เฟอร์นิเจอร์ และบล็อกได้แล้ว และ `/kconvert` จะรอถ้า resource pack ยังสร้างไม่เสร็จ
+- **ต้นไม้ของ Oraxen ไม่ขึ้นบน Bedrock** และมี `Unknown Java block state` ใน log ของ Geyser รวมถึงภาพเมนูไอเท็มที่อยู่สูงเกินไป
+- **ไอเท็มม่วง-ดำ** จากแพ็กที่ไฟล์ PNG มี checksum ผิด
+- **ปุ่ม Live ใน HUD Studio กดแล้วไม่ทำงาน** ใน v1.2.8
+- **Tooltip แบบการ์ดใช้ได้ใบเดียว** เมื่อมี `kaizer_tooltips.json` เก่าค้างใน `plugins/KaizerCore`
+- **ผู้เล่น Bedrock อาจได้แพ็กเก่าจากเซิร์ฟอื่น** ที่ใช้ `KaizerConverter`: ตอนนี้ทุกครั้งที่แปลงจะได้เลขเวอร์ชันแพ็กที่ใหม่กว่า
+
+#### แจ้งเตือนอัปเดต
+- **แอดมินและ Console จะเห็นเมื่อมี KaizerCore, KaizerConverter, KaizerExtension หรือ KaizerProxy เวอร์ชันใหม่** ผู้เล่นทั่วไปไม่เห็น และไม่มีการติดตั้งให้เอง ปิดได้ด้วย `update-check: false` (Velocity: `-Dkaizerproxy.update-check=false`)
+
 ## v1.2.8 (2026-12-19)
 
 ### English

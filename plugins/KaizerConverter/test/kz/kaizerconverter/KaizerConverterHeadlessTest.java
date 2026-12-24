@@ -17,6 +17,7 @@ import kz.kaizerconverter.render.PureJavaIconRenderer;
 import kz.kaizerconverter.scan.HashCache;
 import kz.kaizerconverter.scan.SourceScanner;
 import kz.kaizerconverter.util.ConfigUpgrade;
+import kz.kaizerconverter.util.PackVersion;
 import kz.kaizerconverter.util.ReportWriter;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.junit.jupiter.api.Test;
@@ -619,6 +620,147 @@ final class KaizerConverterHeadlessTest {
             assertTrue(byBase.getAsJsonArray("minecraft:iron_sword").toString().contains("nexo:bee_staff"));
             assertFalse(byBase.has("minecraft:paper"), "Nothing falls back to paper");
         }
+    }
+
+    /** Oraxen migrates its configs to lower-case sections and shows placed furniture and stages with models of their own. */
+    @Test
+    void oraxenLowerCaseConfigsGiveBaseMaterialNameAndSlot(@TempDir Path temp) throws Exception {
+        Path plugins = temp.resolve("plugins");
+        Path items = plugins.resolve("Oraxen/items");
+        Files.createDirectories(items);
+        Files.writeString(items.resolve("items.yml"), String.join("\n",
+                "storm:",
+                "  name: <gradient:#3685EC:#72C1E4>Storm Blade</gradient>",
+                "  material: DIAMOND_SWORD",
+                "  pack:",
+                "    generate_model: false",
+                "    model: default/storm",
+                "moon_cap:",
+                "  name: Moon Cap",
+                "  material: LEATHER_HELMET",
+                "  pack:",
+                "    generate_model: true",
+                "    custom_model_data: 51000",
+                "    textures:",
+                "    - default/moon_cap",
+                "  components:",
+                "    equippable:",
+                "      slot: HEAD",
+                "      model: oraxen:moon",
+                "seat:",
+                "  name: Seat",
+                "  material: FLINT",
+                "  pack:",
+                "    model: default/seat",
+                "old_style:",
+                "  displayname: Old Style",
+                "  material: STICK",
+                "  Pack:",
+                "    model: default/old",
+                ""), StandardCharsets.UTF_8);
+
+        List<String> errors = new java.util.ArrayList<>();
+        List<ServerItemInspector.InspectedItem> read = ConfigItemReader.read(plugins, errors);
+        assertTrue(errors.isEmpty());
+        assertEquals(4, read.size());
+        Map<String, ServerItemInspector.InspectedItem> byModel = ServerItemInspector.indexByModel(read);
+        assertEquals("minecraft:diamond_sword", byModel.get("oraxen:storm").baseMaterial());
+        assertEquals("Storm Blade", byModel.get("oraxen:storm").displayName());
+        assertEquals("head", byModel.get("oraxen:moon_cap").equipSlot());
+        assertEquals("oraxen:moon", byModel.get("oraxen:moon_cap").equipmentAsset());
+        assertEquals("minecraft:stick", byModel.get("oraxen:old_style").baseMaterial());
+
+        assertEquals("minecraft:flint", ServerItemInspector.oraxenOwner("oraxen:furniture/seat", byModel).baseMaterial());
+        assertEquals("minecraft:flint", ServerItemInspector.oraxenOwner("oraxen:furniture/seat/opened", byModel).baseMaterial());
+        assertNull(ServerItemInspector.oraxenOwner("oraxen:moon_cap/stage0", byModel).equipSlot(), "a stage is never worn");
+        assertEquals("minecraft:diamond_sword", ServerItemInspector.oraxenOwner("oraxen:storm_active", byModel).baseMaterial());
+        assertEquals("minecraft:diamond_sword", ServerItemInspector.oraxenOwner("oraxen:storm_frame12", byModel).baseMaterial());
+        assertNull(ServerItemInspector.oraxenOwner("oraxen:unknown", byModel));
+        assertNull(ServerItemInspector.oraxenOwner("other:furniture/seat", byModel));
+
+        // The item API gives a String[] (Oraxen) or a Set (Nexo); anything else is an error, not "0 items"
+        assertEquals(List.of("a", "b"), ServerItemInspector.idList(new String[]{"a", "b"}));
+        assertEquals(List.of("a"), ServerItemInspector.idList(Set.of("a")));
+        assertThrows(IllegalStateException.class, () -> ServerItemInspector.idList(null));
+
+        Path zip = temp.resolve("oraxen.zip");
+        try (ZipOutputStream zos = new ZipOutputStream(Files.newOutputStream(zip))) {
+            putStr(zos, "assets/oraxen/items/unlisted.json", "{\"model\":{\"type\":\"minecraft:model\",\"model\":\"default/seat\"}}");
+            for (String id : new String[]{"storm", "seat"}) {
+                putBytes(zos, "assets/minecraft/textures/default/" + id + ".png", makeSolidPng(16, 16, new Color(90, 140, 230)));
+                putStr(zos, "assets/minecraft/models/default/" + id + ".json",
+                        "{\"parent\":\"item/generated\",\"textures\":{\"layer0\":\"default/" + id + "\"}}");
+            }
+            putStr(zos, "assets/minecraft/models/daisy.json",
+                    "{\"parent\":\"block/cross\",\"textures\":{\"cross\":\"default/storm\"}}");
+            putStr(zos, "assets/minecraft/blockstates/tripwire.json", "{\"variants\":{\"east=true,west=false,south=false,"
+                    + "north=false,attached=false,disarmed=false,powered=false\":{\"model\":\"daisy\"}}}");
+            // Oraxen's item menu: 45 items on a 6-row page, drawn by a title picture
+            putBytes(zos, "assets/minecraft/textures/ui/menu.png", makeSolidPng(176, 176, new Color(60, 50, 40)));
+            putStr(zos, "assets/minecraft/font/default.json", "{\"providers\":[{\"type\":\"bitmap\",\"file\":\"ui/menu.png\","
+                    + "\"ascent\":17,\"height\":176,\"chars\":[\"\uA41C\"]}]}");
+            putStr(zos, "assets/oraxen/items/storm.json", "{\"model\":{\"type\":\"minecraft:model\",\"model\":\"default/storm\"}}");
+            putStr(zos, "assets/oraxen/items/furniture/seat.json", "{\"model\":{\"type\":\"minecraft:model\",\"model\":\"default/seat\"}}");
+        }
+        try (PackAssetSource assets = new PackAssetSource()) {
+            assets.addZip(zip);
+            Files.writeString(plugins.resolve("Oraxen/settings.yml"), "inventory:\n  title: <shift:-8><glyph:menu>\n  rows: 6\n  slots: 45\n");
+            J2BPackBuilder.BuildSummary sum = new J2BPackBuilder(assets, 32).build(temp.resolve("out"), 1_040_007,
+                    read, List.of(), plugins, null, new ReportWriter("Oraxen"));
+            try (ZipFile pack = new ZipFile(temp.resolve("out/kaizerj2b.mcpack").toFile())) {
+                JsonObject chest = readJson(pack, "ui/chest_screen.json");
+                assertEquals("[0,-22]", chest.getAsJsonObject("kz_gui_menu").get("offset").toString(), "placed on a 6-row window");
+                assertEquals("[1,1040,7]", readJson(pack, "manifest.json").getAsJsonObject("header").get("version").toString());
+            }
+            // Geyser knows a state only with its properties in alphabetical order
+            JsonObject blocks = JsonParser.parseString(Files.readString(temp.resolve("out/geyser_block_mappings.json"), StandardCharsets.UTF_8))
+                    .getAsJsonObject().getAsJsonObject("blocks");
+            assertEquals(Set.of("attached=false,disarmed=false,east=true,north=false,powered=false,south=false,west=false"),
+                    blocks.getAsJsonObject("minecraft:tripwire").getAsJsonObject("state_overrides").keySet());
+            JsonObject byBase = JsonParser.parseString(Files.readString(sum.itemMappingsPath(), StandardCharsets.UTF_8))
+                    .getAsJsonObject().getAsJsonObject("items");
+            // "oraxen" has an "axe" in it: an unlisted item must not be guessed to be one
+            assertEquals(Set.of("minecraft:diamond_sword", "minecraft:flint", "minecraft:paper"), byBase.keySet());
+            assertTrue(byBase.getAsJsonArray("minecraft:flint").toString().contains("oraxen:furniture/seat"));
+        }
+    }
+
+    private static JsonObject readJson(ZipFile pack, String name) throws Exception {
+        return JsonParser.parseString(new String(pack.getInputStream(pack.getEntry(name)).readAllBytes(), StandardCharsets.UTF_8))
+                .getAsJsonObject();
+    }
+
+    /** Clients keep a pack by UUID + version, and all servers share the UUIDs: a version must never come back elsewhere. */
+    @Test
+    void packVersionsAreNewerThanEveryOtherServersPacks() {
+        long now = 1_798_000_000_000L;
+        int first = PackVersion.next(4, now);
+        assertTrue(first > 1_000_000);
+        assertEquals(first, PackVersion.read(PackVersion.json(first)));
+        assertEquals(first + 1, PackVersion.next(first, now), "twice in the same minute");
+        assertTrue(PackVersion.next(0, now + 60_000L) > first, "another server a minute later");
+        assertEquals(16, PackVersion.read(JsonParser.parseString("[1,0,16]").getAsJsonArray()), "made by an older version");
+    }
+
+    @Test
+    void aResourcePackThatIsStillBeingBuiltIsNoticed(@TempDir Path temp) throws Exception {
+        assertEquals(List.of(), SourceScanner.unfinishedPacks(temp), "no item plugin");
+        Path oraxen = temp.resolve("Oraxen");
+        Files.createDirectories(oraxen.resolve("pack"));
+        assertEquals(List.of("Oraxen"), SourceScanner.unfinishedPacks(temp), "deleted, not written again yet");
+        Files.writeString(oraxen.resolve("settings.yml"), "pack:\n  generation:\n    generate: false\n");
+        assertEquals(List.of(), SourceScanner.unfinishedPacks(temp), "pack generation is off");
+        Files.delete(oraxen.resolve("settings.yml"));
+
+        Path zip = oraxen.resolve("pack/pack.zip");
+        Files.write(zip, new byte[]{'P', 'K', 3, 4, 0, 0, 0});
+        assertEquals(List.of("Oraxen"), SourceScanner.unfinishedPacks(temp), "half written");
+        Files.setLastModifiedTime(zip, FileTime.fromMillis(System.currentTimeMillis() - 600_000L));
+        assertEquals(List.of(), SourceScanner.unfinishedPacks(temp), "broken for good: waiting does not help");
+        try (ZipOutputStream zos = new ZipOutputStream(Files.newOutputStream(zip))) {
+            putStr(zos, "pack.mcmeta", "{}");
+        }
+        assertEquals(List.of(), SourceScanner.unfinishedPacks(temp), "ready");
     }
 
     /** 26.x models give element rotation per axis ({@code "x": 22.5}); it must convert like axis + angle. */
@@ -1677,5 +1819,18 @@ final class KaizerConverterHeadlessTest {
     private static void assertOnlyRootManifest(ZipFile zf) {
         zf.stream().map(ZipEntry::getName).filter(n -> n.contains("manifest.json"))
                 .forEach(n -> assertEquals("manifest.json", n, "extra manifest-like entry breaks Geyser: " + n));
+    }
+    @Test
+    void releaseInfoReadsPluginVersionsAndComparesThem() {
+        Map<String, String> found = kz.kaizerconverter.util.ReleaseInfo.parse("{\"name\":\"v1.2.8\",\"assets\":[{\"name\":\"KaizerConverter-1.0.10.jar\"},"
+                + "{\"name\": \"KaizerCore-1.1.7.jar\"},{\"name\":\"KaizerHUD-Studio_1.2.8_x64-setup.exe\"}],\"body\":\"see \\\"name\\\":\\\"KaizerProxy-9.9.9.jar\\\"\"}");
+        assertEquals(Map.of("KaizerConverter", "1.0.10", "KaizerCore", "1.1.7"), found);
+        assertTrue(kz.kaizerconverter.util.ReleaseInfo.newer("1.0.10", "1.0.9"));
+        assertTrue(kz.kaizerconverter.util.ReleaseInfo.newer("1.1", "1.0.9-SNAPSHOT"));
+        assertFalse(kz.kaizerconverter.util.ReleaseInfo.newer("1.0.9", "1.0.9"));
+        assertFalse(kz.kaizerconverter.util.ReleaseInfo.newer("1.0", "1.0.0"));
+        assertFalse(kz.kaizerconverter.util.ReleaseInfo.newer("1.0.8", "1.0.9"));
+        assertFalse(kz.kaizerconverter.util.ReleaseInfo.newer(null, "1.0.9"));
+        assertFalse(kz.kaizerconverter.util.ReleaseInfo.newer("1.0.9", "${project.version}"));
     }
 }

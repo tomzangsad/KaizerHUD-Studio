@@ -352,7 +352,7 @@ impl PackVfs {
     fn ingest_entries(&mut self, raw_entries: Vec<(String, Vec<u8>)>) {
         // Detect if `pack.mcmeta` sits inside a single top-level wrapper folder (e.g. `MyPack/pack.mcmeta`)
         let wrapper_prefix = detect_pack_wrapper(&raw_entries);
-        for (raw_name, bytes) in raw_entries {
+        for (raw_name, mut bytes) in raw_entries {
             let trimmed = raw_name.trim_start_matches("./").trim_start_matches('/');
             let norm = if let Some(ref pref) = wrapper_prefix {
                 trimmed.strip_prefix(pref.as_str()).unwrap_or(trimmed).to_string()
@@ -363,6 +363,9 @@ impl PackVfs {
                 continue;
             }
             let low = norm.to_ascii_lowercase();
+            if low.ends_with(".png") {
+                repair_png_checksums(&mut bytes);
+            }
             // Skip known non-item overlay namespaces under ANY `assets/<ns>/...` (root, `ia_overlay_*`, or plugin folders)
             if let Some(pos) = low.find("assets/") {
                 let after = &low[pos + "assets/".len()..];
@@ -709,6 +712,25 @@ fn is_junk_path(name: &str) -> bool {
         || low == "thumbs.db"
 }
 
+/// The game loads a PNG whatever its chunk checksums say, and some packs ship wrong ones. Decoders here,
+/// the preview and Bedrock refuse such a file, so the checksums are written again.
+pub(crate) fn repair_png_checksums(data: &mut [u8]) {
+    if !data.starts_with(b"\x89PNG\r\n\x1a\n") {
+        return;
+    }
+    let mut at = 8;
+    while at + 12 <= data.len() {
+        let len = u32::from_be_bytes([data[at], data[at + 1], data[at + 2], data[at + 3]]) as usize;
+        let Some(end) = (at + 8).checked_add(len).filter(|e| e.saturating_add(4) <= data.len()) else { return };
+        let crc = crc32fast::hash(&data[at + 4..end]).to_be_bytes();
+        data[end..end + 4].copy_from_slice(&crc);
+        if &data[at + 4..at + 8] == b"IEND" {
+            return;
+        }
+        at = end + 4;
+    }
+}
+
 fn detect_pack_wrapper(entries: &[(String, Vec<u8>)]) -> Option<String> {
     // If `pack.mcmeta` or `assets/` already exists at root, no stripping needed.
     let has_root = entries.iter().any(|(p, _)| {
@@ -1044,5 +1066,27 @@ pub fn vanilla_parent_model(normalized_ref: &str) -> Option<Value> {
             ]
         })),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod checksum_tests {
+    use super::*;
+
+    /// A pack with wrong PNG checksums loads in the game, so it has to convert.
+    #[test]
+    fn png_with_wrong_checksums_is_readable() {
+        let img = image::RgbaImage::from_pixel(2, 2, image::Rgba([1, 2, 3, 255]));
+        let good = crate::j2b::atlas::encode_rgba_png(&img).unwrap();
+        let mut bad = good.clone();
+        let mut at = 8;
+        while at + 12 <= bad.len() {
+            let len = u32::from_be_bytes([bad[at], bad[at + 1], bad[at + 2], bad[at + 3]]) as usize;
+            bad[at + 8 + len] ^= 0xff;
+            at += 12 + len;
+        }
+        assert!(image::load_from_memory(&bad).is_err());
+        let vfs = PackVfs::from_entries("t", vec![("assets/ex/textures/a.png".into(), bad)]);
+        assert_eq!(vfs.get_texture("ex:a").unwrap().1, &good[..]);
     }
 }

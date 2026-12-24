@@ -1913,10 +1913,11 @@ dependencies = [
 
 [[package]]
 name = "kaizerhud"
-version = "1.2.8"
+version = "1.2.9"
 dependencies = [
  "base64 0.22.1",
  "chrono",
+ "crc32fast",
  "image",
  "indexmap 2.14.2",
  "png",

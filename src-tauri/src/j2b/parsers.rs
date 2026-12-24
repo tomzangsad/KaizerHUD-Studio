@@ -54,12 +54,20 @@ pub fn discover_all(vfs: &mut PackVfs) -> DiscoveryOutput {
     );
     let known_base_by_model = build_known_base_by_model(&plugin_items);
 
+    // 3b. Data packs name the real item behind each custom `item_model` (`data/**` loot tables, recipes, functions)
+    let custom_ids = custom_item_ids(vfs);
+    let datapack = crate::j2b::datapack::build_index(vfs, &custom_ids);
+    if datapack.files > 0 {
+        ecosystems.insert("Datapack".into());
+    }
+
     // 4. Discover 1.21.4+ client item definitions (`assets/<ns>/items/**/*.json`),
     //    including multi-part `composite` & `transformation` models synthesized into VFS.
     let mut synthesized_models: Vec<(String, Vec<u8>)> = Vec::new();
     discover_modern_items(
         vfs,
         &known_base_by_model,
+        &datapack,
         ce_default_material.as_deref(),
         &mut items,
         &mut ecosystems,
@@ -90,6 +98,9 @@ pub fn discover_all(vfs: &mut PackVfs) -> DiscoveryOutput {
             || !it.inline_textures.is_empty()
     });
     let deduped = deduplicate_items(items);
+    if datapack.files > 0 {
+        report_datapack(&datapack, &custom_ids, &known_base_by_model, &mut diagnostics);
+    }
 
     DiscoveryOutput {
         items: deduped,
@@ -97,6 +108,57 @@ pub fn discover_all(vfs: &mut PackVfs) -> DiscoveryOutput {
         sprite_aliases,
         detected_ecosystems: ecosystems.into_iter().collect(),
         diagnostics,
+    }
+}
+
+/// Ids of the pack's own 1.21.4+ item definitions (`assets/<ns>/items/**`), without the vanilla, model plugin and
+/// item plugin namespaces (those get their item from their own rules or configs).
+pub fn custom_item_ids(vfs: &PackVfs) -> BTreeSet<String> {
+    let mut out = BTreeSet::new();
+    for (path, _) in vfs.iter() {
+        let low = path.to_ascii_lowercase();
+        if !low.ends_with(".json") || !low.contains("/items/") {
+            continue;
+        }
+        if let Some((ns, rel)) = extract_ns_and_subpath(&low, "/items/") {
+            if !matches!(ns.as_str(), "minecraft" | "modelengine" | "bettermodel" | "_iainternal") {
+                out.insert(format!("{}:{}", ns, rel.strip_suffix(".json").unwrap_or(&rel)));
+            }
+        }
+    }
+    out
+}
+
+fn report_datapack(
+    ix: &crate::j2b::datapack::DatapackIndex,
+    ids: &BTreeSet<String>,
+    known: &HashMap<String, String>,
+    diagnostics: &mut Vec<ConversionDiagnostic>,
+) {
+    let matched = ids.iter().filter(|i| ix.get(i).is_some()).count();
+    diagnostics.push(ConversionDiagnostic {
+        level: "info".into(),
+        category: "datapack".into(),
+        subject: "data/".into(),
+        message: format!("Data pack: read {} file(s), found the real item behind {} item model(s)", ix.files, matched),
+    });
+    let missing: Vec<&str> = ids
+        .iter()
+        .filter(|i| ix.get(i).is_none() && !known.contains_key(i.as_str()))
+        .map(|s| s.as_str())
+        .collect();
+    if !missing.is_empty() && matched > 0 {
+        diagnostics.push(ConversionDiagnostic {
+            level: "warn".into(),
+            category: "datapack".into(),
+            subject: "data/".into(),
+            message: format!(
+                "{} item model(s) are never used by the data pack, mapped to minecraft:paper: {}{}",
+                missing.len(),
+                missing.iter().take(20).copied().collect::<Vec<_>>().join(", "),
+                if missing.len() > 20 { ", ..." } else { "" }
+            ),
+        });
     }
 }
 
@@ -114,6 +176,8 @@ pub fn discover_plugin_items(vfs: &PackVfs) -> (Vec<DiscoveredItem>, HashMap<Str
 
 fn build_sprite_aliases(vfs: &PackVfs, ecosystems: &mut BTreeSet<String>) -> HashMap<String, String> {
     let mut map = HashMap::new();
+    // (folder, sprite prefix) of `directory` sources that rename what they list
+    let mut dirs: Vec<(String, String)> = Vec::new();
     for (path, bytes) in vfs.iter() {
         let low = path.to_ascii_lowercase();
         if !low.ends_with(".json") || !low.contains("/atlases/") {
@@ -141,10 +205,54 @@ fn build_sprite_aliases(vfs: &PackVfs, ecosystems: &mut BTreeSet<String>) -> Has
                     map.insert(normalize_ref(sprite), normalize_ref(resource));
                     map.insert(sprite.to_string(), normalize_ref(resource));
                 }
+            } else if ty.ends_with("directory") {
+                if let (Some(source), Some(prefix)) = (
+                    src.get("source").and_then(|v| v.as_str()),
+                    src.get("prefix").and_then(|v| v.as_str()),
+                ) {
+                    let folder = format!("{}/", source.trim_matches('/'));
+                    if folder.len() > 1 && folder != prefix && !dirs.iter().any(|(f, p)| *f == folder && p == prefix) {
+                        dirs.push((folder, prefix.to_string()));
+                    }
+                }
+            }
+        }
+    }
+    if !dirs.is_empty() {
+        for (path, _) in vfs.iter() {
+            let Some(at) = path.find("assets/") else { continue };
+            let Some((ns, tex)) = path[at + 7..].split_once("/textures/") else { continue };
+            let Some(tex) = tex.strip_suffix(".png") else { continue };
+            for (folder, prefix) in &dirs {
+                let Some(rel) = tex.strip_prefix(folder.as_str()) else { continue };
+                let sprite = normalize_ref(&format!("{}:{}{}", ns, prefix, rel));
+                if !map.contains_key(&sprite) && vfs.get_texture(&sprite).is_none() {
+                    map.insert(sprite, normalize_ref(&format!("{}:{}", ns, tex)));
+                }
             }
         }
     }
     map
+}
+
+#[cfg(test)]
+mod atlas_tests {
+    use super::*;
+
+    #[test]
+    fn directory_sources_rename_their_sprites() {
+        let vfs = PackVfs::from_entries("t", vec![
+            ("assets/minecraft/atlases/blocks.json".into(), br#"{"sources":[{"type":"directory","source":"ex_entity","prefix":"entity/"},{"type":"directory","source":"item","prefix":"item/"}]}"#.to_vec()),
+            ("assets/ex/textures/ex_entity/mob/head.png".into(), vec![1]),
+            ("assets/ex/textures/ex_entity/own.png".into(), vec![1]),
+            ("assets/ex/textures/entity/own.png".into(), vec![2]),
+            ("assets/ex/textures/item/soup.png".into(), vec![1]),
+        ]);
+        let map = build_sprite_aliases(&vfs, &mut BTreeSet::new());
+        assert_eq!(map.get("ex:entity/mob/head").map(String::as_str), Some("ex:ex_entity/mob/head"));
+        assert!(!map.contains_key("ex:entity/own"), "a real texture keeps its name");
+        assert_eq!(map.len(), 1);
+    }
 }
 
 /* ───────────────────────── 2. Armor & Equipment Layers ───────────────────────── */
@@ -402,6 +510,7 @@ fn resolve_cit_tex(prop_path: &str, raw_val: &str) -> String {
 fn discover_modern_items(
     vfs: &PackVfs,
     known_base_by_model: &HashMap<String, String>,
+    datapack: &crate::j2b::datapack::DatapackIndex,
     ce_default_material: Option<&str>,
     out: &mut Vec<DiscoveredItem>,
     ecosystems: &mut BTreeSet<String>,
@@ -473,7 +582,9 @@ fn discover_modern_items(
             // then CraftEngine `item.default-material` (e.g. `minecraft:nether_brick`), else `minecraft:paper`.
             known_base_by_model
                 .get(&full_model_id.to_ascii_lowercase())
+                .or_else(|| oraxen_owner(&full_model_id, known_base_by_model))
                 .cloned()
+                .or_else(|| datapack.get(&full_model_id).and_then(|d| d.bases.first().cloned()))
                 .or_else(|| {
                     let s = root_model.to_string();
                     if s.contains("use_duration") && !s.contains("charge_type") && !s.contains("crossbow/pull") {
@@ -487,23 +598,44 @@ fn discover_modern_items(
         };
         // Every 1.21.4+ `assets/<ns>/items/<id>.json` defines an item model ID `<ns>:<id>`
         // (both `minecraft:paper` and custom namespaces like `myns:ruby_sword`) for modern Geyser V2!
+        let dp_item = if is_vanilla_ns { None } else { datapack.get(&full_model_id) };
         let item_model_id = Some(full_model_id);
 
-        let mut acc_preds = Vec::new();
-        walk_item_model_tree(
-            vfs,
-            root_model,
-            &base_item,
-            item_model_id.as_deref(),
-            &ns,
-            &item_id,
-            None,
-            None,
-            &mut acc_preds,
-            out,
-            diagnostics,
-            synthesized_models,
-        );
+        // A data pack may put the same model on several items: each one needs its own mapping
+        let mut bases = vec![base_item];
+        for b in dp_item.map(|d| d.bases.as_slice()).unwrap_or(&[]) {
+            if !bases.contains(b) {
+                bases.push(b.clone());
+            }
+        }
+        for base_item in &bases {
+            let start = out.len();
+            let mut acc_preds = Vec::new();
+            walk_item_model_tree(
+                vfs,
+                root_model,
+                base_item,
+                item_model_id.as_deref(),
+                &ns,
+                &item_id,
+                None,
+                None,
+                &mut acc_preds,
+                out,
+                diagnostics,
+                synthesized_models,
+            );
+            if let Some(d) = dp_item {
+                for it in out[start..].iter_mut() {
+                    if let Some(ref n) = d.name {
+                        it.display_name = n.clone();
+                    }
+                    if it.equipment_asset.is_none() {
+                        it.equipment_asset = d.equipment_asset.clone();
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -1507,6 +1639,15 @@ fn discover_plugin_yamls(
     // Pre-pass 3: collect CraftEngine `templates:` definitions across all CraftEngine YAMLs
     let ce_templates = collect_craftengine_templates(vfs);
     let ce_fallback_mat = ce_default_material.as_deref().unwrap_or("minecraft:paper");
+    // Item models Oraxen generated for 1.21.4+ (`oraxen:<id>`)
+    let oraxen_models: BTreeSet<String> = vfs
+        .iter()
+        .filter_map(|(path, _)| {
+            let low = path.to_ascii_lowercase();
+            let at = low.find("assets/oraxen/items/")?;
+            Some(format!("oraxen:{}", low[at + 20..].strip_suffix(".json")?))
+        })
+        .collect();
 
     for (path, bytes) in vfs.iter() {
         let low = path.to_ascii_lowercase();
@@ -1609,20 +1750,26 @@ fn discover_plugin_yamls(
         }
 
         // C. Nexo / Oraxen (`<item_id>:` top-level entries containing `material` + `Pack:`)
+        //    Oraxen writes its sections in lower case since it migrates old configs (`pack:`, `components:`, `name:`).
         let is_nexo_path = low.contains("nexo/");
         let is_oraxen_path = low.contains("oraxen/");
-        let mut found_nexo_or_oraxen = false;
         for (k, v) in root_map {
             let Some(item_id) = k.as_str() else { continue };
             let Some(obj) = v.as_mapping() else { continue };
-            let Some(pack_obj) = obj
-                .get(serde_yaml::Value::String("Pack".into()))
-                .and_then(|p| p.as_mapping())
-            else {
+            let lower_case = yaml_section(obj, "Pack").is_none();
+            let Some(pack_obj) = yaml_section(obj, "Pack").or_else(|| {
+                yaml_section(obj, "pack").filter(|p| {
+                    is_oraxen_path
+                        || is_nexo_path
+                        || (yaml_str(obj, "material").is_some()
+                            && ["generate_model", "parent_model", "model", "textures"]
+                                .iter()
+                                .any(|k| p.contains_key(serde_yaml::Value::String((*k).into()))))
+                })
+            }) else {
                 continue;
             };
-            found_nexo_or_oraxen = true;
-            let src = if is_oraxen_path {
+            let src = if is_oraxen_path || (lower_case && !is_nexo_path) {
                 ecosystems.insert("Oraxen".into());
                 "oraxen"
             } else {
@@ -1660,12 +1807,13 @@ fn discover_plugin_yamls(
                 inline_textures.insert("layer0".into(), normalize_ref(&t));
             }
 
-            let comps = obj
-                .get(serde_yaml::Value::String("Components".into()))
-                .and_then(|c| c.as_mapping());
-            let item_model = comps
-                .and_then(|c| yaml_str(c, "item_model"))
-                .or_else(|| if is_nexo_path || !is_oraxen_path { Some(format!("{}:{}", src, item_id)) } else { None });
+            let comps = yaml_section(obj, "Components").or_else(|| yaml_section(obj, "components"));
+            // Nexo gives every item an item_model of `nexo:<id>`. Oraxen does too on 1.21.4+; its older packs have no
+            // such model and go by custom_model_data.
+            let item_model = comps.and_then(|c| yaml_str(c, "item_model")).or_else(|| {
+                let id = format!("{}:{}", src, item_id);
+                (src == "nexo" || cmd.is_none() || oraxen_models.contains(&id.to_ascii_lowercase())).then_some(id)
+            });
             let equip_obj = comps
                 .and_then(|c| c.get(serde_yaml::Value::String("equippable".into())))
                 .and_then(|e| e.as_mapping());
@@ -1712,6 +1860,7 @@ fn discover_plugin_yamls(
             let display_name = yaml_str(obj, "itemname")
                 .or_else(|| yaml_str(obj, "customname"))
                 .or_else(|| yaml_str(obj, "displayname"))
+                .or_else(|| yaml_str(obj, "name"))
                 .map(|s| strip_mc_formatting(&s))
                 .filter(|s| !s.is_empty())
                 .unwrap_or_else(|| humanize_name(item_id));
@@ -1749,7 +1898,7 @@ fn discover_plugin_yamls(
                 gui_model_ref: None,
             });
         }
-        let _ = found_nexo_or_oraxen;
+
     }
     ce_default_material
 }
@@ -1971,6 +2120,27 @@ fn parse_craftengine_equipments(
     }
 }
 
+/// What is known about the item an extra Oraxen model belongs to: placed furniture is shown with
+/// `oraxen:furniture/<id>` and growth stages or states with `oraxen:[furniture/]<id>/<state>`, `<id>_active` or
+/// `<id>_frame<n>`, all on the material of `<id>`.
+fn oraxen_owner<'a, T>(model_id: &str, by_model: &'a HashMap<String, T>) -> Option<&'a T> {
+    let low = model_id.to_ascii_lowercase();
+    let mut path = low.strip_prefix("oraxen:")?;
+    path = path.strip_prefix("furniture/").unwrap_or(path);
+    let state_of = path
+        .strip_suffix("_active")
+        .or_else(|| path.trim_end_matches(|c: char| c.is_ascii_digit()).strip_suffix("_frame"));
+    if let Some(found) = state_of.and_then(|id| by_model.get(&format!("oraxen:{}", id))) {
+        return Some(found);
+    }
+    loop {
+        if let Some(found) = by_model.get(&format!("oraxen:{}", path)) {
+            return Some(found);
+        }
+        path = path.rsplit_once('/')?.0;
+    }
+}
+
 /// Score plugin item candidates when duplicate IDs exist (e.g. `armor.yml` vs `items.yml`),
 /// preferring exact `model_ref` match, explicit `equipment_asset`, and real non-paper materials.
 fn plugin_candidate_score(p: &DiscoveredItem, target_model_ref: Option<&str>) -> u8 {
@@ -2043,6 +2213,13 @@ fn enrich_items_from_plugin_configs(
     }
 
     for item in pack_items.iter_mut() {
+        // Placed furniture and growth stages of an Oraxen item: its name and material, but never worn like it
+        if let Some(im) = item.item_model.as_deref().filter(|im| !by_item_model.contains_key(&im.to_ascii_lowercase())) {
+            if let Some(owner) = oraxen_owner(im, &by_item_model) {
+                item.display_name = plugin_items[owner[0]].display_name.clone();
+                continue;
+            }
+        }
         let im_candidates = item
             .item_model
             .as_deref()
@@ -2799,6 +2976,10 @@ fn extract_ns_and_subpath(path: &str, marker: &str) -> Option<(String, String)> 
         return None;
     }
     Some((ns.to_ascii_lowercase(), sub.to_string()))
+}
+
+fn yaml_section<'a>(map: &'a serde_yaml::Mapping, key: &str) -> Option<&'a serde_yaml::Mapping> {
+    map.get(serde_yaml::Value::String(key.into())).and_then(|v| v.as_mapping())
 }
 
 fn yaml_str(map: &serde_yaml::Mapping, key: &str) -> Option<String> {

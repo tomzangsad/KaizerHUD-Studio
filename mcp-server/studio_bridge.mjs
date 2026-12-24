@@ -228,7 +228,7 @@ export function normalizeProject(raw) {
         ee.applyOnJoin = ee.remember && !!(e && e.applyOnJoin);
         ee.onActions = Array.isArray(ee.onActions) ? ee.onActions.filter(Boolean) : [];
         ee.offActions = Array.isArray(ee.offActions) ? ee.offActions.filter(Boolean) : [];
-        ee.controlKind = ['slider', 'stepper', 'segmented', 'dropdown', 'switch', 'checkbox', 'picture'].includes(ee.controlKind) ? ee.controlKind : 'slider';
+        ee.controlKind = ['slider', 'stepper', 'segmented', 'dropdown', 'switch', 'checkbox', 'picture', 'sprites'].includes(ee.controlKind) ? ee.controlKind : 'slider';
         ee.varName = String(ee.varName || 'setting').trim() || 'setting';
         ee.defaultValue = String(ee.defaultValue == null ? '' : ee.defaultValue);
         ee.min = num(ee.min, 0);

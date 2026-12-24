@@ -34,7 +34,7 @@ permissions:
     description: Allows typing Hex gradients (&x&R&R&G&G&B&B or &#RRGGBB) in chat.
     default: true
   kaizerui.update:
-    description: Told on join when a newer KaizerCore jar is on GitHub Releases.
+    description: Told when a newer Kaizer plugin is on GitHub Releases (kaizerui.admin is told too, unless this is set to false).
     default: op
   kaizerui.live:
     description: Live Sync tester — sees draft menus (and draft pictures) pushed from KaizerHUD Studio before they are published.

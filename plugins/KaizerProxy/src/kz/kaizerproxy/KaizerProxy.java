@@ -22,8 +22,10 @@ import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Properties;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
@@ -49,7 +51,8 @@ import java.util.concurrent.TimeUnit;
 )
 public final class KaizerProxy {
 
-    static final String VERSION = "1.0.1";
+    /** Only for the @Plugin annotation, which needs a constant: keep it the same as pom.xml. Use {@link #version()}. */
+    static final String VERSION = "1.0.3";
     static final MinecraftChannelIdentifier CHANNEL = MinecraftChannelIdentifier.create("kaizer", "geyser");
     static final int PROTOCOL = 1;
 
@@ -70,6 +73,8 @@ public final class KaizerProxy {
     private GeyserOps geyser;   // null without Geyser on this proxy
     private PackStore packs;
     private ScheduledTask retryTask;
+    private ScheduledTask updateTask;
+    private String announced;
 
     @Inject
     public KaizerProxy(ProxyServer proxy, Logger logger, @DataDirectory Path dataDir) {
@@ -95,15 +100,43 @@ public final class KaizerProxy {
             retryTask = proxy.getScheduler().buildTask(this, () -> geyser.retryPending())
                     .repeat(50, TimeUnit.MILLISECONDS).schedule();
             logger.info("KaizerProxy {} ready: KaizerCore's Bedrock features go through this proxy's Geyser ({} saved Bedrock pack(s)).",
-                    VERSION, packs.count());
+                    version(), packs.count());
         } else {
-            logger.warn("KaizerProxy {}: Geyser is not on this proxy. Install Geyser-Velocity here (KaizerCore needs it for Bedrock players).", VERSION);
+            logger.warn("KaizerProxy {}: Geyser is not on this proxy. Install Geyser-Velocity here (KaizerCore needs it for Bedrock players).", version());
         }
+        // console only; admins in game are told by KaizerCore. Off with -Dkaizerproxy.update-check=false
+        if (!"false".equalsIgnoreCase(System.getProperty("kaizerproxy.update-check"))) {
+            updateTask = proxy.getScheduler().buildTask(this, this::checkUpdate)
+                    .delay(10, TimeUnit.SECONDS).repeat(ReleaseInfo.EVERY_HOURS, TimeUnit.HOURS).schedule();
+        }
+    }
+
+    /** The version in this jar's pom, so it cannot fall behind the real one */
+    static String version() {
+        try (InputStream in = KaizerProxy.class.getResourceAsStream("/META-INF/maven/kz.kaizerproxy/KaizerProxy/pom.properties")) {
+            if (in != null) {
+                Properties p = new Properties();
+                p.load(in);
+                String v = p.getProperty("version");
+                if (v != null && !v.isBlank()) return v;
+            }
+        } catch (IOException ignored) {}
+        return VERSION;
+    }
+
+    private void checkUpdate() {
+        String mine = version();
+        String found = ReleaseInfo.fetch("KaizerProxy/" + mine).get("KaizerProxy");
+        if (!ReleaseInfo.newer(found, mine) || found.equals(announced)) return;
+        announced = found;
+        logger.warn("Update available: KaizerProxy {} (you have {})", found, mine);
+        logger.warn("Please update: {}", ReleaseInfo.PAGE);
     }
 
     @Subscribe
     public void onShutdown(ProxyShutdownEvent e) {
         if (retryTask != null) retryTask.cancel();
+        if (updateTask != null) updateTask.cancel();
     }
 
     @Subscribe
@@ -173,11 +206,12 @@ public final class KaizerProxy {
             DataOutputStream out = new DataOutputStream(bos);
             out.writeByte(PROTOCOL);
             out.writeByte(T_HELLO);
-            out.writeUTF(VERSION);
+            out.writeUTF(version());
             out.writeBoolean(geyser != null);
             List<String> ext = geyser != null ? geyser.extensionNames() : List.of();
             out.writeShort(ext.size());
             for (String s : ext) out.writeUTF(s);
+            out.writeUTF(geyser != null ? geyser.kaizerExtensionVersion() : "");   // KaizerCore up to 1.1.7 does not read it
             server.sendPluginMessage(CHANNEL, bos.toByteArray());
 
             bos = new ByteArrayOutputStream();

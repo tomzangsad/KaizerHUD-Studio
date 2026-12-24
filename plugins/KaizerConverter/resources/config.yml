@@ -4,7 +4,11 @@
 # ==============================================================================
 
 # Do not edit: lets a newer KaizerConverter update this file by itself
-config-version: 4
+config-version: 5
+
+# Tell the console and admins (kaizerconverter.admin) when a newer KaizerConverter is on GitHub Releases.
+# Other players never see it, and nothing is installed by itself. With KaizerCore installed, KaizerCore tells instead.
+update-check: true
 
 # Automatically run an incremental hash-checked scan after server startup (seconds; 0 = manual /kconvert only)
 auto-scan-delay-seconds: 0
@@ -49,6 +53,12 @@ j2b:
   hide-back-cosmetics-fp: true
   # Convert custom item tooltips (kaizer_tooltips.json)
   custom-tooltips: true
+  # Read the data packs in <world>/datapacks (and data packs inside input/ zips) to map custom item models
+  # onto the vanilla item they are really used on
+  datapacks: true
+  # Show dialogs drawn with pictures (data packs, dialog plugins) on Bedrock as they look on Java, and custom
+  # hopper windows. Needs KaizerCore and PacketEvents
+  dialog-ui: true
 
 # Auto-delivery targets
 delivery:

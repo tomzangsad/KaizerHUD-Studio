@@ -10,6 +10,7 @@ import kz.kaizerconverter.model.BbModelConverter;
 import kz.kaizerconverter.pack.PackAssetSource;
 import kz.kaizerconverter.render.IconPackBuilder;
 import kz.kaizerconverter.render.PureJavaIconRenderer;
+import kz.kaizerconverter.util.PackVersion;
 import kz.kaizerconverter.util.ReportWriter;
 
 import java.awt.image.BufferedImage;
@@ -109,6 +110,8 @@ public final class J2BPackBuilder {
     private final PackAssetSource assets;
     private final int iconSize;
     private final J2BOptions options;
+    private DatapackIndex datapack;
+    private boolean dialogUi = true;
 
     public J2BPackBuilder(PackAssetSource assets, int iconSize) {
         this(assets, iconSize, J2BOptions.DEFAULTS);
@@ -118,6 +121,53 @@ public final class J2BPackBuilder {
         this.assets = assets;
         this.iconSize = iconSize;
         this.options = options != null ? options : J2BOptions.DEFAULTS;
+    }
+
+    /** Data packs of the server: the real item behind each custom {@code item_model}. */
+    public J2BPackBuilder withDatapack(DatapackIndex index) {
+        this.datapack = index != null && index.files() > 0 ? index : null;
+        return this;
+    }
+
+    public J2BPackBuilder withDialogUi(boolean on) {
+        this.dialogUi = on;
+        return this;
+    }
+
+    /** One item definition on one vanilla item; {@code base} null = take it from the live server or the name. */
+    private record ItemTarget(String itemId, String base, boolean extra) {}
+
+    /** A data pack may put the same model on several items: each one needs its own mapping. */
+    private List<ItemTarget> itemTargets(Map<String, ServerItemInspector.InspectedItem> liveByModel) {
+        List<ItemTarget> out = new ArrayList<>();
+        for (String id : assets.listClientItemIds()) {
+            DatapackIndex.Item dp = datapack != null ? datapack.get(id) : null;
+            if (dp == null || id.startsWith("minecraft:")) {
+                out.add(new ItemTarget(id, null, false));
+                continue;
+            }
+            List<String> bases = new ArrayList<>();
+            ServerItemInspector.InspectedItem live = liveByModel.get(id);
+            if (live != null) bases.add(live.baseMaterial());
+            for (String b : dp.bases) if (!bases.contains(b)) bases.add(b);
+            for (int i = 0; i < bases.size(); i++) out.add(new ItemTarget(id, bases.get(i), i > 0));
+        }
+        return out;
+    }
+
+    private void reportDatapack(Map<String, ServerItemInspector.InspectedItem> liveByModel, ReportWriter report) {
+        if (datapack == null) return;
+        List<String> missing = new ArrayList<>();
+        int matched = 0;
+        for (String id : DatapackIndex.customItemIds(assets)) {
+            if (datapack.get(id) != null) matched++;
+            else if (!liveByModel.containsKey(id)) missing.add(id);
+        }
+        report.info("Data packs: read " + datapack.files() + " file(s), found the real item behind " + matched + " item model(s).");
+        if (!missing.isEmpty() && matched > 0) {
+            report.warn(missing.size() + " item model(s) are used by no data pack or item plugin, base item guessed: "
+                    + String.join(", ", missing.subList(0, Math.min(20, missing.size()))) + (missing.size() > 20 ? ", ..." : ""));
+        }
     }
 
     public BuildSummary build(
@@ -183,7 +233,9 @@ public final class J2BPackBuilder {
 
         // ──────────────── 1. CUSTOM ITEMS (1.21.4+ client items + live inspected items) ────────────────
         IaArmorIndex iaArmors = IaArmorIndex.scan(pluginsDir);
-        for (String itemId : assets.listClientItemIds()) {
+        reportDatapack(liveByModel, report);
+        for (ItemTarget target : itemTargets(liveByModel)) {
+            String itemId = target.itemId();
             String[] nsKey = PackAssetSource.splitId(itemId);
             // Skip vanilla overrides (handled in CMD step), BetterModel/ModelEngine internal bone items,
             // and internal wardrobe/emote dummy items (player_model / humanoid_equipment).
@@ -201,9 +253,16 @@ public final class J2BPackBuilder {
             JsonObject modelDef = root.getAsJsonObject("model");
 
             ServerItemInspector.InspectedItem live = liveByModel.get(itemId);
+            DatapackIndex.Item dpItem = datapack != null ? datapack.get(itemId) : null;
+            if (dpItem != null && (live == null || target.extra())) {
+                live = new ServerItemInspector.InspectedItem("Datapack", itemId, target.base(), itemId, null,
+                        dpItem.name != null ? dpItem.name : ServerItemInspector.prettifyId(itemId),
+                        null, dpItem.equipmentAsset, true);
+            }
+            if (live == null) live = ServerItemInspector.oraxenOwner(itemId, liveByModel);
             String baseItem = live != null ? live.baseMaterial() : guessBaseItem(itemId, modelDef);
             String displayName = live != null ? live.displayName() : ServerItemInspector.prettifyId(itemId);
-            String kzId = "kz_" + IconPackBuilder.shortHash(itemId);
+            String kzId = "kz_" + IconPackBuilder.shortHash(target.extra() ? itemId + "|" + target.base() : itemId);
             String bedrockId = "kaizer_j2b:" + kzId;
             if (!seenBedrockIds.add(bedrockId)) continue;
 
@@ -823,13 +882,34 @@ public final class J2BPackBuilder {
         tooltips = options.customTooltips() ? TooltipConverter.convert(assets, elytrasArr, zipFiles, report) : 0;
 
         // ──────────────── 5B. AUTO-ALIGNED CHEST GUIs (ui/chest_screen.json from fonts + plugins/ YAMLs) ────────────────
+        // fonts only dialogs use: their glyphs are pictures (5B-2), no Chest GUIs or emojis
+        Set<String> dialogOnlyFonts = new LinkedHashSet<>();
+        if (dialogUi) {
+            dialogOnlyFonts.addAll(DialogFontConverter.fonts(assets, datapack != null ? datapack.namedIds() : Set.of()));
+            if (datapack != null) dialogOnlyFonts.removeAll(datapack.itemIds());
+        }
         if (options.moreRowsChests()) {
-            ChestGuiConverter.convert(assets, pluginsDir, zipFiles, report);
+            ChestGuiConverter.convert(assets, pluginsDir, dialogOnlyFonts, zipFiles, report);
+        }
+
+        // ──────────────── 5B-2. PICTURE DIALOGS (kaizer_dialogs.json) + HOPPER WINDOWS (ui/redstone_screen.json) ────────────────
+        if (dialogUi) {
+            Set<String> named = datapack != null ? datapack.namedIds() : Set.of();
+            int dialogPictures = DialogFontConverter.convert(assets, named, zipFiles);
+            int hopperPictures = datapack != null
+                    ? HopperGuiConverter.convert(assets, datapack.hopperTitles(), datapack.lang(), zipFiles) : 0;
+            if (dialogPictures > 0) {
+                report.info("Picture dialogs: " + dialogPictures + " picture(s). KaizerCore draws the dialogs on Bedrock as the server sends them.");
+            }
+            if (hopperPictures > 0) report.info("Hopper windows: " + hopperPictures + " picture(s) -> ui/redstone_screen.json");
+            if (dialogPictures > 0 || hopperPictures > 0) {
+                DialogFontConverter.addLanguages(DialogFontConverter.languages(assets), zipFiles);
+            }
         }
 
         // ──────────────── 5C. CUSTOM EMOJI / ICON FONTS + BEDROCKHEX V2 RGB GRADIENT SHEETS ────────────────
         if (options.bitmapFonts()) {
-            EmojiFontConverter.convert(assets, zipFiles, report);
+            EmojiFontConverter.convert(assets, dialogOnlyFonts, zipFiles, report);
         }
         if (options.bedrockHex()) {
             BedrockHexGenerator.generate(assets, zipFiles, kaizerCoreDir, report);
@@ -929,6 +1009,13 @@ public final class J2BPackBuilder {
     }
 
     /* ───────────────────── sub-converters ───────────────────── */
+
+    /** Geyser knows a block state only by its properties in alphabetical order; a pack may write them in any order. */
+    private static String sortedState(String state) {
+        String[] props = state.split(",");
+        java.util.Arrays.sort(props, java.util.Comparator.comparing(p -> p.substring(0, Math.max(0, p.indexOf('=')))));
+        return String.join(",", props);
+    }
 
     private int convertCustomBlocks(
             JsonObject geyserBlocks,
@@ -1063,7 +1150,7 @@ public final class J2BPackBuilder {
                     so.add("transformation", tr);
                 }
 
-                stateOverrides.add(ve.getKey(), so);
+                stateOverrides.add(sortedState(ve.getKey()), so);
                 stateCount++;
             }
 
@@ -2171,14 +2258,15 @@ public final class J2BPackBuilder {
     }
 
     private static String guessBaseItem(String itemId, JsonObject modelDef) {
-        String lo = itemId.toLowerCase(Locale.ROOT);
+        // without the namespace: "oraxen" has an "axe" in it
+        String lo = itemId.substring(itemId.indexOf(':') + 1).toLowerCase(Locale.ROOT);
         if (lo.contains("sword") || lo.contains("blade") || lo.contains("katana") || lo.contains("scythe")) return "minecraft:netherite_sword";
         if (lo.contains("pickaxe")) return "minecraft:netherite_pickaxe";
         if (lo.contains("axe")) return "minecraft:netherite_axe";
         if (lo.contains("shovel")) return "minecraft:netherite_shovel";
         if (lo.contains("hoe")) return "minecraft:netherite_hoe";
-        if (lo.contains("bow")) return "minecraft:bow";
         if (lo.contains("crossbow")) return "minecraft:crossbow";
+        if (lo.contains("bow")) return "minecraft:bow";
         if (lo.contains("trident")) return "minecraft:trident";
         if (lo.contains("spear")) return "minecraft:netherite_spear";
         if (lo.contains("shield")) return "minecraft:shield";
@@ -2316,14 +2404,14 @@ public final class J2BPackBuilder {
         hdr.addProperty("name", "KaizerConverter J2B Pack");
         hdr.addProperty("description", "Auto-converted items, 3D models, armor, elytras, blocks & BetterModel entities");
         hdr.addProperty("uuid", hUuid.toString());
-        hdr.add("version", verArray(1, 0, Math.max(1, patchVersion)));
+        hdr.add("version", PackVersion.json(patchVersion));
         hdr.add("min_engine_version", verArray(1, 20, 0));
         root.add("header", hdr);
         JsonArray mods = new JsonArray();
         JsonObject mod = new JsonObject();
         mod.addProperty("type", "resources");
         mod.addProperty("uuid", mUuid.toString());
-        mod.add("version", verArray(1, 0, Math.max(1, patchVersion)));
+        mod.add("version", PackVersion.json(patchVersion));
         mods.add(mod);
         root.add("modules", mods);
         return COMPACT.toJson(root);

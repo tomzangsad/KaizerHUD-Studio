@@ -292,6 +292,7 @@ pub fn run() {
             guistudio::gui_delete_project,
             guistudio::gui_open_projects_folder,
             guistudio::gui_export,
+            j2b::dialog::gui_import_dialogs,
             live_sync::live_request,
             hud_live_bundle,
             updater::get_app_version,

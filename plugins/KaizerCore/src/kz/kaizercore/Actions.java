@@ -182,7 +182,9 @@ public final class Actions {
                     if (eq > 0) {
                         String k = arg.substring(0, eq).trim();
                         String v = plugin.resolveText(p, arg.substring(eq + 1).trim());
-                        plugin.setSessionVar(p.getUniqueId(), k, clampToInput(menu, k, v));
+                        String kept = clampToInput(menu, k, v);
+                        plugin.setSessionVar(p.getUniqueId(), k, kept);
+                        plugin.rememberIfControl(p, menu, k, kept);
                     }
                 }
                 case "toggle" -> {

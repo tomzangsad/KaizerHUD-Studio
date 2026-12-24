@@ -401,6 +401,7 @@
                 ['hoverImage', 'offImage', 'offHoverImage'].forEach(k => { if (el[k] && imgMap[el[k]]) el[k] = imgMap[el[k]]; });
                 if (el.gen) ['pic', 'hoverPic', 'offPic', 'offHoverPic'].forEach(k => { if (el.gen[k] && imgMap[el.gen[k]]) el.gen[k] = imgMap[el.gen[k]]; });
                 if (Array.isArray(el.frames)) el.frames = el.frames.map(f => imgMap[f] || f);
+                if (el.stateImages) Object.keys(el.stateImages).forEach(k => { el.stateImages[k] = imgMap[el.stateImages[k]] || el.stateImages[k]; });
                 if (Array.isArray(el.actions)) el.actions = el.actions.map(rewriteAction);
             });
             p.menus.push(m);

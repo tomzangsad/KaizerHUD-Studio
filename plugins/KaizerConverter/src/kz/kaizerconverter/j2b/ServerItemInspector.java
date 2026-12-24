@@ -222,10 +222,7 @@ public final class ServerItemInspector {
     /** Nexo / Oraxen: a static id list plus an id -> ItemBuilder lookup whose {@code build()} gives the stack. */
     private static void inspectBuilders(String plugin, Method names, Method byId,
                                         List<InspectedItem> out, Tally tally) throws Throwable {
-        Object res = names.invoke(null);
-        if (!(res instanceof Collection<?> col)) return;
-        for (Object idObj : col) {
-            String id = String.valueOf(idObj);
+        for (String id : idList(names.invoke(null))) {
             try {
                 Object builder = byId.invoke(null, id);
                 if (builder == null) continue;
@@ -238,6 +235,19 @@ public final class ServerItemInspector {
                 tally.fail(id, t);
             }
         }
+    }
+
+    /** The ids an item API returned: Nexo gives a Set, Oraxen a {@code String[]}. */
+    public static List<String> idList(Object res) {
+        List<String> ids = new ArrayList<>();
+        if (res instanceof Collection<?> col) {
+            for (Object o : col) ids.add(String.valueOf(o));
+        } else if (res instanceof Object[] arr) {
+            for (Object o : arr) ids.add(String.valueOf(o));
+        } else {
+            throw new IllegalStateException("item id list is " + (res == null ? "null" : res.getClass().getName()));
+        }
+        return ids;
     }
 
     private static void extractFromStack(String srcPlugin, String id, ItemStack stack, List<InspectedItem> out) {
@@ -336,6 +346,27 @@ public final class ServerItemInspector {
             if (it.itemModel() != null) m.putIfAbsent(it.itemModel(), it);
         }
         return m;
+    }
+
+    /**
+     * The item an extra Oraxen model belongs to: placed furniture is shown with {@code oraxen:furniture/<id>} and
+     * growth stages or states with {@code oraxen:[furniture/]<id>/<state>}, {@code <id>_active} or
+     * {@code <id>_frame<n>}, all on the material of {@code <id>}.
+     * Name and material only: such a model is never worn. Null when there is no such item.
+     */
+    public static InspectedItem oraxenOwner(String modelId, Map<String, InspectedItem> byModel) {
+        if (modelId == null || !modelId.startsWith("oraxen:")) return null;
+        String path = modelId.substring(7);
+        if (path.startsWith("furniture/")) path = path.substring(10);
+        InspectedItem owner = byModel.get("oraxen:" + path);
+        if (owner == null) owner = byModel.get("oraxen:" + path.replaceFirst("_(active|frame\\d+)$", ""));
+        while (owner == null && path.lastIndexOf('/') > 0) {
+            path = path.substring(0, path.lastIndexOf('/'));
+            owner = byModel.get("oraxen:" + path);
+        }
+        if (owner == null) return null;
+        return new InspectedItem(owner.sourcePlugin(), owner.pluginItemId(), owner.baseMaterial(), modelId, null,
+                owner.displayName(), null, null, owner.allowOffhand());
     }
 
     public static Map<String, InspectedItem> indexByCmd(List<InspectedItem> items) {

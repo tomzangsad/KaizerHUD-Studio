@@ -17,6 +17,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Comparator;
 import java.util.List;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 
 /**
@@ -44,6 +47,8 @@ public final class KaizerExtension implements Extension {
     private volatile boolean nativeModelsActive = true;
     private volatile boolean customElytrasActive = true;
     private int loadedPacks;
+    private ScheduledExecutorService updates;
+    private volatile String announced;
 
     @Subscribe
     public void onPreInit(GeyserPreInitializeEvent event) {
@@ -173,10 +178,35 @@ public final class KaizerExtension implements Extension {
                     + ", displayEntityActive=" + displayEntityActive
                     + ", siblingExtensions=" + conflicts.detectedNames());
         }
+        // console only; admins in game are told by KaizerCore
+        if (config == null || config.getBoolean("update-check", true)) {
+            stopUpdates();
+            updates = Executors.newSingleThreadScheduledExecutor(r -> {
+                Thread t = new Thread(r, "KaizerExtension update check");
+                t.setDaemon(true);
+                return t;
+            });
+            updates.scheduleWithFixedDelay(this::checkUpdate, 10, TimeUnit.HOURS.toSeconds(ReleaseInfo.EVERY_HOURS), TimeUnit.SECONDS);
+        }
+    }
+
+    private void checkUpdate() {
+        String mine = description().version();
+        String found = ReleaseInfo.fetch("KaizerExtension/" + mine).get("KaizerExtension");
+        if (!ReleaseInfo.newer(found, mine) || found.equals(announced)) return;
+        announced = found;
+        logger().warning("Update available: KaizerExtension " + found + " (you have " + mine + ")");
+        logger().warning("Please update: " + ReleaseInfo.PAGE);
+    }
+
+    private void stopUpdates() {
+        if (updates != null) updates.shutdownNow();
+        updates = null;
     }
 
     @Subscribe
     public void onShutdown(GeyserShutdownEvent event) {
+        stopUpdates();
         logger().info("KaizerExtension shutting down cleanly.");
     }
 }

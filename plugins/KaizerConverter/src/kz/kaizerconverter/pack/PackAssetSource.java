@@ -145,15 +145,78 @@ public final class PackAssetSource implements Closeable {
     }
 
     private final List<Layer> layers = new ArrayList<>();
+    private final List<Path> tempFiles = new ArrayList<>();
     private final Map<String, Optional<JsonObject>> jsonCache = new ConcurrentHashMap<>();
     private volatile Map<String, String> spriteAliases;
 
     public void addZip(Path zipPath) throws IOException {
         if (Files.isRegularFile(zipPath)) {
             ZipLayer root = new ZipLayer(zipPath);
+            if (!root.has("pack.mcmeta") && root.listPrefix("assets/").isEmpty()) {
+                mountInnerPacks(root);
+                List<String> plugin = pluginPackFolders(root);
+                if (!plugin.isEmpty()) {
+                    // one layer per content folder; the last one is added below, like any other pack
+                    for (String folder : plugin) {
+                        layers.add(root);
+                        root = new ZipLayer(root.zipFile(), false, folder);
+                    }
+                } else {
+                    String wrapper = wrapperFolder(root);
+                    if (wrapper != null) {
+                        layers.add(root);
+                        root = new ZipLayer(root.zipFile(), false, wrapper);
+                    }
+                }
+            }
             layers.add(root);
             mountPackOverlays(root, null);
             invalidateCaches();
+        }
+    }
+
+    /** {@code MyPack/} when the whole pack sits in one folder of the zip ({@code MyPack/pack.mcmeta}). */
+    private static String wrapperFolder(ZipLayer root) {
+        String best = null;
+        for (String p : root.listPrefix("")) {
+            if (!p.endsWith("/pack.mcmeta")) continue;
+            String dir = p.substring(0, p.length() - "/pack.mcmeta".length());
+            if (best == null || dir.length() < best.length()) best = dir;
+        }
+        return best;
+    }
+
+    /**
+     * A plugin's content export holds one pack per content folder ({@code .../<name>/resourcepack/assets},
+     * {@code .../<name>/pack/assets}); every one of them counts.
+     */
+    private static List<String> pluginPackFolders(ZipLayer root) {
+        java.util.Set<String> out = new java.util.TreeSet<>();
+        for (String p : root.listPrefix("")) {
+            for (String holder : new String[]{"resourcepack/", "pack/"}) {
+                int at = p.indexOf(holder + "assets/");
+                if (at == 0 || (at > 0 && p.charAt(at - 1) == '/')) out.add(p.substring(0, at + holder.length() - 1));
+            }
+        }
+        return new ArrayList<>(out);
+    }
+
+    /** A download that holds the real packs as zips (data pack + resource pack in one file). */
+    private void mountInnerPacks(ZipLayer root) throws IOException {
+        for (String p : new java.util.TreeSet<>(root.listPrefix(""))) {
+            if (!p.toLowerCase(Locale.ROOT).endsWith(".zip")) continue;
+            byte[] b = root.read(p);
+            if (b == null) continue;
+            Path tmp = Files.createTempFile("kconvert-", ".zip");
+            tempFiles.add(tmp);
+            Files.write(tmp, b);
+            try {
+                ZipLayer inner = new ZipLayer(tmp);
+                layers.add(inner);
+                mountPackOverlays(inner, null);
+            } catch (IOException ignored) {
+                // not a readable zip: leave it out
+            }
         }
     }
 
@@ -240,6 +303,8 @@ public final class PackAssetSource implements Closeable {
         Map<String, String> cached = this.spriteAliases;
         if (cached != null) return cached;
         Map<String, String> map = new LinkedHashMap<>();
+        // {folder, sprite prefix} of "directory" sources that rename what they list
+        List<String[]> dirs = new ArrayList<>();
         // Scan all atlases/*.json across EVERY layer (bottom -> top) so ItemsAdder 4 "ia:641" aliases resolve cleanly
         for (Layer layer : layers) {
             for (String p : layer.listPrefix("assets/")) {
@@ -256,6 +321,12 @@ public final class PackAssetSource implements Closeable {
                         JsonObject so = se.getAsJsonObject();
                         String type = so.has("type") && so.get("type").isJsonPrimitive()
                                 ? so.get("type").getAsString().toLowerCase(Locale.ROOT) : "";
+                        if (type.endsWith("directory") && so.has("source") && so.has("prefix")) {
+                            String folder = so.get("source").getAsString().replaceAll("^/+|/+$", "") + "/";
+                            String prefix = so.get("prefix").getAsString();
+                            if (folder.length() > 1 && !folder.equals(prefix)) dirs.add(new String[]{folder, prefix});
+                            continue;
+                        }
                         if (!type.equals("single") && !type.equals("minecraft:single")) continue;
                         if (!so.has("sprite") || !so.has("resource")) continue;
                         String sprite = canonicalTexRef(so.get("sprite").getAsString());
@@ -265,6 +336,20 @@ public final class PackAssetSource implements Closeable {
                         }
                     }
                 } catch (Throwable ignored) {}
+            }
+        }
+        if (!dirs.isEmpty()) {
+            for (String p : listAll("assets/")) {
+                int at = p.indexOf("/textures/");
+                if (at < 8 || !p.endsWith(".png")) continue;
+                String ns = p.substring(7, at), tex = p.substring(at + 10, p.length() - 4);
+                for (String[] d : dirs) {
+                    if (!tex.startsWith(d[0])) continue;
+                    String sprite = canonicalTexRef(ns + ":" + d[1] + tex.substring(d[0].length()));
+                    String[] own = splitId(sprite);
+                    if (exists("assets/" + own[0] + "/textures/" + own[1] + ".png")) continue;
+                    map.putIfAbsent(sprite, canonicalTexRef(ns + ":" + tex));
+                }
             }
         }
         this.spriteAliases = map;
@@ -332,11 +417,34 @@ public final class PackAssetSource implements Closeable {
         for (int i = layers.size() - 1; i >= 0; i--) {
             if (layers.get(i).has(n)) {
                 try {
-                    return layers.get(i).read(n);
+                    byte[] b = layers.get(i).read(n);
+                    if (b != null && n.toLowerCase(Locale.ROOT).endsWith(".png")) repairPngChecksums(b);
+                    return b;
                 } catch (IOException ignored) {}
             }
         }
         return null;
+    }
+
+    /**
+     * The game loads a PNG whatever its chunk checksums say, and some packs ship wrong ones. Many PNGs are copied into
+     * the Bedrock pack as they are, so the checksums are written again (same as the desktop app).
+     */
+    static void repairPngChecksums(byte[] data) {
+        if (data.length < 8 || (data[0] & 0xff) != 0x89 || data[1] != 'P' || data[2] != 'N' || data[3] != 'G') return;
+        java.nio.ByteBuffer buf = java.nio.ByteBuffer.wrap(data);
+        java.util.zip.CRC32 crc = new java.util.zip.CRC32();
+        int at = 8;
+        while (at + 12 <= data.length) {
+            int len = buf.getInt(at);
+            if (len < 0 || len > data.length - at - 12) return;
+            int end = at + 8 + len;
+            crc.reset();
+            crc.update(data, at + 4, len + 4);
+            buf.putInt(end, (int) crc.getValue());
+            if (data[at + 4] == 'I' && data[at + 5] == 'E' && data[at + 6] == 'N' && data[at + 7] == 'D') return;
+            at = end + 4;
+        }
     }
 
     public Optional<JsonObject> readJson(String path) {
@@ -458,5 +566,9 @@ public final class PackAssetSource implements Closeable {
             try { l.close(); } catch (IOException ignored) {}
         }
         layers.clear();
+        for (Path t : tempFiles) {
+            try { Files.deleteIfExists(t); } catch (IOException ignored) {}
+        }
+        tempFiles.clear();
     }
 }

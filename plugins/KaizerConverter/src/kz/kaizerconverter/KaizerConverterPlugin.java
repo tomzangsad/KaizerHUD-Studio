@@ -5,6 +5,8 @@ import kz.kaizerconverter.deliver.DeliveryManager;
 import kz.kaizerconverter.dialogue.LuxDialogueConverter;
 import kz.kaizerconverter.hud.BetterHudConverter;
 import kz.kaizerconverter.j2b.ConfigItemReader;
+import kz.kaizerconverter.j2b.DatapackIndex;
+import kz.kaizerconverter.j2b.DialogFontConverter;
 import kz.kaizerconverter.j2b.J2BPackBuilder;
 import kz.kaizerconverter.j2b.ServerItemInspector;
 import kz.kaizerconverter.pack.PackAssetSource;
@@ -12,6 +14,7 @@ import kz.kaizerconverter.render.IconPackBuilder;
 import kz.kaizerconverter.scan.HashCache;
 import kz.kaizerconverter.scan.SourceScanner;
 import kz.kaizerconverter.util.ConfigUpgrade;
+import kz.kaizerconverter.util.PackVersion;
 import kz.kaizerconverter.util.ReportWriter;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
@@ -29,7 +32,6 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * KaizerConverter — Zero-PC Server-Side Auto-Converter & Headless 2D/3D Icon Renderer.
@@ -49,7 +51,6 @@ public final class KaizerConverterPlugin extends JavaPlugin {
     private BackupManager backupManager;
 
     private final AtomicBoolean busy = new AtomicBoolean(false);
-    private final AtomicInteger packVersionCounter = new AtomicInteger(1);
     private final Map<String, PendingConfirm> pendingConfirms = new ConcurrentHashMap<>();
 
     @Override
@@ -91,6 +92,8 @@ public final class KaizerConverterPlugin extends JavaPlugin {
             pc.setTabCompleter(cmd);
         }
 
+        kz.kaizerconverter.util.UpdateCheck.start(this);
+
         int autoDelay = getConfig().getInt("auto-scan-delay-seconds", 0);
         if (autoDelay > 0) {
             Sched.globalLater(this, autoDelay * 20L, () -> runConversion(Bukkit.getConsoleSender(), "all", false, true));
@@ -108,7 +111,17 @@ public final class KaizerConverterPlugin extends JavaPlugin {
 
     public SourceScanner createScanner() {
         List<String> extra = getConfig().getStringList("extra-packs");
-        return new SourceScanner(pluginsDir, inputDir, extra);
+        return new SourceScanner(pluginsDir, inputDir, extra, getConfig().getBoolean("j2b.datapacks", true) ? datapacksDir() : null);
+    }
+
+    /** {@code <main world>/datapacks}: the only folder the server loads data packs from. */
+    private static Path datapacksDir() {
+        try {
+            if (Bukkit.getWorlds().isEmpty()) return null;
+            return Bukkit.getWorldContainer().toPath().resolve(Bukkit.getWorlds().get(0).getName()).resolve("datapacks");
+        } catch (Throwable t) {
+            return null;
+        }
     }
 
     public HashCache hashCache() { return hashCache; }
@@ -226,6 +239,7 @@ public final class KaizerConverterPlugin extends JavaPlugin {
         Sched.async(this, () -> {
             ReportWriter report = new ReportWriter("KaizerConverter v" + getDescription().getVersion() + " Run Report");
             try {
+                if (doJ2b || doIconsOnly) waitForPacks(sender, report);
                 SourceScanner.ScanResult scan = createScanner().scan();
                 List<ServerItemInspector.InspectedItem> liveItems = doJ2b
                         ? withConfigFallback(liveScan, report)
@@ -234,6 +248,7 @@ public final class KaizerConverterPlugin extends JavaPlugin {
                         + ", live server items: " + liveScan.items().size()
                         + (liveItems.size() > liveScan.items().size()
                             ? " (+" + (liveItems.size() - liveScan.items().size()) + " from item configs)" : "")
+                        + ", data packs: " + scan.datapacks().size()
                         + ", .bbmodel files: " + scan.bbmodelCount()
                         + ", LuxDialogues: " + scan.hasLuxDialogues()
                         + ", BetterHud: " + scan.hasBetterHud());
@@ -242,6 +257,8 @@ public final class KaizerConverterPlugin extends JavaPlugin {
                 // The icon size is part of both hashes, so changing icon-size rebuilds without /kconvert force
                 String j2bHash = scan.moduleHashes().getOrDefault("j2b", "")
                         + "|" + (doModels ? scan.moduleHashes().getOrDefault("models", "") : "")
+                        + "|dp" + scan.moduleHashes().getOrDefault("datapacks", "")
+                        + "|dlg" + getConfig().getBoolean("j2b.dialog-ui", true)
                         + "|icon" + iconSize
                         + "|opts:" + j2bOpts.cacheKey();
                 String iconsHash = iconsHash(scan, iconSize);
@@ -277,6 +294,7 @@ public final class KaizerConverterPlugin extends JavaPlugin {
                 Path stagedJ2bPack = null, stagedItemMap = null, stagedBlockMap = null;
                 int stagedJ2bAssets = 0;
                 J2BPackBuilder.BuildSummary j2bSum = null;
+                Map<String, com.google.gson.JsonObject> languages = Map.of();
 
                 Path stagedIconsPack = null;
                 IconPackBuilder.BuildSummary iconsSum = null;
@@ -310,6 +328,12 @@ public final class KaizerConverterPlugin extends JavaPlugin {
                         try (PackAssetSource source = new PackAssetSource()) {
                             source.addDetected(scan.resourcePacks());
                             J2BPackBuilder builder = new J2BPackBuilder(source, iconSize, j2bOpts);
+                            builder.withDialogUi(getConfig().getBoolean("j2b.dialog-ui", true));
+                            languages = DialogFontConverter.languages(source);
+                            if (getConfig().getBoolean("j2b.datapacks", true)) {
+                                builder.withDatapack(DatapackIndex.build(
+                                        scan.datapackSources(), source, DatapackIndex.customItemIds(source)));
+                            }
                             int ver = nextPackVersion(pluginsDir, "kaizerj2b.mcpack");
                             Path kcDir = pluginsDir.resolve("KaizerCore");
                             j2bSum = builder.build(
@@ -416,6 +440,8 @@ public final class KaizerConverterPlugin extends JavaPlugin {
                     DeliveryManager.DeliveryReport dr = delivery.deliverMcpack("geyserpack:kaizerj2b", outPack, report);
                     delivery.deliverMapping(outItem, report);
                     delivery.deliverMapping(outBlock, report);
+                    int langs = delivery.deliverLanguages(languages, report);
+                    if (langs > 0) msg(sender, "  [OK] Geyser: custom translations in " + langs + " language(s)", NamedTextColor.GREEN);
                     restartNeeded |= dr.restartRecommended() || dr.queuedForProxy();
                     msg(sender, "  [OK] J2B: " + (j2bSum.items2D() + j2bSum.items3D()) + " items ("
                             + j2bSum.items3D() + " 3D), " + j2bSum.armors() + " armors, " + j2bSum.elytras()
@@ -616,6 +642,36 @@ public final class KaizerConverterPlugin extends JavaPlugin {
         }
     }
 
+    private static final int PACK_WAIT_SECONDS = 240;
+
+    /**
+     * Item plugins rebuild their resource pack in the background after a start or reload. Waits for a pack that is
+     * still being written (async thread only), then goes on with what is there and says so.
+     */
+    private void waitForPacks(CommandSender sender, ReportWriter report) throws InterruptedException {
+        long end = System.currentTimeMillis() + PACK_WAIT_SECONDS * 1000L;
+        boolean told = false;
+        while (true) {
+            List<String> building = SourceScanner.unfinishedPacks(pluginsDir);
+            building.removeIf(name -> !Bukkit.getPluginManager().isPluginEnabled(name));
+            if (building.isEmpty() || !isEnabled()) return;
+            String names = String.join(", ", building);
+            if (System.currentTimeMillis() >= end) {
+                String text = names + ": the resource pack is still not ready, its items are missing from this conversion."
+                        + " Run /kconvert force when the plugin has finished building it.";
+                msg(sender, "  [WARN] " + text, NamedTextColor.RED);
+                report.warn(text);
+                return;
+            }
+            if (!told) {
+                msg(sender, "  [WAIT] " + names + " is still building its resource pack, waiting for it (up to "
+                        + PACK_WAIT_SECONDS / 60 + " min)...", NamedTextColor.YELLOW);
+                told = true;
+            }
+            Thread.sleep(2000L);
+        }
+    }
+
     /**
      * Live items plus whatever the Nexo / Oraxen item configs add that the live read missed, with a report
      * warning for every item plugin that is installed but gave back nothing or threw on some items.
@@ -626,8 +682,8 @@ public final class KaizerConverterPlugin extends JavaPlugin {
             if (s.apiError() != null) {
                 report.warn(s.plugin() + " is installed but its item API failed: " + s.apiError());
             } else if (s.read() == 0 && s.failed() == 0) {
-                report.warn(s.plugin() + " is installed but returned 0 items. It may still have been loading:"
-                        + " run /kconvert force again once the server has fully started.");
+                report.warn(s.plugin() + " is installed but returned 0 items (none configured, or still loading:"
+                        + " then run /kconvert force again once the server has fully started).");
             }
             if (s.failed() > 0) {
                 report.warn(s.failed() + " " + s.plugin() + " item(s) could not be read and were skipped (first: "
@@ -656,8 +712,8 @@ public final class KaizerConverterPlugin extends JavaPlugin {
     }
 
     /**
-     * Reads the current patch version from an existing deployed {@code .mcpack}'s {@code manifest.json}
-     * and returns {@code existing + 1} so Bedrock clients never stay stuck on a stale cached pack version across restarts.
+     * A version above the deployed {@code .mcpack}'s, and unlike any other server's ({@link PackVersion}), so Bedrock
+     * clients never stay stuck on a stale cached pack.
      */
     private int nextPackVersion(Path pluginsDir, String mcpackFileName) {
         int existing = 0;
@@ -674,16 +730,11 @@ public final class KaizerConverterPlugin extends JavaPlugin {
                 String raw = new String(zf.getInputStream(me).readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
                 com.google.gson.JsonObject m = com.google.gson.JsonParser.parseString(raw).getAsJsonObject();
                 if (m.has("header") && m.get("header").isJsonObject()) {
-                    com.google.gson.JsonArray v = m.getAsJsonObject("header").getAsJsonArray("version");
-                    if (v != null && v.size() >= 3) {
-                        existing = Math.max(existing, v.get(2).getAsInt());
-                    }
+                    existing = Math.max(existing, PackVersion.read(m.getAsJsonObject("header").getAsJsonArray("version")));
                 }
             } catch (Throwable ignored) {}
         }
-        int next = Math.max(existing + 1, packVersionCounter.getAndIncrement());
-        packVersionCounter.set(next + 1);
-        return next;
+        return PackVersion.next(existing, System.currentTimeMillis());
     }
 
     private void msg(CommandSender sender, String text, NamedTextColor color) {

@@ -6,6 +6,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import kz.kaizerconverter.pack.PackAssetSource;
+import kz.kaizerconverter.util.PackVersion;
 import kz.kaizerconverter.util.ReportWriter;
 
 import java.io.IOException;
@@ -183,14 +184,14 @@ public final class IconPackBuilder {
         hdr.addProperty("name", "KaizerConverter Icons");
         hdr.addProperty("description", "Auto-rendered 2D/3D custom item icons (Zero-PC server-side)");
         hdr.addProperty("uuid", hUuid.toString());
-        hdr.add("version", verArray(1, 0, Math.max(1, patchVersion)));
+        hdr.add("version", PackVersion.json(patchVersion));
         hdr.add("min_engine_version", verArray(1, 20, 0));
         root.add("header", hdr);
         JsonArray mods = new JsonArray();
         JsonObject mod = new JsonObject();
         mod.addProperty("type", "resources");
         mod.addProperty("uuid", mUuid.toString());
-        mod.add("version", verArray(1, 0, Math.max(1, patchVersion)));
+        mod.add("version", PackVersion.json(patchVersion));
         mods.add(mod);
         root.add("modules", mods);
         return GSON.toJson(root);

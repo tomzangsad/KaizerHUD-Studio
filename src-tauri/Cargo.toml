@@ -1,6 +1,6 @@
 [package]
 name = "kaizerhud"
-version = "1.2.8"
+version = "1.2.9"
 description = "KaizerMC HUD Maker - Bedrock JSON UI HUD generator"
 license = "GPL-3.0-only"
 edition = "2021"
@@ -26,6 +26,8 @@ base64 = "0.22"
 image = { version = "0.25", default-features = false, features = ["png"] }
 # Same version `image` already uses: direct access for lossless palette (indexed) PNG output
 png = "0.18"
+# Already in the tree through `zip`/`png`: rewrites the chunk checksums of pack PNGs
+crc32fast = "1"
 chrono = "0.4"
 serde_yaml = "0.9"
 

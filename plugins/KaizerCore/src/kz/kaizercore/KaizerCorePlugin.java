@@ -77,6 +77,7 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
     private BedrockModelBridge modelBridge;
     private BedrockElytraBridge elytraBridge;
     private BedrockTooltipBridge tooltipBridge;
+    private BedrockDialogBridge dialogBridge;
     private ProxyLink proxyLink;
     private BedrockHex bedrockHex;
     private AuctionHook auctionHook;
@@ -219,6 +220,8 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
                 elytraBridge.start();
                 tooltipBridge = new BedrockTooltipBridge(this);
                 tooltipBridge.start();
+                dialogBridge = new BedrockDialogBridge(this);
+                dialogBridge.start();
             }
             if (bedrock.available() && CameraHook.available()) {
                 tridentFix = new BedrockTridentFix(this);
@@ -335,6 +338,7 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
         if (modelBridge != null) { modelBridge.stop(); modelBridge = null; }
         if (elytraBridge != null) { elytraBridge.stop(); elytraBridge = null; }
         if (tooltipBridge != null) { tooltipBridge.stop(); tooltipBridge = null; }
+        if (dialogBridge != null) { dialogBridge.stop(); dialogBridge = null; }
         if (bedrockHex != null) { bedrockHex.stop(); bedrockHex = null; }
         if (proxyLink != null) { proxyLink.stop(); proxyLink = null; }
         CameraHook.shutdown();
@@ -397,6 +401,7 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
         if (auctionHook != null) auctionHook.resetProbe();
         if (customIcons != null) customIcons.reload();
         if (tooltipBridge != null) tooltipBridge.reload();
+        if (dialogBridge != null) dialogBridge.reload();
         if (dialogueManager != null) dialogueManager.reload();
         if (addonManager != null) addonManager.notifySoftReload();
         if (!cfgBedrockDynamicHud && bedrockHud != null) bedrockHud.closeAll();
@@ -550,6 +555,11 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
     DialogueManager dialogueManager() { return dialogueManager; }
 
     BedrockHex bedrockHex() { return bedrockHex; }
+
+    /** Translations of the Java packs, or null without Geyser */
+    BedrockLang bedrockLang() { return dialogBridge == null ? null : dialogBridge.lang(); }
+
+    boolean canSendBedrockForms() { return cfgBedrockDynamicHud && bedrock != null && bedrock.canSendForms(); }
 
     AuctionHook auctions() { return auctionHook; }
 
@@ -842,6 +852,20 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
         if (p == null || e == null || e.varName == null || e.varName.isEmpty()) return;
         setSessionVar(p.getUniqueId(), e.varName, value);
         if (e.controlRemember) p.getPersistentDataContainer().set(choiceKey(e.varName), PersistentDataType.STRING, value);
+    }
+
+    /** A {@code set:} action on a variable a "remember" control of the same GUI set shows is kept like a click on it. */
+    void rememberIfControl(Player p, MenuDef menu, String varName, String value) {
+        if (p == null || menu == null || value == null) return;
+        for (MenuDef m : menus.values()) {
+            if (!java.util.Objects.equals(m.set(), menu.set())) continue;
+            for (MenuDef.Element e : m.elements) {
+                if (e.type == MenuDef.Type.CONTROL && e.controlRemember && varName.equals(e.varName)) {
+                    p.getPersistentDataContainer().set(choiceKey(varName), PersistentDataType.STRING, value);
+                    return;
+                }
+            }
+        }
     }
 
     /** Kept choices marked "apply on join" run their actions again (a relog or a death undoes effects, own time and weather). */

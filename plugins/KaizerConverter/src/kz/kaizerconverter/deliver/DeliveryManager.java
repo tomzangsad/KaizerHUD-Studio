@@ -141,6 +141,32 @@ public final class DeliveryManager implements Listener {
         return ok;
     }
 
+    /**
+     * Writes custom translations into Geyser's {@code locales/overrides/<code>.json}, so item names and texts that are
+     * only a translation key read right on Bedrock. Keys an admin added there stay. Returns the languages written.
+     */
+    public int deliverLanguages(Map<String, com.google.gson.JsonObject> langs, ReportWriter report) {
+        if (langs.isEmpty() || !plugin.getConfig().getBoolean("delivery.geyser-spigot", true) || !isStandaloneGeyserLoaded()) return 0;
+        Path dir = pluginsDir.resolve("Geyser-Spigot").resolve("locales").resolve("overrides");
+        int n = 0;
+        for (Map.Entry<String, com.google.gson.JsonObject> e : langs.entrySet()) {
+            Path f = dir.resolve(e.getKey() + ".json");
+            try {
+                com.google.gson.JsonObject all = new com.google.gson.JsonObject();
+                if (Files.isRegularFile(f)) {
+                    all = com.google.gson.JsonParser.parseString(Files.readString(f)).getAsJsonObject();
+                }
+                for (Map.Entry<String, com.google.gson.JsonElement> t : e.getValue().entrySet()) all.add(t.getKey(), t.getValue());
+                Files.createDirectories(dir);
+                Files.writeString(f, new com.google.gson.GsonBuilder().disableHtmlEscaping().setPrettyPrinting().create().toJson(all));
+                n++;
+            } catch (Exception ex) {
+                if (report != null) report.warn("Geyser translations " + f.getFileName() + " not written: " + ex.getMessage());
+            }
+        }
+        return n;
+    }
+
     /** Triggers a gentle KaizerCore reload on the global thread so new icons/configs activate. */
     public void reloadKaizerCoreIfConfigured() {
         if (!plugin.getConfig().getBoolean("delivery.reload-kaizercore", true)) return;

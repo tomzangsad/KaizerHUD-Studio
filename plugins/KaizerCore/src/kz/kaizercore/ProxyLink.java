@@ -57,6 +57,8 @@ final class ProxyLink implements PluginMessageListener {
     private volatile boolean hello;
     private volatile boolean geyserOnProxy;
     private volatile List<String> extensions = List.of();
+    private volatile String proxyVersion;
+    private volatile String extensionVersion;
     private final Set<UUID> bedrock = ConcurrentHashMap.newKeySet();
     /** viewer -> encoded ops waiting for the next flush */
     private final Map<UUID, ByteArrayOutputStream> pending = new ConcurrentHashMap<>();
@@ -120,6 +122,18 @@ final class ProxyLink implements PluginMessageListener {
     static List<String> extensions() {
         ProxyLink l = instance;
         return l == null ? List.of() : l.extensions;
+    }
+
+    /** KaizerProxy's version, or null before it said hello */
+    static String proxyVersion() {
+        ProxyLink l = instance;
+        return l == null ? null : l.proxyVersion;
+    }
+
+    /** Version of KaizerExtension on the proxy's Geyser, or null (not there, or a KaizerProxy that does not tell) */
+    static String extensionVersion() {
+        ProxyLink l = instance;
+        return l == null ? null : l.extensionVersion;
     }
 
     /* ───────────── entity properties ───────────── */
@@ -432,6 +446,11 @@ final class ProxyLink implements PluginMessageListener {
                 List<String> ext = new ArrayList<>(n);
                 for (int i = 0; i < n; i++) ext.add(in.readUTF().toLowerCase(java.util.Locale.ROOT));
                 extensions = List.copyOf(ext);
+                proxyVersion = version;
+                if (in.available() > 0) {   // KaizerProxy up to 1.0.2 ends here
+                    String v = in.readUTF();
+                    extensionVersion = v.isEmpty() ? null : v;
+                }
                 boolean first = !hello;
                 hello = true;
                 if (first) {

@@ -21,6 +21,8 @@ import java.util.stream.Stream;
  * {@link ServerItemInspector} gets from the running plugin: base material, item_model, custom_model_data
  * and equippable slot/asset. Used when the live read comes back empty or partial (the plugin threw on an
  * item, or had not finished loading), so items keep their real base material instead of a name guess.
+ * Oraxen writes its sections in lower case since it migrates old configs ({@code pack:}, {@code components:},
+ * {@code name:}); both spellings are read.
  * Mirrors the Desktop app's Nexo/Oraxen YAML parser ({@code src-tauri/src/j2b/parsers.rs}).
  */
 public final class ConfigItemReader {
@@ -103,7 +105,7 @@ public final class ConfigItemReader {
 
     static ServerItemInspector.InspectedItem parseItem(String plugin, String namespace, String id,
                                                         ConfigurationSection item) {
-        ConfigurationSection pack = item.getConfigurationSection("Pack");
+        ConfigurationSection pack = section(item, "Pack");
         if (pack == null) return null;
         String material = item.getString("material", "PAPER").trim().toLowerCase(Locale.ROOT);
         if (material.isEmpty()) material = "paper";
@@ -111,11 +113,11 @@ public final class ConfigItemReader {
 
         Integer cmd = pack.isInt("custom_model_data") ? Integer.valueOf(pack.getInt("custom_model_data")) : null;
 
-        ConfigurationSection comps = item.getConfigurationSection("Components");
+        ConfigurationSection comps = section(item, "Components");
         String itemModel = comps != null ? lower(comps.getString("item_model")) : null;
-        // Nexo gives every item an item_model of nexo:<id>; Oraxen only when the config sets one.
-        if (itemModel == null && "nexo".equals(namespace)) itemModel = namespace + ":" + id.toLowerCase(Locale.ROOT);
-        if (itemModel == null && cmd == null) return null;
+        // Nexo and Oraxen give every item an item_model of <namespace>:<id> (Oraxen on 1.21.4+; older packs have no
+        // such model and are matched by custom_model_data).
+        if (itemModel == null) itemModel = namespace + ":" + id.toLowerCase(Locale.ROOT);
 
         String slot = null;
         String asset = null;
@@ -131,11 +133,18 @@ public final class ConfigItemReader {
             else if (baseMat.endsWith("_boots")) slot = "feet";
         }
 
-        String name = firstNonBlank(item.getString("itemname"), item.getString("customname"), item.getString("displayname"));
+        String name = firstNonBlank(item.getString("itemname"), item.getString("customname"),
+                item.getString("displayname"), item.getString("name"));
         String displayName = name != null ? stripFormatting(name) : "";
         if (displayName.isBlank()) displayName = ServerItemInspector.prettifyId(id);
 
         return new ServerItemInspector.InspectedItem(plugin, id, baseMat, itemModel, cmd, displayName, slot, asset, true);
+    }
+
+    /** {@code Pack:} or {@code pack:} */
+    private static ConfigurationSection section(ConfigurationSection item, String name) {
+        ConfigurationSection s = item.getConfigurationSection(name);
+        return s != null ? s : item.getConfigurationSection(name.toLowerCase(Locale.ROOT));
     }
 
     private static String normalizeSlot(String raw) {

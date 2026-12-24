@@ -1,4 +1,4 @@
-# KaizerConverter — Zero-PC Server-Side Auto-Converter (`KaizerConverter-1.0.5.jar`)
+# KaizerConverter — Zero-PC Server-Side Auto-Converter (`KaizerConverter-1.0.6.jar`)
 
 [English](#english) · [ภาษาไทย](#ภาษาไทย)
 
@@ -19,6 +19,7 @@ It scans your server's `plugins/` folder, detects what you already have installe
 | **J2B Pack & Headless 3D Icons** | **CraftEngine**, **ItemsAdder**, **Nexo**, **Oraxen**, or any `.zip` in `plugins/KaizerConverter/input/` | `kaizerj2b.mcpack` + `geyser_item_mappings.json` + `geyser_block_mappings.json` |
 | **3D Entity Models** | **BetterModel** (`models/*.bbmodel`), **ModelEngine 4** (`blueprints/*.bbmodel`) | Single-entity Bedrock `kaizer_meg:*` models + `kaizer_models.json` inside `kaizerj2b.mcpack` |
 | **UI, Fonts, Tooltips & RGB** | Java fonts, chest GUI overlays, plugin YAMLs | Auto-aligned `ui/chest_screen.json`, Custom Tooltips (`kaizer_tooltips.json` + `ui/ui_common.json`), Emoji/Icon font sheets, and **BedrockHex V2** (`bedrockhex.json` + `font/glyph_*.png`) |
+| **Data Packs & Picture Dialogs** | `<world>/datapacks`, data packs inside `input/` zips, and dialog plugins (RP Engine, Dialog Engine) | Custom item models on the vanilla item they are really used on, `kaizer_dialogs.json` (dialogs drawn on Bedrock by `KaizerCore`, needs PacketEvents) and custom hopper windows. Turn off with `j2b.datapacks` / `j2b.dialog-ui` |
 | **NPC Dialogues** | **LuxDialogues** (`plugins/LuxDialogues/Dialogues/`) | `plugins/KaizerCore/dialogues/*.yml` + `KaizerDialogue_kzdlg.mcpack` |
 | **Universal HUD Engine** | **BetterHud**, **MythicHUD**, **HappyHUD** | `plugins/KaizerCore/hud/hud.yml` + `custom_hud.mcpack` (vanilla + unlimited custom RPG bars, 4 fill directions, flipbook strips, 9-slot custom hotbar, mobile inventory button, 3D player head) |
 

@@ -86,6 +86,15 @@ pub struct GlyphSheetPreview {
     pub data_url: String,
 }
 
+/// Bedrock wants pack paths under 80 characters.
+fn short_id(id: &str) -> String {
+    if id.len() <= 40 {
+        return id.to_string();
+    }
+    let hash = id.bytes().fold(0x811c9dc5u32, |h, b| (h ^ b as u32).wrapping_mul(0x01000193));
+    format!("{}_{:08x}", &id[..31], hash)
+}
+
 /// Build a complete, clean Bedrock `ui/chest_screen.json` (`namespace: "chest"`)
 /// containing all configured `small_chest` (9/18/27) and `large_chest` (36/45/54) custom overlays.
 pub fn build_chest_screen_json(entries: &[ChestGuiEntry]) -> (Value, Vec<(String, Vec<u8>)>) {
@@ -104,7 +113,7 @@ pub fn build_chest_screen_json(entries: &[ChestGuiEntry]) -> (Value, Vec<(String
         if entry.symbol.is_empty() {
             continue;
         }
-        let mut ctrl_id = format!("kz_gui_{}", sanitize_id(&entry.id));
+        let mut ctrl_id = format!("kz_gui_{}", short_id(&sanitize_id(&entry.id)));
         if !seen_ids.insert(ctrl_id.clone()) {
             ctrl_id = format!("{}_{}", ctrl_id, idx);
             seen_ids.insert(ctrl_id.clone());
@@ -771,7 +780,9 @@ fn walk_menu_yaml(
     }
 }
 
+/// With both a size and rows the larger one is the window: Oraxen's `slots: 45` are the items on a 6-row page.
 fn detect_slots_from_mapping(map: &serde_yaml::Mapping) -> Option<u32> {
+    let mut size = None;
     if let Some(inv_ty) = map
         .get(serde_yaml::Value::String("inventory_type".into()))
         .or_else(|| map.get(serde_yaml::Value::String("inventory-type".into())))
@@ -789,7 +800,8 @@ fn detect_slots_from_mapping(map: &serde_yaml::Mapping) -> Option<u32> {
         {
             let s = sz as u32;
             if matches!(s, 5 | 9 | 18 | 27 | 36 | 45 | 54) {
-                return Some(s);
+                size = Some(s);
+                break;
             }
         }
     }
@@ -800,11 +812,11 @@ fn detect_slots_from_mapping(map: &serde_yaml::Mapping) -> Option<u32> {
         {
             let r = rows as u32;
             if (1..=6).contains(&r) {
-                return Some(r * 9);
+                return Some(size.unwrap_or(0).max(r * 9));
             }
         }
     }
-    None
+    size
 }
 
 /// Parse a Java menu title string and find `(codepoint, Option<shift_x>)` for every GUI glyph referenced inside it.
@@ -939,4 +951,19 @@ pub fn parse_title_glyph_shifts(
     }
 
     results
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn window_size_prefers_the_larger_of_size_and_rows() {
+        let slots = |yml: &str| detect_slots_from_mapping(&serde_yaml::from_str(yml).unwrap());
+        assert_eq!(slots("rows: 6\nslots: 45"), Some(54));
+        assert_eq!(slots("size: 54\nrows: 3"), Some(54));
+        assert_eq!(slots("slots: 45"), Some(45));
+        assert_eq!(slots("rows: 3"), Some(27));
+        assert_eq!(slots("title: x"), None);
+    }
 }

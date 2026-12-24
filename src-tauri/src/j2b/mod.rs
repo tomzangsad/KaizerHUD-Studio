@@ -17,7 +17,11 @@ pub mod attachable;
 pub mod bbmodel;
 pub mod bedrock_hex;
 pub mod chest_gui;
+pub mod datapack;
+pub mod dialog;
+pub mod fontset;
 pub mod geometry;
+pub mod hopper_gui;
 pub mod mappings;
 pub mod model;
 pub mod pack;
@@ -95,6 +99,8 @@ struct ActiveSession {
     tooltips: tooltip::TooltipConfig,
     /// Java default-font art & shift glyphs used by the tooltip builder
     tooltip_fonts: BTreeMap<u32, tooltip::FontGlyph>,
+    /// Pictures data packs draw on hopper windows through the title
+    hopper_art: Vec<hopper_gui::HopperArt>,
     /// Auto-detected `.bbmodel` files (e.g. `ModelEngine/blueprints/*.bbmodel`, `BetterModel/models/*.bbmodel`)
     bbmodels: Vec<(String, Vec<u8>)>,
     /// Latest compiled 16x16 `font/glyph_XX.png` sheets for previewing
@@ -367,12 +373,18 @@ fn run_scan(
     }
     discovery.items = valid_items;
     emit_progress(app, 82, "Scanning bitmap fonts, emojis & Chest GUI images…");
-    let mut glyphs = extract_font_glyphs(&vfs, &mut discovery.diagnostics);
+    let mut glyphs = extract_font_glyphs(&vfs, &dialog::dialog_only_fonts(&vfs), &mut discovery.diagnostics);
     emit_progress(app, 88, format!("Extracted {} font glyphs — reading space offsets…", glyphs.len()));
     let space_advances = extract_space_advances(&vfs);
     let vfs_yamls = collect_vfs_yamls(&vfs);
     let tooltip_fonts = tooltip::scan_fonts(&vfs, &vfs_yamls);
-    let tooltips = tooltip::auto_config(&tooltip_fonts, &space_advances, &vfs_yamls);
+    let mut tooltips = tooltip::auto_config(&tooltip_fonts, &space_advances, &vfs_yamls);
+    let hopper_art = hopper_gui::find(&vfs, &dialog::english(&vfs));
+    let title_cps = hopper_gui::codepoints(&hopper_art);
+    if tooltips.parts.iter().any(|p| title_cps.contains(&p.codepoint)) {
+        tooltips.parts.retain(|p| !title_cps.contains(&p.codepoint));
+        tooltips.enabled = !tooltips.parts.is_empty();
+    }
     exclude_tooltip_glyphs(&mut glyphs, &tooltips, &tooltip_fonts, &space_advances);
     emit_progress(app, 91, format!("Matching GUI offsets across {} YAML configs…", vfs_yamls.len()));
     let gui_config_hints = extract_gui_config_hints(&vfs_yamls, &glyphs, &space_advances);
@@ -445,6 +457,7 @@ fn run_scan(
         chest_guis: Vec::new(),
         tooltips,
         tooltip_fonts,
+        hopper_art,
         bbmodels,
         compiled_sheets: Vec::new(),
         built: None,
@@ -1454,6 +1467,27 @@ fn run_conversion(
         });
     }
 
+    // 8b-3. Picture dialogs (data packs, dialog plugins) and hopper windows drawn through their title
+    let dialog_pictures = dialog::add_to_pack(&session.vfs, &datapack::named_ids(&session.vfs), &mut rp_entries);
+    if dialog_pictures > 0 {
+        dialog::add_hud_ui(&mut rp_entries);
+        diagnostics.push(ConversionDiagnostic {
+            level: "info".into(),
+            category: "dialog".into(),
+            subject: dialog::MANIFEST_PATH.into(),
+            message: format!("Picture dialogs: {} picture(s) - KaizerCore draws the dialogs on Bedrock as the server sends them", dialog_pictures),
+        });
+    }
+    let hopper_pictures = hopper_gui::add_to_pack(&session.hopper_art, &mut rp_entries);
+    if hopper_pictures > 0 {
+        diagnostics.push(ConversionDiagnostic {
+            level: "info".into(),
+            category: "gui".into(),
+            subject: "ui/redstone_screen.json".into(),
+            message: format!("Hopper windows: {} picture(s)", hopper_pictures),
+        });
+    }
+
     // 8c. Universal `kaizer:item_display` custom Bedrock entity assets (for KaizerExtension + KaizerCore DisplayBridge)
     inject_kaizer_display_entity_assets(&mut rp_entries);
 
@@ -1499,6 +1533,9 @@ fn run_conversion(
     // 10. Language overrides
     let lang_overrides = collect_lang_overrides(&session.vfs);
     let lang_files = lang_overrides.len();
+    if dialog_pictures > 0 || hopper_pictures > 0 {
+        dialog::add_lang_to_pack(&lang_overrides, &mut rp_entries);
+    }
 
     // 11. Manifest, item_texture.json, terrain_texture.json, texts/en_US.lang
     rp_entries.insert(
@@ -3470,7 +3507,7 @@ mod tests {
             ],
         );
         let mut diag = Vec::new();
-        let glyphs = extract_font_glyphs(&vfs, &mut diag);
+        let glyphs = extract_font_glyphs(&vfs, &Default::default(), &mut diag);
         assert_eq!(glyphs.len(), 2);
         assert!(!glyphs[&0xE001].is_gui_candidate);
         assert!(glyphs[&0xE001].include_as_emoji);
@@ -3559,7 +3596,7 @@ size: 54
         );
 
         let mut diag = Vec::new();
-        let glyphs = extract_font_glyphs(&vfs, &mut diag);
+        let glyphs = extract_font_glyphs(&vfs, &Default::default(), &mut diag);
         let spaces = extract_space_advances(&vfs);
         assert_eq!(spaces.get(&'\u{F808}'), Some(&-8));
         assert_eq!(spaces.get(&'\u{F809}'), Some(&-16));
@@ -4494,6 +4531,99 @@ minecraft:diamond_helmet:
 
         let summary = run_conversion(&mut session, ConvertOptions::default(), None).unwrap();
         assert_eq!(summary.armor_attachables, 1);
+    }
+
+    /// Oraxen migrates its configs to lower-case sections and shows placed furniture and stages with models of their own.
+    #[test]
+    fn oraxen_lower_case_configs_give_base_material_name_and_slot() {
+        let def = |m: &str| {
+            serde_json::to_vec(&json!({ "model": { "type": "minecraft:model", "model": m } })).unwrap()
+        };
+        let mut entries: Vec<(String, Vec<u8>)> = vec![
+            ("pack.mcmeta".into(), br#"{"pack":{"pack_format":46,"description":"oraxen"}}"#.to_vec()),
+            ("assets/oraxen/items/storm.json".into(), def("default/storm")),
+            ("assets/oraxen/items/storm_frame12.json".into(), def("default/storm")),
+            ("assets/oraxen/items/moon_cap.json".into(), def("moon_cap")),
+            ("assets/oraxen/items/furniture/seat.json".into(), def("default/seat_placed")),
+            ("assets/oraxen/items/furniture/seat/opened.json".into(), def("default/seat_opened")),
+        ];
+        for id in ["default/storm", "moon_cap", "default/seat_placed", "default/seat_opened"] {
+            entries.push((
+                format!("assets/minecraft/models/{id}.json"),
+                serde_json::to_vec(&json!({ "parent": "item/generated", "textures": { "layer0": id } })).unwrap(),
+            ));
+            entries.push((format!("assets/minecraft/textures/{id}.png"), dummy_png(16, 16, [90, 140, 230, 255])));
+        }
+        entries.push((
+            "Oraxen/items/items.yml".into(),
+            br#"
+storm:
+  name: <gradient:#3685EC:#72C1E4>Storm Blade</gradient>
+  material: DIAMOND_SWORD
+  pack:
+    generate_model: false
+    model: default/storm
+moon_cap:
+  name: Moon Cap
+  material: LEATHER_HELMET
+  pack:
+    generate_model: true
+    custom_model_data: 51000
+    textures:
+    - default/moon_cap
+  components:
+    equippable:
+      slot: HEAD
+      model: oraxen:moon
+seat:
+  name: Seat
+  material: FLINT
+  pack:
+    model: default/seat
+"#
+            .to_vec(),
+        ));
+        // Oraxen writes tripwire states in an order that Geyser does not know
+        entries.push((
+            "assets/minecraft/blockstates/tripwire.json".into(),
+            serde_json::to_vec(&json!({ "variants": {
+                "east=true,west=false,south=false,north=false,attached=false,disarmed=false,powered=false": { "model": "daisy" }
+            } }))
+            .unwrap(),
+        ));
+        entries.push((
+            "assets/minecraft/models/daisy.json".into(),
+            serde_json::to_vec(&json!({ "parent": "block/cross", "textures": { "cross": "default/storm" } })).unwrap(),
+        ));
+        // Not an item config: a lower-case `pack:` alone means nothing
+        entries.push(("Other/config.yml".into(), b"settings:\n  pack:\n    url: none\n".to_vec()));
+        let vfs = PackVfs::from_entries("Oraxen", entries);
+        let (mut session, _) = run_scan(vfs, vec!["Oraxen".into()], None);
+        run_conversion(&mut session, ConvertOptions::default(), None).unwrap();
+        let blocks = session.built.as_ref().unwrap().block_mappings.as_ref().unwrap();
+        let states = blocks["blocks"]["minecraft:tripwire"]["state_overrides"].as_object().unwrap();
+        assert_eq!(
+            states.keys().collect::<Vec<_>>(),
+            ["attached=false,disarmed=false,east=true,north=false,powered=false,south=false,west=false"]
+        );
+        let find = |id: &str| {
+            session
+                .discovery
+                .items
+                .iter()
+                .find(|it| it.item_model.as_deref() == Some(id))
+                .unwrap_or_else(|| panic!("{id} not discovered"))
+        };
+        assert_eq!(find("oraxen:storm").base_item, "minecraft:diamond_sword");
+        assert_eq!(find("oraxen:storm").display_name, "Storm Blade");
+        assert_eq!(find("oraxen:storm_frame12").base_item, "minecraft:diamond_sword");
+        assert_eq!(find("oraxen:moon_cap").base_item, "minecraft:leather_helmet");
+        assert_eq!(find("oraxen:moon_cap").equipment_asset.as_deref(), Some("oraxen:moon"));
+        for id in ["oraxen:furniture/seat", "oraxen:furniture/seat/opened"] {
+            assert_eq!(find(id).base_item, "minecraft:flint");
+            assert_eq!(find(id).display_name, "Seat");
+        }
+        assert!(session.discovery.items.iter().all(|it| it.item_model.as_deref() != Some("oraxen:settings")));
     }
 
     #[test]
@@ -5792,9 +5922,15 @@ equipments:
         let paths: Vec<String> = paths.split(';').filter(|s| !s.is_empty()).map(String::from).collect();
         let vfs = PackVfs::load_paths(&paths).unwrap();
         let (mut session, _) = run_scan(vfs, paths.clone(), None);
-        run_conversion(&mut session, ConvertOptions::default(), None).unwrap();
+        let summary = run_conversion(&mut session, ConvertOptions::default(), None).unwrap();
+        if std::env::var_os("KZ_J2B_REPORT").is_some() {
+            eprintln!("warnings={} errors={}", summary.warnings, summary.errors);
+            for d in &summary.diagnostics {
+                eprintln!("diag {}", serde_json::to_string(d).unwrap());
+            }
+        }
         let built = session.built.as_ref().unwrap();
-        let sum = |pred: &dyn Fn(&str) -> bool| -> (usize, usize) {
+        let sum =|pred: &dyn Fn(&str) -> bool| -> (usize, usize) {
             built
                 .rp_entries
                 .iter()
@@ -5811,6 +5947,8 @@ equipments:
         );
         if let Ok(out) = std::env::var("KZ_J2B_OUT") {
             std::fs::write(std::path::Path::new(&out).join("j2b.mcpack"), &mcpack).unwrap();
+            let maps = serde_json::to_vec_pretty(&built.item_mappings).unwrap();
+            std::fs::write(std::path::Path::new(&out).join("geyser_item_mappings.json"), maps).unwrap();
         }
     }
 

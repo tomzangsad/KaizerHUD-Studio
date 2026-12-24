@@ -86,17 +86,26 @@ final class BedrockMoreRows {
                 @Override
                 public void onPacketSend(PacketSendEvent event) {
                     if (event.getPacketType() != PacketType.Play.Server.OPEN_WINDOW) return;
-                    if (!bridge.enabled()) return;
                     var user = event.getUser();
                     if (user == null) return;
                     UUID uuid = user.getUUID();
                     if (!bridge.isBedrock(uuid)) return;
 
                     WrapperPlayServerOpenWindow pkt = new WrapperPlayServerOpenWindow(event);
-                    String marker = markerForContainerType(pkt.getType());
+                    Component title = pkt.getTitle();
+                    BedrockLang lang = bridge.plugin.bedrockLang();
+                    if (title != null && lang != null && !lang.isEmpty()) {
+                        org.bukkit.entity.Player p = org.bukkit.Bukkit.getPlayer(uuid);
+                        java.util.Locale locale = p == null ? null : p.locale();
+                        if (lang.hasCustom(title, locale)) {
+                            title = lang.render(title, locale);
+                            pkt.setTitle(title);
+                            event.markForReEncode(true);
+                        }
+                    }
+                    String marker = bridge.enabled() ? markerForContainerType(pkt.getType()) : null;
                     if (marker == null) return;
 
-                    Component title = pkt.getTitle();
                     if (title == null) {
                         pkt.setTitle(Component.text(marker));
                         event.markForReEncode(true);

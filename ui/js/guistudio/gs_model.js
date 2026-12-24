@@ -374,7 +374,7 @@
                         ee.align = ['left', 'center', 'right'].includes(ee.align) ? ee.align : 'center';
                         ee.actions = Array.isArray(ee.actions) ? ee.actions.filter(Boolean) : [];
                     } else if (ee.type === 'control') {
-                        const kinds = ['slider', 'stepper', 'segmented', 'dropdown', 'switch', 'checkbox', 'picture'];
+                        const kinds = ['slider', 'stepper', 'segmented', 'dropdown', 'switch', 'checkbox', 'picture', 'sprites'];
                         // controls made before these existed keep working as they did
                         ee.skin = e && e.skin === 'pixel' ? 'pixel' : 'smooth';
                         ee.remember = !!(e && e.remember);
@@ -395,6 +395,16 @@
                         const rawChoices = Array.isArray(ee.choices) ? ee.choices : String(ee.choices || '').split(/\r?\n/);
                         ee.choices = rawChoices.map(x => String(x == null ? '' : x).trim()).filter(Boolean);
                         if (!ee.choices.length) ee.choices = ['Low', 'Med', 'High'];
+                        if (ee.controlKind === 'sprites') {
+                            const si = {};
+                            Object.entries(ee.stateImages && typeof ee.stateImages === 'object' ? ee.stateImages : {}).forEach(([k, v]) => { if (v) si[k] = String(v); });
+                            ee.stateImages = si;
+                            ee.zones = (Array.isArray(ee.zones) ? ee.zones : []).filter(z => z && typeof z === 'object').map(z => ({
+                                x: int(z.x, 0), y: int(z.y, 0), w: Math.max(1, int(z.w, 1)), h: Math.max(1, int(z.h, 1)),
+                                op: ['set', 'prev', 'next', 'toggle'].includes(z.op) ? z.op : 'toggle', val: String(z.val == null ? '' : z.val)
+                            }));
+                            ee.zoneSize = Array.isArray(ee.zoneSize) && ee.zoneSize.length === 2 ? ee.zoneSize.map(v => Math.max(1, int(v, 1))) : [int(ee.w, 1), int(ee.h, 1)];
+                        }
                         ee.onLabel = String(ee.onLabel == null ? 'On' : ee.onLabel);
                         ee.offLabel = String(ee.offLabel == null ? 'Off' : ee.offLabel);
                         ee.accentColor = String(ee.accentColor || '#58a6ff');
@@ -998,6 +1008,7 @@
             if (e.offImage) used.add(e.offImage);
             if (e.offHoverImage) used.add(e.offHoverImage);
             (e.frames || []).forEach(f => used.add(f));
+            Object.values(e.stateImages || {}).forEach(id => used.add(id));
         }));
         Object.keys(p.images).forEach(id => { if (!used.has(id)) delete p.images[id]; });
     }

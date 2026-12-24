@@ -1,4 +1,4 @@
-# KaizerConverter (`KaizerConverter-1.0.5.jar`)
+# KaizerConverter (`KaizerConverter-1.0.6.jar`)
 
 [English](#english) · [ภาษาไทย](#ภาษาไทย)
 
@@ -13,6 +13,7 @@
 - **In-Game Settings UI** (`/kconvert` / `/kconvert anim`) → Native Java Dialog (zero RP) + Bedrock Cumulus `CustomForm` with per-namespace animation toggles and auto-backup cap (max 2)
 - **3D Entity Models** (BetterModel / ModelEngine `.bbmodel`) → native 1-Entity Bedrock models
 - **Chest GUIs, Tooltips, Emoji Fonts & BedrockHex V2** → auto-aligned `ui/chest_screen.json`, `kaizer_tooltips.json`, `bedrockhex.json`
+- **Data packs & picture dialogs** (`<world>/datapacks`, `input/*.zip`, dialog plugins) → custom items on the right base item, dialogs and hopper windows drawn on Bedrock
 - **Dialogues** (LuxDialogues) → `KaizerCore/dialogues/*.yml` + `KaizerDialogue_kzdlg.mcpack`
 - **HUDs** (BetterHud, MythicHUD, HappyHUD) → `KaizerCore/hud/hud.yml` + `custom_hud.mcpack`
 
@@ -22,7 +23,7 @@
 ```powershell
 cd plugins/KaizerConverter
 mvn -B clean test package
-# Output: plugins/KaizerConverter/target/KaizerConverter-1.0.5.jar
+# Output: plugins/KaizerConverter/target/KaizerConverter-1.0.6.jar
 ```
 
 ---
@@ -34,6 +35,7 @@ mvn -B clean test package
 - **หน้าตั้งค่า `/kconvert` ในเกม** → Java ใช้ Dialog แท้ไม่ชน RP, Bedrock ใช้ `CustomForm` พร้อมหน้าปิดแอนิเมชันรายแพ็ก และเก็บ backup อัตโนมัติไม่เกิน 2 ชุด
 - **โมเดล 3D** (BetterModel / ModelEngine `.bbmodel`) → โมเดล 1-Entity ฝั่ง Bedrock
 - **Chest GUI, Tooltip, Emoji Font และ BedrockHex V2** → จัดตำแหน่ง GUI อัตโนมัติ + สร้าง `bedrockhex.json`
+- **Data pack และ Dialog แบบภาพ** (`<world>/datapacks`, `input/*.zip`, ปลั๊กอิน dialog) → ไอเท็มผูกกับไอเท็มหลักถูกตัว, แสดง dialog และหน้าต่าง hopper บน Bedrock
 - **บทสนทนา** (LuxDialogues) → `KaizerCore/dialogues/*.yml` + `KaizerDialogue_kzdlg.mcpack`
 - **HUD** (BetterHud, MythicHUD, HappyHUD) → `KaizerCore/hud/hud.yml` + `custom_hud.mcpack`
 

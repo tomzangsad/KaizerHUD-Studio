@@ -20,6 +20,26 @@ const WEBHOOK_URL = RAW_WEBHOOK.replace(/\/github\/?$/i, '');
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const CHANGELOG_PATH = path.resolve(HERE, '../../CHANGELOG.md');
 
+// A tag plugins-<date> announces the plugin update of that day. Its section in CHANGELOG.md starts with a line like
+// "## KaizerCore 1.1.9 + KaizerConverter 1.0.7 (2026-12-25)", and its jars are in the newest release.
+// "latest" is whatever the top section of CHANGELOG.md is about: the app or plugins.
+const PLUGIN_DATE = (!TAG || TAG.toLowerCase() === 'latest')
+  ? topPluginDate()
+  : /^plugins-(\d{4})\.(\d{2})\.(\d{2})(?:-\d+)?$/.exec(TAG)?.slice(1).join('-') || '';
+
+function topPluginDate() {
+  if (MOCK_FILE || !fs.existsSync(CHANGELOG_PATH)) return '';
+  const top = /^## .+$/m.exec(fs.readFileSync(CHANGELOG_PATH, 'utf8').replace(/\r\n/g, '\n'));
+  return /^## Kaizer(?:Core|Converter|Extension|Proxy) .*\((\d{4}-\d{2}-\d{2})\)$/.exec(top?.[0] || '')?.[1] || '';
+}
+
+function readPluginUpdate() {
+  const raw = fs.readFileSync(CHANGELOG_PATH, 'utf8').replace(/\r\n/g, '\n');
+  const m = new RegExp(`^## (Kaizer.+) \\(${PLUGIN_DATE}\\)$`, 'm').exec(raw);
+  if (!m) throw new Error(`CHANGELOG.md has no plugin section for ${TAG}`);
+  return { title: m[1], heading: m[0].slice(3), files: m[1].split(' + ').map(p => `${p.replace(' ', '-')}.jar`) };
+}
+
 function fmtBytes(bytes) {
   const n = Number(bytes) || 0;
   if (n >= 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(2)} MB`;
@@ -58,16 +78,16 @@ async function loadRelease() {
   if (MOCK_FILE) {
     return JSON.parse(fs.readFileSync(MOCK_FILE, 'utf8'));
   }
-  const endpoint = (!TAG || TAG.toLowerCase() === 'latest')
+  const endpoint = (!TAG || PLUGIN_DATE || TAG.toLowerCase() === 'latest')
     ? `https://api.github.com/repos/${REPO}/releases/latest`
     : `https://api.github.com/repos/${REPO}/releases/tags/${encodeURIComponent(TAG)}`;
   return await fetchJson(endpoint);
 }
 
-function extractChangelogBullets(tag) {
+function extractChangelogBullets(tag, maxChars = 160) {
   if (!tag || !fs.existsSync(CHANGELOG_PATH)) return [];
   const raw = fs.readFileSync(CHANGELOG_PATH, 'utf8').replace(/\r\n/g, '\n');
-  const headingRe = new RegExp(`^##\\s+${escapeRegExp(tag)}(?:\\b|\\s|\\()`, 'im');
+  const headingRe = new RegExp(`^##\\s+${escapeRegExp(tag)}(?:\\b|\\s|\\(|$)`, 'im');
   const match = headingRe.exec(raw);
   if (!match) return [];
 
@@ -90,7 +110,7 @@ function extractChangelogBullets(tag) {
     if (!/^[-*]\s+/.test(t)) continue;
     const text = t.replace(/^[-*]\s+/, '').trim();
     if (!text || /[\u0E00-\u0E7F]/.test(text)) continue;
-    bullets.push(`- ${clip(text, 160)}`);
+    bullets.push(`- ${clip(text, maxChars)}`);
     if (bullets.length >= 12) break;
   }
   return bullets;
@@ -246,6 +266,24 @@ function buildPayload(release, changes) {
   };
 }
 
+function buildPluginPayload(release, update) {
+  const changes = extractChangelogBullets(update.heading, 320);
+  if (!changes.length) throw new Error(`No changes found for ${update.heading}`);
+  const jars = update.files.map(file => {
+    const asset = (release.assets || []).find(a => a.name === file);
+    if (!asset) throw new Error(`${file} is not in ${release.tag_name}`);
+    const place = file.startsWith('KaizerExtension') ? 'Geyser `extensions/`' : file.startsWith('KaizerProxy') ? 'Velocity `plugins/`' : 'Paper `plugins/`';
+    return `- **${place}:** ${assetLink(asset)}`;
+  });
+  const payload = buildPayload(release, changes);
+  Object.assign(payload.embeds[0], {
+    title: clip(`Plugin update: ${update.title}`, 256),
+    fields: [{ name: 'Download', value: clip(jars.join('\n'), 1024), inline: false }],
+    timestamp: new Date().toISOString(),
+  });
+  return payload;
+}
+
 function validateDiscordEmbed(payload) {
   const e = payload.embeds[0];
   if (!e.title || e.title.length > 256) throw new Error('Embed title exceeds 256 chars');
@@ -268,13 +306,14 @@ async function main() {
   }
 
   const release = await loadRelease();
-  const changes = await extractChanges(release);
-  const payload = buildPayload(release, changes);
+  const update = PLUGIN_DATE ? readPluginUpdate() : null;
+  const changes = update ? [] : await extractChanges(release);
+  const payload = update ? buildPluginPayload(release, update) : buildPayload(release, changes);
   const totalChars = validateDiscordEmbed(payload);
 
   if (DRY_RUN) {
     console.log(JSON.stringify(payload, null, 2));
-    console.error(`[dry-run] Valid Discord embed (${totalChars} chars, ${changes.length} changes, ${release.assets?.length || 0} assets).`);
+    console.error(`[dry-run] Valid Discord embed (${totalChars} chars, ${release.assets?.length || 0} assets).`);
     return;
   }
 
@@ -287,7 +326,7 @@ async function main() {
     const bodyText = await res.text().catch(() => '');
     throw new Error(`Discord webhook failed with HTTP ${res.status}: ${clip(bodyText, 300)}`);
   }
-  console.log(`Discord notification sent for ${release.tag_name || TAG} (HTTP ${res.status}).`);
+  console.log(`Discord notification sent for ${update ? update.heading : release.tag_name || TAG} (HTTP ${res.status}).`);
 }
 
 main().catch((err) => {

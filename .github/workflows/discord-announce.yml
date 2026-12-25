@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag to announce (e.g. v1.0.2 or latest)"
+        description: "Tag to announce (e.g. v1.0.2, plugins-2026.12.25 or latest)"
         required: false
         default: "latest"
         type: string

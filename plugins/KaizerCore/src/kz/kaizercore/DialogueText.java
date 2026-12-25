@@ -292,6 +292,7 @@ final class DialogueText {
     static String bedrock(KaizerCorePlugin plugin, String s, String defaultHex) {
         String normalized = toSection(s, parseHexString(defaultHex));
         BedrockHex hx = plugin.bedrockHex();
+        if (hx != null) normalized = hx.icons().swap(normalized);
         if (hx != null && hx.enabled()) {
             try {
                 BedrockHexConverter.ConvertResult res = hx.converter().convert(Component.text(normalized));

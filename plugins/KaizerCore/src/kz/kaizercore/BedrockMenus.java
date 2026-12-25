@@ -70,6 +70,13 @@ final class BedrockMenus {
         CumulusForms.open(this, p, menu);
     }
 
+    /** Text of a form: §-codes, and the icon characters the Bedrock pack uses */
+    private static String text(KaizerCorePlugin plugin, String raw) {
+        String s = Texts.section(raw);
+        BedrockHex hex = plugin.bedrockHex();
+        return hex == null ? s : hex.icons().swap(s);
+    }
+
     /** Prevents Bedrock JSON UI strtod() / #property expression parsing from swallowing labels starting with #, $, symbols, or digits. */
     private static String safeBedrockText(String text, String hexColor) {
         if (text == null || text.isEmpty()) return "";
@@ -357,7 +364,7 @@ final class BedrockMenus {
                 }
                 String elCol = e.type == MenuDef.Type.BUTTON ? e.labelColor
                         : ((e.type == MenuDef.Type.INPUT || e.type == MenuDef.Type.CONTROL) ? e.textColor : e.color);
-                String resolved = safeBedrockText(Texts.section(plugin.resolveText(p, raw)), elCol);
+                String resolved = safeBedrockText(text(plugin, plugin.resolveText(p, raw)), elCol);
                 if (e.type == MenuDef.Type.BUTTON && e.isToggle()) {
                     boolean isOn = plugin.getToggle(p, e);
                     slots[e.bedrockSlot] = String.format("kzs%02d:%d|", e.bedrockSlot, isOn ? 1 : 0) + resolved;
@@ -376,9 +383,9 @@ final class BedrockMenus {
 
         static void openInputForm(BedrockMenus bm, Player p, MenuDef menu, MenuDef.Element el) {
             KaizerCorePlugin plugin = bm.plugin;
-            String title = Texts.section(plugin.resolveText(p, el.promptTitle != null && !el.promptTitle.isBlank() ? el.promptTitle : menu.title));
+            String title = text(plugin, plugin.resolveText(p, el.promptTitle != null && !el.promptTitle.isBlank() ? el.promptTitle : menu.title));
             String curVal = plugin.getSessionVar(p.getUniqueId(), el.varName, el.defaultValue);
-            String fieldLabel = Texts.section(plugin.resolveText(p, (el.name != null && !el.name.isBlank() ? el.name : el.varName)));
+            String fieldLabel = text(plugin, plugin.resolveText(p, (el.name != null && !el.name.isBlank() ? el.name : el.varName)));
             boolean sliderMode = "slider".equals(el.inputType);
 
             org.geysermc.cumulus.form.CustomForm.Builder cb = org.geysermc.cumulus.form.CustomForm.builder().title(title);
@@ -390,7 +397,7 @@ final class BedrockMenus {
                 try { defNum = Math.max(min, Math.min(max, Float.parseFloat(curVal))); } catch (NumberFormatException ignored) {}
                 cb.slider(fieldLabel, min, max, step, defNum);
             } else {
-                cb.input(fieldLabel, Texts.section(el.placeholder != null ? el.placeholder : ""), curVal != null ? curVal : "");
+                cb.input(fieldLabel, text(plugin, el.placeholder != null ? el.placeholder : ""), curVal != null ? curVal : "");
             }
 
             cb.validResultHandler(res -> Sched.entity(plugin, p, () -> {
@@ -461,7 +468,7 @@ final class BedrockMenus {
         static boolean openCustomInputForm(BedrockMenus bm, Player p, String titleRaw, String initial,
                                            java.util.function.Consumer<String> onSubmit) {
             KaizerCorePlugin plugin = bm.plugin;
-            String title = Texts.section(plugin.resolveText(p, titleRaw == null || titleRaw.isBlank() ? "Input" : titleRaw));
+            String title = text(plugin, plugin.resolveText(p, titleRaw == null || titleRaw.isBlank() ? "Input" : titleRaw));
             org.geysermc.cumulus.form.CustomForm.Builder cb = org.geysermc.cumulus.form.CustomForm.builder()
                     .title(title)
                     .input("", "", initial == null ? "" : initial);
@@ -488,7 +495,7 @@ final class BedrockMenus {
                 Sched.entityLater(plugin, p, 1, () -> bm.open(p, menu));
                 return;
             }
-            String title = Texts.section(plugin.resolveText(p, (el.name != null && !el.name.isBlank() ? el.name : menu.title)));
+            String title = text(plugin, plugin.resolveText(p, (el.name != null && !el.name.isBlank() ? el.name : menu.title)));
             String curVal = plugin.getSessionVar(p.getUniqueId(), el.varName, el.defaultValue);
             int curIdx = 0;
             for (int i = 0; i < vals.size(); i++) {
@@ -573,7 +580,7 @@ final class BedrockMenus {
             int winSlot = Math.max(0, menu.bedrockSlots);
             String rawResult = isWin ? ("&a&l" + winner.name()) : "&c&lMISS! Try Again";
             String resHex = isWin ? "#55ff55" : "#ff5555";
-            String btnText = String.format("kzs%02d|", winSlot) + safeBedrockText(Texts.section(rawResult), resHex);
+            String btnText = String.format("kzs%02d|", winSlot) + safeBedrockText(text(plugin, rawResult), resHex);
             if (winnerTex != null && !winnerTex.isBlank()) {
                 b.button(btnText, org.geysermc.cumulus.util.FormImage.of(org.geysermc.cumulus.util.FormImage.Type.PATH, winnerTex));
             } else {

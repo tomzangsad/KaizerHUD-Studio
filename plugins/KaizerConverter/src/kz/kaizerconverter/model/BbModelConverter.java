@@ -83,6 +83,7 @@ public final class BbModelConverter {
                 String stem = rawName.substring(0, rawName.length() - ".bbmodel".length());
                 String modelId = sanitizeId(stem);
                 if (modelId.isEmpty() || !seenIds.add(modelId)) continue;
+                report.item(rawName);
                 try {
                     JsonObject entry = convertSingle(stem, bbFile, zipFiles);
                     if (entry != null) {
@@ -93,9 +94,9 @@ public final class BbModelConverter {
                         skipped++;
                         report.warn("Skipped empty .bbmodel: " + bbFile.getFileName());
                     }
-                } catch (Exception e) {
+                } catch (Exception | StackOverflowError e) {
                     skipped++;
-                    report.warn("Failed converting .bbmodel " + bbFile.getFileName() + ": " + e.getMessage());
+                    report.failure(e);
                 }
             }
         }

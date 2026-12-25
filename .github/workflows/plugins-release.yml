@@ -1,0 +1,51 @@
+name: Plugins Release
+
+# Plugin fixes without a new version of the desktop app: push a tag plugins-<date>, e.g. plugins-2026.12.25.
+# The plugins named in the top section of CHANGELOG.md are built and replace the older jars in the newest app
+# release. They get no release of their own, because the update notices of the plugins and the in-app updater
+# (latest.json) both read the newest release.
+on:
+  push:
+    tags:
+      - "plugins-*"
+
+permissions:
+  contents: write
+
+concurrency: plugins-release
+
+jobs:
+  plugins:
+    name: Build the plugins and put them in the newest release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "25"
+          cache: maven
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Build and test
+        run: |
+          names="$(node .github/scripts/release-plugins.mjs names)"
+          echo "Plugins: $names"
+          printf '%s\n' '<settings><mirrors><mirror><id>google-maven-central</id><name>GCS Maven Central mirror</name><url>https://maven-central.storage-download.googleapis.com/maven2</url><mirrorOf>central</mirrorOf></mirror></mirrors></settings>' > /tmp/mvn-mirror.xml
+          for name in $names; do
+            for attempt in 1 2 3; do
+              find ~/.m2/repository -name '*.lastUpdated' -delete 2>/dev/null || true
+              if [ "$attempt" -eq 1 ]; then
+                mvn -B -U -f "plugins/$name/pom.xml" clean package && break
+              else
+                mvn -B -U -s /tmp/mvn-mirror.xml -f "plugins/$name/pom.xml" clean package && break
+              fi
+              if [ "$attempt" -eq 3 ]; then exit 1; fi
+              sleep 5
+            done
+          done
+      - name: Replace the jars in the newest release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node .github/scripts/release-plugins.mjs publish

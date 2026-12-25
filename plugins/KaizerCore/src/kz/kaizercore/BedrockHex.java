@@ -92,6 +92,8 @@ final class BedrockHex implements Listener {
     private final BedrockHexEngine itemEngine = new BedrockHexEngine();
     private final BedrockHexConverter itemConverter = new BedrockHexConverter(itemEngine);
     private volatile boolean itemGlyphs = true;
+    /** Icon characters to swap in all text for Bedrock, also with the colours turned off */
+    private volatile BedrockIcons icons = BedrockIcons.NONE;
     private final Set<UUID> previewPlayers = ConcurrentHashMap.newKeySet();
 
     private volatile boolean started;
@@ -165,6 +167,36 @@ final class BedrockHex implements Listener {
         itemEngine.loadManifest(new File(plugin.getDataFolder(), MANIFEST_FILE), null);
         itemEngine.configure(itemMode(mode), false);
         itemConverter.setParseOptions(parseSectionHex, parseAmpHex);
+        // chat passes here twice (chat event, then packet): a letter coloured the first time must stay a letter
+        icons = BedrockIcons.load(plugin).without(engine::isColouredGlyph);
+    }
+
+    BedrockIcons icons() { return icons; }
+
+    /** Whether text of this kind needs a look: {@code colours} is its switch in config.yml */
+    private boolean on(boolean colours) {
+        return enabled && colours || !icons.isEmpty();
+    }
+
+    private BedrockHexConverter.ConvertResult text(Component c, boolean colours) {
+        return colour(c, icons.swap(c), colours);
+    }
+
+    private BedrockHexConverter.ConvertResult colour(Component c, Component swapped, boolean colours) {
+        if (enabled && colours) {
+            BedrockHexConverter.ConvertResult res = converter.convert(swapped);
+            if (res.changed()) return res;
+        }
+        return new BedrockHexConverter.ConvertResult(swapped, swapped != c);
+    }
+
+    private BedrockHexConverter.ConvertResult hologram(Component c) {
+        Component swapped = icons.swap(c);
+        if (enabled && convertEntities) {
+            BedrockHexConverter.ConvertResult res = converter.convertForDebugText(swapped);
+            if (res.changed()) return res;
+        }
+        return new BedrockHexConverter.ConvertResult(swapped, swapped != c);
     }
 
     /**
@@ -268,9 +300,7 @@ final class BedrockHex implements Listener {
      */
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onAsyncChat(AsyncChatEvent event) {
-        if (!enabled) return;
-
-        if (formatPlayerChatHex && (event.getPlayer().hasPermission("kaizerui.hex.chat")
+        if (enabled && formatPlayerChatHex && (event.getPlayer().hasPermission("kaizerui.hex.chat")
                 || event.getPlayer().hasPermission("kaizerui.admin"))) {
             String raw = PlainTextComponentSerializer.plainText().serialize(event.message());
             if (!raw.isEmpty() && (raw.contains("&#") || raw.contains("&x") || raw.contains("&X")
@@ -280,13 +310,13 @@ final class BedrockHex implements Listener {
             }
         }
 
-        if (!convertChat) return;
+        if (!on(convertChat)) return;
 
         final ChatRenderer original = event.renderer();
         event.renderer((source, sourceDisplayName, message, viewer) -> {
             Component rendered = original.render(source, sourceDisplayName, message, viewer);
             if (viewer instanceof Player vp && isTarget(vp.getUniqueId())) {
-                BedrockHexConverter.ConvertResult res = converter.convert(rendered);
+                BedrockHexConverter.ConvertResult res = text(rendered, convertChat);
                 if (res.changed()) return res.component();
             }
             return rendered;
@@ -316,7 +346,7 @@ final class BedrockHex implements Listener {
             listener = new PacketListenerAbstract(PacketListenerPriority.HIGH) {
                 @Override
                 public void onPacketSend(PacketSendEvent event) {
-                    if (!hex.enabled || event.isCancelled()) return;
+                    if (event.isCancelled() || !hex.on(true)) return;
                     User user = event.getUser();
                     if (user == null) return;
                     UUID uuid = user.getUUID();
@@ -327,41 +357,41 @@ final class BedrockHex implements Listener {
                         if (type == PacketType.Play.Server.SYSTEM_CHAT_MESSAGE) {
                             handleSystemChat(hex, event);
                         } else if (type == PacketType.Play.Server.CHAT_MESSAGE) {
-                            if (hex.convertChat) handlePlayerChat(hex, event);
+                            if (hex.on(hex.convertChat)) handlePlayerChat(hex, event);
                         } else if (type == PacketType.Play.Server.DISGUISED_CHAT) {
-                            if (hex.convertChat) handleDisguisedChat(hex, event);
+                            if (hex.on(hex.convertChat)) handleDisguisedChat(hex, event);
                         } else if (type == PacketType.Play.Server.ACTION_BAR) {
-                            if (hex.convertActionbar) handleActionBar(hex, event);
+                            if (hex.on(hex.convertActionbar)) handleActionBar(hex, event);
                         } else if (type == PacketType.Play.Server.SET_TITLE_TEXT) {
-                            if (hex.convertTitles) handleTitleText(hex, event);
+                            if (hex.on(hex.convertTitles)) handleTitleText(hex, event);
                         } else if (type == PacketType.Play.Server.SET_TITLE_SUBTITLE) {
-                            if (hex.convertTitles) handleSubtitleText(hex, event);
+                            if (hex.on(hex.convertTitles)) handleSubtitleText(hex, event);
                         } else if (type == PacketType.Play.Server.BOSS_BAR) {
-                            if (hex.convertBossbar) handleBossBar(hex, event);
+                            if (hex.on(hex.convertBossbar)) handleBossBar(hex, event);
                         } else if (type == PacketType.Play.Server.SCOREBOARD_OBJECTIVE) {
-                            if (hex.convertScoreboard) handleScoreboardObjective(hex, event);
+                            if (hex.on(hex.convertScoreboard)) handleScoreboardObjective(hex, event);
                         } else if (type == PacketType.Play.Server.UPDATE_SCORE) {
-                            if (hex.convertScoreboard) handleUpdateScore(hex, event);
+                            if (hex.on(hex.convertScoreboard)) handleUpdateScore(hex, event);
                         } else if (type == PacketType.Play.Server.TEAMS) {
-                            if (hex.convertScoreboard) handleTeams(hex, event);
+                            if (hex.on(hex.convertScoreboard)) handleTeams(hex, event);
                         } else if (type == PacketType.Play.Server.PLAYER_LIST_HEADER_AND_FOOTER) {
-                            if (hex.convertTablist) handleTablist(hex, event);
+                            if (hex.on(hex.convertTablist)) handleTablist(hex, event);
                         } else if (type == PacketType.Play.Server.PLAYER_INFO_UPDATE) {
-                            if (hex.convertTablist) handlePlayerInfoUpdate(hex, event);
+                            if (hex.on(hex.convertTablist)) handlePlayerInfoUpdate(hex, event);
                         } else if (type == PacketType.Play.Server.SET_SLOT) {
-                            if (hex.convertItemNames || hex.convertItemLore) handleSetSlot(hex, event);
+                            if (hex.on(hex.convertItemNames || hex.convertItemLore)) handleSetSlot(hex, event);
                         } else if (type == PacketType.Play.Server.WINDOW_ITEMS) {
-                            if (hex.convertItemNames || hex.convertItemLore) handleWindowItems(hex, event);
+                            if (hex.on(hex.convertItemNames || hex.convertItemLore)) handleWindowItems(hex, event);
                         } else if (type == PacketType.Play.Server.SET_CURSOR_ITEM) {
-                            if (hex.convertItemNames || hex.convertItemLore) handleSetCursorItem(hex, event);
+                            if (hex.on(hex.convertItemNames || hex.convertItemLore)) handleSetCursorItem(hex, event);
                         } else if (type == PacketType.Play.Server.MERCHANT_OFFERS) {
-                            if (hex.convertItemNames || hex.convertItemLore) handleMerchantOffers(hex, event);
+                            if (hex.on(hex.convertItemNames || hex.convertItemLore)) handleMerchantOffers(hex, event);
                         } else if (type == PacketType.Play.Server.OPEN_WINDOW) {
-                            if (hex.convertMenuTitles) handleOpenWindow(hex, event);
+                            if (hex.on(hex.convertMenuTitles)) handleOpenWindow(hex, event);
                         } else if (type == PacketType.Play.Server.ENTITY_METADATA) {
-                            if (hex.convertEntities) handleEntityMetadata(hex, event);
+                            if (hex.on(hex.convertEntities)) handleEntityMetadata(hex, event);
                         } else if (type == PacketType.Play.Server.DISCONNECT) {
-                            if (hex.convertChat) handleDisconnect(hex, event);
+                            if (hex.on(hex.convertChat)) handleDisconnect(hex, event);
                         }
                     } catch (Throwable t) {
                         if (hex.debug) {
@@ -385,9 +415,7 @@ final class BedrockHex implements Listener {
         private static void handleSystemChat(BedrockHex hex, PacketSendEvent event) {
             WrapperPlayServerSystemChatMessage w = new WrapperPlayServerSystemChatMessage(event);
             boolean overlay = w.isOverlay();
-            if (overlay && !hex.convertActionbar) return;
-            if (!overlay && !hex.convertChat) return;
-            var res = hex.converter.convert(w.getMessage());
+            var res = hex.text(w.getMessage(), overlay ? hex.convertActionbar : hex.convertChat);
             if (res.changed()) {
                 w.setMessage(res.component());
                 event.markForReEncode(true);
@@ -402,7 +430,7 @@ final class BedrockHex implements Listener {
             if (msg instanceof ChatMessage_v1_19_3 m193) {
                 Optional<Component> unsigned = m193.getUnsignedChatContent();
                 if (unsigned.isPresent()) {
-                    var res = hex.converter.convert(unsigned.get());
+                    var res = hex.text(unsigned.get(), hex.convertChat);
                     if (res.changed()) {
                         m193.setUnsignedChatContent(res.component());
                         changed = true;
@@ -410,7 +438,7 @@ final class BedrockHex implements Listener {
                 } else {
                     String plain = m193.getPlainContent();
                     if (plain != null && !plain.isEmpty()) {
-                        var res = hex.converter.convert(Component.text(plain));
+                        var res = hex.text(Component.text(plain), hex.convertChat);
                         if (res.changed()) {
                             m193.setUnsignedChatContent(res.component());
                             changed = true;
@@ -418,14 +446,14 @@ final class BedrockHex implements Listener {
                     }
                 }
                 if (m193.getChatFormatting() != null && m193.getChatFormatting().getName() != null) {
-                    var nameRes = hex.converter.convert(m193.getChatFormatting().getName());
+                    var nameRes = hex.text(m193.getChatFormatting().getName(), hex.convertChat);
                     if (nameRes.changed()) {
                         m193.getChatFormatting().setName(nameRes.component());
                         changed = true;
                     }
                 }
             } else {
-                var res = hex.converter.convert(msg.getChatContent());
+                var res = hex.text(msg.getChatContent(), hex.convertChat);
                 if (res.changed()) {
                     msg.setChatContent(res.component());
                     changed = true;
@@ -437,13 +465,13 @@ final class BedrockHex implements Listener {
         private static void handleDisguisedChat(BedrockHex hex, PacketSendEvent event) {
             WrapperPlayServerDisguisedChat w = new WrapperPlayServerDisguisedChat(event);
             boolean changed = false;
-            var res = hex.converter.convert(w.getMessage());
+            var res = hex.text(w.getMessage(), hex.convertChat);
             if (res.changed()) {
                 w.setMessage(res.component());
                 changed = true;
             }
             if (w.getChatFormatting() != null && w.getChatFormatting().getName() != null) {
-                var nameRes = hex.converter.convert(w.getChatFormatting().getName());
+                var nameRes = hex.text(w.getChatFormatting().getName(), hex.convertChat);
                 if (nameRes.changed()) {
                     w.getChatFormatting().setName(nameRes.component());
                     changed = true;
@@ -456,7 +484,7 @@ final class BedrockHex implements Listener {
             WrapperPlayServerActionBar w = new WrapperPlayServerActionBar(event);
             Component ab = w.getActionBarText();
             if (ab != null && PlainTextComponentSerializer.plainText().serialize(ab).contains("kzdlg|")) return;
-            var res = hex.converter.convert(ab);
+            var res = hex.text(ab, hex.convertActionbar);
             if (res.changed()) {
                 w.setActionBarText(res.component());
                 event.markForReEncode(true);
@@ -466,8 +494,15 @@ final class BedrockHex implements Listener {
         private static void handleTitleText(BedrockHex hex, PacketSendEvent event) {
             WrapperPlayServerSetTitleText w = new WrapperPlayServerSetTitleText(event);
             Component title = w.getTitle();
-            if (isKaizerHudTitle(title)) return; // Preserve KaizerCore HUD bank payloads!
-            var res = hex.converter.convert(title);
+            if (isKaizerHudTitle(title)) { // Preserve KaizerCore HUD bank payloads!
+                Component swapped = hex.icons.swapSameLength(title);
+                if (swapped != title) {
+                    w.setTitle(swapped);
+                    event.markForReEncode(true);
+                }
+                return;
+            }
+            var res = hex.text(title, hex.convertTitles);
             if (res.changed()) {
                 w.setTitle(res.component());
                 event.markForReEncode(true);
@@ -478,7 +513,7 @@ final class BedrockHex implements Listener {
             WrapperPlayServerSetTitleSubtitle w = new WrapperPlayServerSetTitleSubtitle(event);
             Component sub = w.getSubtitle();
             if (isKaizerMinimapSubtitle(sub)) return; // Preserve KaizerCore Minimap payloads!
-            var res = hex.converter.convert(sub);
+            var res = hex.text(sub, hex.convertTitles);
             if (res.changed()) {
                 w.setSubtitle(res.component());
                 event.markForReEncode(true);
@@ -493,7 +528,7 @@ final class BedrockHex implements Listener {
                         && tc.content().startsWith("KZH")) {
                     return;
                 }
-                var res = hex.converter.convert(w.getTitle());
+                var res = hex.text(w.getTitle(), hex.convertBossbar);
                 if (res.changed()) {
                     w.setTitle(res.component());
                     event.markForReEncode(true);
@@ -505,14 +540,14 @@ final class BedrockHex implements Listener {
             WrapperPlayServerScoreboardObjective w = new WrapperPlayServerScoreboardObjective(event);
             if (w.getMode() == WrapperPlayServerScoreboardObjective.ObjectiveMode.REMOVE) return;
             boolean changed = false;
-            var res = hex.converter.convert(w.getDisplayName());
+            var res = hex.text(w.getDisplayName(), hex.convertScoreboard);
             if (res.changed()) {
                 w.setDisplayName(res.component());
                 changed = true;
             }
             ScoreFormat sf = w.getScoreFormat();
             if (sf instanceof FixedScoreFormat fsf) {
-                var sfRes = hex.converter.convert(fsf.getValue());
+                var sfRes = hex.text(fsf.getValue(), hex.convertScoreboard);
                 if (sfRes.changed()) {
                     w.setScoreFormat(new FixedScoreFormat(sfRes.component()));
                     changed = true;
@@ -527,7 +562,7 @@ final class BedrockHex implements Listener {
             boolean changed = false;
             Component disp = w.getEntityDisplayName();
             if (disp != null) {
-                var res = hex.converter.convert(disp);
+                var res = hex.text(disp, hex.convertScoreboard);
                 if (res.changed()) {
                     w.setEntityDisplayName(res.component());
                     changed = true;
@@ -535,7 +570,7 @@ final class BedrockHex implements Listener {
             }
             ScoreFormat sf = w.getScoreFormat();
             if (sf instanceof FixedScoreFormat fsf) {
-                var sfRes = hex.converter.convert(fsf.getValue());
+                var sfRes = hex.text(fsf.getValue(), hex.convertScoreboard);
                 if (sfRes.changed()) {
                     w.setScoreFormat(new FixedScoreFormat(sfRes.component()));
                     changed = true;
@@ -551,11 +586,11 @@ final class BedrockHex implements Listener {
             var info = optInfo.get();
             boolean changed = false;
 
-            var disp = hex.converter.convert(info.getDisplayName());
+            var disp = hex.text(info.getDisplayName(), hex.convertScoreboard);
             if (disp.changed()) { info.setDisplayName(disp.component()); changed = true; }
-            var pref = hex.converter.convert(info.getPrefix());
+            var pref = hex.text(info.getPrefix(), hex.convertScoreboard);
             if (pref.changed()) { info.setPrefix(pref.component()); changed = true; }
-            var suff = hex.converter.convert(info.getSuffix());
+            var suff = hex.text(info.getSuffix(), hex.convertScoreboard);
             if (suff.changed()) { info.setSuffix(suff.component()); changed = true; }
 
             if (changed) event.markForReEncode(true);
@@ -564,9 +599,9 @@ final class BedrockHex implements Listener {
         private static void handleTablist(BedrockHex hex, PacketSendEvent event) {
             WrapperPlayServerPlayerListHeaderAndFooter w = new WrapperPlayServerPlayerListHeaderAndFooter(event);
             boolean changed = false;
-            var h = hex.converter.convert(w.getHeader());
+            var h = hex.text(w.getHeader(), hex.convertTablist);
             if (h.changed()) { w.setHeader(h.component()); changed = true; }
-            var f = hex.converter.convert(w.getFooter());
+            var f = hex.text(w.getFooter(), hex.convertTablist);
             if (f.changed()) { w.setFooter(f.component()); changed = true; }
             if (changed) event.markForReEncode(true);
         }
@@ -580,7 +615,7 @@ final class BedrockHex implements Listener {
                 for (var entry : entries) {
                     Component dn = entry.getDisplayName();
                     if (dn != null) {
-                        var res = hex.converter.convert(dn);
+                        var res = hex.text(dn, hex.convertTablist);
                         if (res.changed()) {
                             entry.setDisplayName(res.component());
                             changed = true;
@@ -645,7 +680,7 @@ final class BedrockHex implements Listener {
 
         private static void handleOpenWindow(BedrockHex hex, PacketSendEvent event) {
             WrapperPlayServerOpenWindow w = new WrapperPlayServerOpenWindow(event);
-            var res = hex.converter.convert(w.getTitle());
+            var res = hex.colour(w.getTitle(), hex.icons.swapMenuTitle(w.getTitle()), hex.convertMenuTitles);
             if (res.changed()) {
                 w.setTitle(res.component());
                 event.markForReEncode(true);
@@ -664,7 +699,7 @@ final class BedrockHex implements Listener {
                 if (data.getType() == EntityDataTypes.OPTIONAL_ADV_COMPONENT) {
                     Optional<Component> opt = (Optional<Component>) data.getValue();
                     if (opt.isPresent()) {
-                        var res = hex.converter.convert(opt.get());
+                        var res = hex.text(opt.get(), hex.convertEntities);
                         if (res.changed()) {
                             data.setValue(Optional.of(res.component()));
                             changed = true;
@@ -672,7 +707,7 @@ final class BedrockHex implements Listener {
                     }
                 } else if (data.getType() == EntityDataTypes.ADV_COMPONENT) {
                     Component comp = (Component) data.getValue();
-                    var res = hex.converter.convertForDebugText(comp);
+                    var res = hex.hologram(comp);
                     if (res.changed()) {
                         data.setValue(res.component());
                         changed = true;
@@ -687,7 +722,7 @@ final class BedrockHex implements Listener {
 
         private static void handleDisconnect(BedrockHex hex, PacketSendEvent event) {
             WrapperPlayServerDisconnect w = new WrapperPlayServerDisconnect(event);
-            var res = hex.converter.convert(w.getReason());
+            var res = hex.text(w.getReason(), hex.convertChat);
             if (res.changed()) {
                 w.setReason(res.component());
                 event.markForReEncode(true);
@@ -704,12 +739,20 @@ final class BedrockHex implements Listener {
             List<Component> kids = name.children();
             if (!kids.isEmpty() && kids.get(0) instanceof net.kyori.adventure.text.TextComponent head
                     && head.content().startsWith(TOOLTIP_HEADER_SENTINEL)) {
-                var res = hex.itemConverter.convert(name.children(kids.subList(1, kids.size())));
-                if (!res.changed()) return null;
-                return Component.empty().style(name.style()).append(head).append(itemText(res.component()));
+                Component text = itemLine(hex, name.children(kids.subList(1, kids.size())), hex.convertItemNames);
+                return text == null ? null : Component.empty().style(name.style()).append(head).append(text);
             }
-            var res = hex.itemConverter.convert(name);
-            return res.changed() ? itemText(res.component()) : null;
+            return itemLine(hex, name, hex.convertItemNames);
+        }
+
+        /** A line of item text for Bedrock, or null when it stays as it is. Swapped icons leave its style alone. */
+        private static Component itemLine(BedrockHex hex, Component line, boolean colours) {
+            Component swapped = hex.icons.swap(line);
+            if (hex.enabled && colours) {
+                var res = hex.itemConverter.convert(swapped);
+                if (res.changed()) return itemText(res.component());
+            }
+            return swapped != line ? swapped : null;
         }
 
         /** Base style of item text: what the flat conversion assumes (white, no decorations) */
@@ -738,7 +781,7 @@ final class BedrockHex implements Listener {
             if (item == null || item.isEmpty()) return false;
             boolean changed = false;
 
-            if (hex.convertItemNames) {
+            if (hex.on(hex.convertItemNames)) {
                 Optional<Component> customName = item.getComponent(ComponentTypes.CUSTOM_NAME);
                 if (customName.isPresent()) {
                     Component conv = convertName(hex, customName.get());
@@ -757,7 +800,7 @@ final class BedrockHex implements Listener {
                 }
             }
 
-            if (hex.convertItemLore) {
+            if (hex.on(hex.convertItemLore)) {
                 Optional<ItemLore> loreOpt = item.getComponent(ComponentTypes.LORE);
                 if (loreOpt.isPresent()) {
                     List<Component> lines = loreOpt.get().getLines();
@@ -765,9 +808,9 @@ final class BedrockHex implements Listener {
                         boolean loreChanged = false;
                         List<Component> newLines = new ArrayList<>(lines.size());
                         for (Component line : lines) {
-                            var res = hex.itemConverter.convert(line);
-                            newLines.add(res.changed() ? itemText(res.component()) : res.component());
-                            if (res.changed()) loreChanged = true;
+                            Component conv = itemLine(hex, line, hex.convertItemLore);
+                            newLines.add(conv != null ? conv : line);
+                            if (conv != null) loreChanged = true;
                         }
                         if (loreChanged) {
                             item.setComponent(ComponentTypes.LORE, new ItemLore(newLines));

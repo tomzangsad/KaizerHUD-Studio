@@ -15,12 +15,18 @@ import kz.kaizerconverter.scan.HashCache;
 import kz.kaizerconverter.scan.SourceScanner;
 import kz.kaizerconverter.util.ConfigUpgrade;
 import kz.kaizerconverter.util.PackVersion;
+import kz.kaizerconverter.util.ReleaseInfo;
 import kz.kaizerconverter.util.ReportWriter;
+import kz.kaizerconverter.util.ServerInfo;
+import kz.kaizerconverter.util.SupportBundle;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Bukkit;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.PluginCommand;
+import org.bukkit.configuration.ConfigurationSection;
+import org.bukkit.configuration.file.YamlConfiguration;
+import org.bukkit.plugin.Plugin;
 import org.bukkit.plugin.java.JavaPlugin;
 
 import java.nio.file.Files;
@@ -32,6 +38,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.logging.Level;
 
 /**
  * KaizerConverter — Zero-PC Server-Side Auto-Converter & Headless 2D/3D Icon Renderer.
@@ -40,6 +47,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * on budget 2–4 GB Minecraft hosts.
  */
 public final class KaizerConverterPlugin extends JavaPlugin {
+
+    private static final int KEPT_REPORTS = 5;
 
     private record PendingConfirm(String moduleFilter, boolean force, long expiresAtMs) {}
 
@@ -239,8 +248,11 @@ public final class KaizerConverterPlugin extends JavaPlugin {
         Sched.async(this, () -> {
             ReportWriter report = new ReportWriter("KaizerConverter v" + getDescription().getVersion() + " Run Report");
             try {
+                ServerInfo.lines(this).forEach(report::environment);
+                report.stage("Looking for packs");
                 if (doJ2b || doIconsOnly) waitForPacks(sender, report);
                 SourceScanner.ScanResult scan = createScanner().scan();
+                if (scan.hasResourcePacks()) report.environment(ServerInfo.packs(scan.resourcePacks()));
                 List<ServerItemInspector.InspectedItem> liveItems = doJ2b
                         ? withConfigFallback(liveScan, report)
                         : List.of();
@@ -310,94 +322,114 @@ public final class KaizerConverterPlugin extends JavaPlugin {
                 boolean anyChanged = false;
                 boolean restartNeeded = false;
 
-                if (doJ2b) {
-                    if (!scan.hasResourcePacks() && !scan.hasModels()) {
-                        msg(sender, "  [--] No Java resource packs or .bbmodel files found.", NamedTextColor.GRAY);
-                    } else if (!willRunJ2b) {
-                        msg(sender, "  [SKIP] J2B + Models unchanged (SHA-256 cached). Use /kconvert force to rebuild.", NamedTextColor.GRAY);
-                        report.info("J2B module up-to-date (SHA-256 cached).");
-                    } else {
-                        msg(sender, "  [RUN] Converting J2B pack (" + scan.resourcePacks().size() + " pack(s), "
-                                + liveItems.size() + " live items, " + (doModels ? scan.bbmodelCount() : 0) + " .bbmodels)...",
-                                NamedTextColor.YELLOW);
-                        List<Path> modelDirs = new ArrayList<>();
-                        if (doModels) {
-                            modelDirs.addAll(scan.betterModelDirs());
-                            modelDirs.addAll(scan.modelEngineDirs());
-                        }
-                        try (PackAssetSource source = new PackAssetSource()) {
-                            source.addDetected(scan.resourcePacks());
-                            J2BPackBuilder builder = new J2BPackBuilder(source, iconSize, j2bOpts);
-                            builder.withDialogUi(getConfig().getBoolean("j2b.dialog-ui", true));
-                            languages = DialogFontConverter.languages(source);
-                            if (getConfig().getBoolean("j2b.datapacks", true)) {
-                                builder.withDatapack(DatapackIndex.build(
-                                        scan.datapackSources(), source, DatapackIndex.customItemIds(source)));
+                try {
+                    if (doJ2b) {
+                        if (!scan.hasResourcePacks() && !scan.hasModels()) {
+                            msg(sender, "  [--] No Java resource packs or .bbmodel files found.", NamedTextColor.GRAY);
+                        } else if (!willRunJ2b) {
+                            msg(sender, "  [SKIP] J2B + Models unchanged (SHA-256 cached). Use /kconvert force to rebuild.", NamedTextColor.GRAY);
+                            report.info("J2B module up-to-date (SHA-256 cached).");
+                        } else {
+                            msg(sender, "  [RUN] Converting J2B pack (" + scan.resourcePacks().size() + " pack(s), "
+                                    + liveItems.size() + " live items, " + (doModels ? scan.bbmodelCount() : 0) + " .bbmodels)...",
+                                    NamedTextColor.YELLOW);
+                            List<Path> modelDirs = new ArrayList<>();
+                            if (doModels) {
+                                modelDirs.addAll(scan.betterModelDirs());
+                                modelDirs.addAll(scan.modelEngineDirs());
                             }
-                            int ver = nextPackVersion(pluginsDir, "kaizerj2b.mcpack");
-                            Path kcDir = pluginsDir.resolve("KaizerCore");
-                            j2bSum = builder.build(
-                                    stagingDir, ver, liveItems, modelDirs, pluginsDir, kcDir, report);
-                            stagedJ2bAssets = j2bSum.items2D() + j2bSum.items3D() + j2bSum.armors() + j2bSum.elytras()
-                                    + j2bSum.blocks() + j2bSum.bbmodels();
-                            stagedJ2bPack = j2bSum.mcpackPath();
-                            stagedItemMap = j2bSum.itemMappingsPath();
-                            stagedBlockMap = j2bSum.blockMappingsPath();
+                            try (PackAssetSource source = new PackAssetSource()) {
+                                source.addDetected(scan.resourcePacks());
+                                J2BPackBuilder builder = new J2BPackBuilder(source, iconSize, j2bOpts);
+                                builder.withDialogUi(getConfig().getBoolean("j2b.dialog-ui", true));
+                                languages = DialogFontConverter.languages(source);
+                                if (getConfig().getBoolean("j2b.datapacks", true)) {
+                                    builder.withDatapack(DatapackIndex.build(
+                                            scan.datapackSources(), source, DatapackIndex.customItemIds(source)));
+                                }
+                                int ver = nextPackVersion(pluginsDir, "kaizerj2b.mcpack");
+                                Path kcDir = pluginsDir.resolve("KaizerCore");
+                                j2bSum = builder.build(
+                                        stagingDir, ver, liveItems, modelDirs, pluginsDir, kcDir, report);
+                                stagedJ2bAssets = j2bSum.items2D() + j2bSum.items3D() + j2bSum.armors() + j2bSum.elytras()
+                                        + j2bSum.blocks() + j2bSum.bbmodels();
+                                stagedJ2bPack = j2bSum.mcpackPath();
+                                stagedItemMap = j2bSum.itemMappingsPath();
+                                stagedBlockMap = j2bSum.blockMappingsPath();
+                            }
+                        }
+                    } else if (doIconsOnly) {
+                        if (!scan.hasResourcePacks()) {
+                            msg(sender, "  [--] No Java resource packs found (CraftEngine / ItemsAdder / Nexo / Oraxen / input/*.zip).", NamedTextColor.GRAY);
+                        } else if (!willRunIcons) {
+                            msg(sender, "  [SKIP] Custom Icons unchanged (SHA-256 cached). Use /kconvert force to rebuild.", NamedTextColor.GRAY);
+                            report.info("Icons module up-to-date (SHA-256 cached).");
+                        } else {
+                            msg(sender, "  [RUN] Rendering 2D/3D custom icons (" + iconSize + "x" + iconSize + ") from "
+                                    + scan.resourcePacks().size() + " pack(s)...", NamedTextColor.YELLOW);
+                            try (PackAssetSource source = new PackAssetSource()) {
+                                source.addDetected(scan.resourcePacks());
+                                IconPackBuilder builder = new IconPackBuilder(source, iconSize);
+                                int ver = nextPackVersion(pluginsDir, "KaizerConverter_icons.mcpack");
+                                Path stIcons = stagingDir.resolve("KaizerConverter_icons.mcpack");
+                                iconsSum = builder.build(stIcons, ver, report);
+                                stagedIconsPack = stIcons;
+                            }
                         }
                     }
-                } else if (doIconsOnly) {
-                    if (!scan.hasResourcePacks()) {
-                        msg(sender, "  [--] No Java resource packs found (CraftEngine / ItemsAdder / Nexo / Oraxen / input/*.zip).", NamedTextColor.GRAY);
-                    } else if (!willRunIcons) {
-                        msg(sender, "  [SKIP] Custom Icons unchanged (SHA-256 cached). Use /kconvert force to rebuild.", NamedTextColor.GRAY);
-                        report.info("Icons module up-to-date (SHA-256 cached).");
-                    } else {
-                        msg(sender, "  [RUN] Rendering 2D/3D custom icons (" + iconSize + "x" + iconSize + ") from "
-                                + scan.resourcePacks().size() + " pack(s)...", NamedTextColor.YELLOW);
-                        try (PackAssetSource source = new PackAssetSource()) {
-                            source.addDetected(scan.resourcePacks());
-                            IconPackBuilder builder = new IconPackBuilder(source, iconSize);
-                            int ver = nextPackVersion(pluginsDir, "KaizerConverter_icons.mcpack");
-                            Path stIcons = stagingDir.resolve("KaizerConverter_icons.mcpack");
-                            iconsSum = builder.build(stIcons, ver, report);
-                            stagedIconsPack = stIcons;
-                        }
-                    }
+                } catch (Exception | StackOverflowError e) {
+                    stagedJ2bPack = stagedItemMap = stagedBlockMap = stagedIconsPack = null;
+                    partFailed(sender, report, doJ2b ? "J2B pack" : "Icons", e);
                 }
 
                 // Phase 3: LuxDialogues -> staged KaizerCore dialogues + KaizerDialogue_kzdlg.mcpack
-                if (doDialogues && scan.hasLuxDialogues()) {
-                    if (!willRunDialogues) {
-                        msg(sender, "  [SKIP] LuxDialogues unchanged (SHA-256 cached).", NamedTextColor.GRAY);
-                    } else {
-                        msg(sender, "  [RUN] Converting LuxDialogues -> KaizerCore & Bedrock...", NamedTextColor.YELLOW);
-                        int ver = nextPackVersion(pluginsDir, "KaizerDialogue_kzdlg.mcpack");
-                        dlgSum = LuxDialogueConverter.convert(
-                                scan.luxDialoguesDir(), stagedDlgKcDir, stagingDir, ver, report);
-                        if (dlgSum.dialoguesConverted() > 0 && dlgSum.mcpackPath() != null) {
-                            stagedDlgPack = dlgSum.mcpackPath();
+                report.stage("LuxDialogues");
+                try {
+                    if (doDialogues && scan.hasLuxDialogues()) {
+                        if (!willRunDialogues) {
+                            msg(sender, "  [SKIP] LuxDialogues unchanged (SHA-256 cached).", NamedTextColor.GRAY);
+                        } else {
+                            msg(sender, "  [RUN] Converting LuxDialogues -> KaizerCore & Bedrock...", NamedTextColor.YELLOW);
+                            int ver = nextPackVersion(pluginsDir, "KaizerDialogue_kzdlg.mcpack");
+                            dlgSum = LuxDialogueConverter.convert(
+                                    scan.luxDialoguesDir(), stagedDlgKcDir, stagingDir, ver, report);
+                            if (dlgSum.dialoguesConverted() > 0 && dlgSum.mcpackPath() != null) {
+                                stagedDlgPack = dlgSum.mcpackPath();
+                            }
                         }
                     }
+                } catch (Exception | StackOverflowError e) {
+                    stagedDlgPack = null;
+                    partFailed(sender, report, "LuxDialogues", e);
                 }
 
                 // Phase 4: Universal HUD (BetterHud / MythicHUD / HappyHUD) -> staged hud/hud.yml + custom_hud.mcpack
-                if (doHud && scan.hasHud()) {
-                    String hudName = scan.hudPluginName() != null ? scan.hudPluginName() : "HUD";
-                    if (!willRunHud) {
-                        msg(sender, "  [SKIP] " + hudName + " unchanged (SHA-256 cached).", NamedTextColor.GRAY);
-                    } else {
-                        msg(sender, "  [RUN] Converting " + hudName + " -> KaizerCore HUD & Bedrock...", NamedTextColor.YELLOW);
-                        int ver = nextPackVersion(pluginsDir, "custom_hud.mcpack");
-                        try (PackAssetSource hudPackSrc = new PackAssetSource()) {
-                            if (scan.hasResourcePacks()) hudPackSrc.addDetected(scan.resourcePacks());
-                            hudSum = BetterHudConverter.convert(
-                                    scan.hudDir(), stagedHudKcDir, stagingDir, ver, hudPackSrc, report);
-                        }
-                        if (hudSum.mcpackPath() != null) {
-                            stagedHudPack = hudSum.mcpackPath();
+                report.stage("HUD");
+                try {
+                    if (doHud && scan.hasHud()) {
+                        String hudName = scan.hudPluginName() != null ? scan.hudPluginName() : "HUD";
+                        if (!willRunHud) {
+                            msg(sender, "  [SKIP] " + hudName + " unchanged (SHA-256 cached).", NamedTextColor.GRAY);
+                        } else {
+                            msg(sender, "  [RUN] Converting " + hudName + " -> KaizerCore HUD & Bedrock...", NamedTextColor.YELLOW);
+                            int ver = nextPackVersion(pluginsDir, "custom_hud.mcpack");
+                            try (PackAssetSource hudPackSrc = new PackAssetSource()) {
+                                if (scan.hasResourcePacks()) hudPackSrc.addDetected(scan.resourcePacks());
+                                hudSum = BetterHudConverter.convert(
+                                        scan.hudDir(), stagedHudKcDir, stagingDir, ver, hudPackSrc, report);
+                            }
+                            if (hudSum.mcpackPath() != null) {
+                                stagedHudPack = hudSum.mcpackPath();
+                            }
                         }
                     }
+                } catch (Exception | StackOverflowError e) {
+                    stagedHudPack = null;
+                    partFailed(sender, report, "HUD", e);
                 }
+
+                report.stage("Delivering");
+                if (stagedJ2bPack != null) checkNeeds(sender, report);
 
                 // Never let a build that exported zero items replace a working item map (unless forced).
                 if (stagedJ2bPack != null && stagedItemMap != null && !force) {
@@ -420,7 +452,7 @@ public final class KaizerConverterPlugin extends JavaPlugin {
                 boolean staleDlg = autoCleanStale && "all".equals(moduleFilter) && doDialogues && !scan.hasLuxDialogues();
                 boolean staleHud = autoCleanStale && "all".equals(moduleFilter) && doHud && !scan.hasHud();
 
-                // All conversions succeeded! Now auto-backup old managed files once before replacing them.
+                // Now auto-backup old managed files once before replacing them.
                 if (hasStagedOutputs || staleDlg || staleHud) {
                     Path backedUp = backupManager.createBackup(maxBackups, report);
                     if (backedUp != null) {
@@ -502,7 +534,7 @@ public final class KaizerConverterPlugin extends JavaPlugin {
                 }
 
                 cleanDirectory(stagingDir);
-                report.writeTo(getDataFolder().toPath().resolve("report.txt"));
+                saveReport(report);
 
                 if (anyChanged) {
                     delivery.reloadKaizerCoreIfConfigured();
@@ -511,16 +543,85 @@ public final class KaizerConverterPlugin extends JavaPlugin {
                 String tail = "Done in " + report.elapsedMs() + " ms ("
                         + report.warningCount() + " warnings, see plugins/KaizerConverter/report.txt).";
                 msg(sender, "[KaizerConverter] " + tail, NamedTextColor.AQUA);
+                if (report.errorCount() > 0) {
+                    msg(sender, "[KaizerConverter] " + report.errorCount() + " thing(s) broke and were left out. First: " + report.firstError(), NamedTextColor.RED);
+                    msg(sender, SUPPORT, NamedTextColor.GOLD);
+                }
                 if (restartNeeded) {
                     msg(sender, "[KaizerConverter] Restart server/Geyser once so Bedrock clients load the updated .mcpack!", NamedTextColor.GOLD);
                 }
             } catch (Throwable t) {
-                report.error("Conversion failed: " + t);
-                getLogger().severe("Conversion failed: " + t.getMessage());
-                msg(sender, "[KaizerConverter] Conversion failed: " + t.getMessage(), NamedTextColor.RED);
-                try { report.writeTo(getDataFolder().toPath().resolve("report.txt")); } catch (Exception ignored) {}
+                report.abort(t);
+                getLogger().log(Level.SEVERE, "Conversion failed (" + report.where() + ")", t);
+                msg(sender, "[KaizerConverter] Conversion failed (" + report.where() + "): " + ReportWriter.describe(t), NamedTextColor.RED);
+                msg(sender, SUPPORT, NamedTextColor.GOLD);
+                saveReport(report);
             } finally {
                 busy.set(false);
+            }
+        });
+    }
+
+    private static final String SUPPORT = "[KaizerConverter] Need help? /kconvert support makes one .zip you can send.";
+
+    /** One part broke: its old pack stays, the other parts go on. */
+    private void partFailed(CommandSender sender, ReportWriter report, String part, Throwable t) {
+        report.failure(part + " not converted, the one from before stays (" + report.where() + ")", t);
+        getLogger().log(Level.SEVERE, part + " could not be converted (" + report.where() + ")", t);
+        msg(sender, "  [FAIL] " + part + " (" + report.where() + "): " + ReportWriter.describe(t) + ". The one from before stays.", NamedTextColor.RED);
+    }
+
+    /** Warns when the new pack relies on something an older KaizerCore does not do. */
+    private void checkNeeds(CommandSender sender, ReportWriter report) {
+        for (ReportWriter.Needs n : report.needs()) {
+            Plugin p = Bukkit.getPluginManager().getPlugin(n.plugin());
+            if (p != null && !ReleaseInfo.newer(n.version(), p.getPluginMeta().getVersion())) continue;
+            String text = n.why() + " on Bedrock: " + (p == null ? n.plugin() + " is not installed." : ServerInfo.name(p) + " is too old.");
+            report.warn(text, "Install " + n.plugin() + " " + n.version() + " or newer.");
+            msg(sender, "  [WARN] " + text + " Install " + n.plugin() + " " + n.version() + " or newer.", NamedTextColor.GOLD);
+        }
+    }
+
+    private void saveReport(ReportWriter report) {
+        Path data = getDataFolder().toPath();
+        try {
+            report.writeTo(data.resolve("report.txt"), data.resolve("reports"), KEPT_REPORTS);
+        } catch (java.io.IOException e) {
+            getLogger().warning("report.txt could not be written: " + e.getMessage());
+        }
+    }
+
+    /** {@code /kconvert support [what is wrong]} */
+    public void createSupportFile(CommandSender sender, String note) {
+        List<String> players = new ArrayList<>();
+        for (var p : Bukkit.getOnlinePlayers()) players.add(p.getName());
+        Map<String, String> texts = new java.util.LinkedHashMap<>();
+        StringBuilder server = new StringBuilder("KaizerConverter " + getPluginMeta().getVersion() + "\n" + String.join("\n", ServerInfo.lines(this)) + "\n\nAll plugins:\n");
+        for (Plugin p : Bukkit.getPluginManager().getPlugins()) server.append("  ").append(ServerInfo.name(p)).append('\n');
+        texts.put("note.txt", note.isBlank() ? "(nothing written)\n" : note + "\n");
+        texts.put("server.txt", server.toString());
+        texts.put("config/KaizerConverter.yml", getConfig().saveToString());
+        Plugin core = Bukkit.getPluginManager().getPlugin("KaizerCore");
+        ConfigurationSection bedrock = core == null ? null : core.getConfig().getConfigurationSection("bedrock");
+        if (bedrock != null) {
+            YamlConfiguration y = new YamlConfiguration();
+            y.set("bedrock", bedrock);
+            texts.put("config/KaizerCore-bedrock.yml", y.saveToString());
+        }
+        Path geyser = pluginsDir.resolve("Geyser-Spigot");
+        List<Path> folders = List.of(outputDir, pluginsDir.resolve("KaizerCore").resolve("packs"), geyser.resolve("packs"),
+                geyser.resolve("custom_mappings"), geyser.resolve("extensions"));
+        Path log = Path.of("logs", "latest.log");
+        Sched.async(this, () -> {
+            try {
+                Path zip = SupportBundle.create(getDataFolder().toPath(), log, texts, folders, players);
+                msg(sender, "[KaizerConverter] Made " + zip.toString().replace('\\', '/') + " (" + Math.max(1, Files.size(zip) / 1024) + " KB).", NamedTextColor.GREEN);
+                msg(sender, "[KaizerConverter] Text only: reports, versions, settings and log lines. Look inside, then send it. Nothing is uploaded.", NamedTextColor.GRAY);
+                msg(sender, "[KaizerConverter] If something looks wrong in the game, send a Bedrock and a Java screenshot of it too, and its name.", NamedTextColor.GRAY);
+                if (note.isBlank()) msg(sender, "[KaizerConverter] Tip: /kconvert support <what is wrong> puts your words into the file.", NamedTextColor.GRAY);
+            } catch (Exception e) {
+                getLogger().log(Level.WARNING, "Support file not made", e);
+                msg(sender, "[KaizerConverter] Support file not made: " + ReportWriter.describe(e), NamedTextColor.RED);
             }
         });
     }

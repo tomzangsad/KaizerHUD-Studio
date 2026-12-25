@@ -1,4 +1,4 @@
-# KaizerConverter — Zero-PC Server-Side Auto-Converter (`KaizerConverter-1.0.6.jar`)
+# KaizerConverter — Zero-PC Server-Side Auto-Converter (`KaizerConverter-1.0.7.jar`)
 
 [English](#english) · [ภาษาไทย](#ภาษาไทย)
 
@@ -72,6 +72,7 @@ Permission: `kaizerconverter.admin` (default: OP)
 | `/kconvert hud` | Convert BetterHud / MythicHUD / HappyHUD → KaizerCore + Bedrock HUD |
 | `/kconvert icons` | Convert/render custom icons only (`KaizerConverter_icons.mcpack`) |
 | `/kconvert status` | Scan `plugins/` and report detected packs, `.bbmodel` count, dialogue/HUD plugins, cache status & free heap |
+| `/kconvert support <what is wrong>` | Make one zip for a bug report (`plugins/KaizerConverter/support/`): report, every item and menu, versions, related log lines. Names of players, IP addresses, links and secrets are removed; nothing is sent |
 | `/kconvert force [all\|j2b\|dialogues\|hud\|icons]` | Force rebuild ignoring cache — all modules or one module |
 | `/kconvert confirm` | Confirm overwriting existing converted packs (auto-backed up, keeping latest 2) |
 | `/kconvert backups` | List automatic backups in `plugins/KaizerConverter/backups/` |
@@ -145,6 +146,7 @@ Permission: `kaizerconverter.admin` (default: OP)
 - `/kconvert hud` — แปลง BetterHud / MythicHUD / HappyHUD → KaizerCore + Bedrock HUD
 - `/kconvert icons` — แปลงเฉพาะไอคอน (`KaizerConverter_icons.mcpack`)
 - `/kconvert status` — ตรวจดูปลั๊กอินแพ็ก, จำนวน `.bbmodel`, ปลั๊กอิน Dialogue/HUD, สถานะแคช และแรมคงเหลือ
+- `/kconvert support <อาการที่เจอ>` — สร้าง zip ไฟล์เดียวไว้ส่งแจ้งปัญหา (รีพอร์ต รายการไอเท็มและเมนู เวอร์ชัน และ log ที่เกี่ยวข้อง) ตัดชื่อผู้เล่น IP ลิงก์ และรหัสลับออก และไม่ส่งไปไหนเอง
 - `/kconvert force [all|j2b|dialogues|hud|icons]` — บังคับแปลงใหม่ทั้งหมดหรือเฉพาะโมดูล (ข้ามแคช SHA-256)
 - `/kconvert confirm` — ยืนยันเขียนทับไฟล์ที่แปลงไว้แล้ว (สำรองไฟล์เก่าให้อัตโนมัติ เก็บสูงสุด 2 ชุดล่าสุด)
 - `/kconvert backups` — ดูรายการไฟล์สำรองใน `plugins/KaizerConverter/backups/`

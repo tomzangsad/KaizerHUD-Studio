@@ -74,6 +74,18 @@ public final class TooltipConverter {
 
     private TooltipConverter() {}
 
+    /** Characters {@code kaizer_tooltips.json} of this pack looks for in item text. */
+    static Set<Integer> characters(Map<String, byte[]> zipFiles) {
+        Set<Integer> out = new HashSet<>();
+        byte[] json = zipFiles.get("kaizer_tooltips.json");
+        if (json == null) return out;
+        JsonObject o = com.google.gson.JsonParser.parseString(new String(json, StandardCharsets.UTF_8)).getAsJsonObject();
+        for (String list : List.of("parts", "strip")) {
+            for (JsonElement e : o.getAsJsonArray(list)) out.add(e.getAsJsonObject().get("cp").getAsInt());
+        }
+        return out;
+    }
+
     public static int convert(
             PackAssetSource assets,
             JsonArray elytrasArr,

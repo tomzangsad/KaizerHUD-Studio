@@ -147,6 +147,8 @@ public final class PackAssetSource implements Closeable {
     private final List<Layer> layers = new ArrayList<>();
     private final List<Path> tempFiles = new ArrayList<>();
     private final Map<String, Optional<JsonObject>> jsonCache = new ConcurrentHashMap<>();
+    /** Files that are there but cannot be read -> why */
+    private final Map<String, String> broken = Collections.synchronizedMap(new java.util.TreeMap<>());
     private volatile Map<String, String> spriteAliases;
 
     public void addZip(Path zipPath) throws IOException {
@@ -456,6 +458,8 @@ public final class PackAssetSource implements Closeable {
                 JsonElement el = JsonParser.parseString(new String(b, StandardCharsets.UTF_8));
                 return el.isJsonObject() ? Optional.of(el.getAsJsonObject()) : Optional.empty();
             } catch (Exception e) {
+                String why = String.valueOf(e.getMessage()).lines().findFirst().orElse("");
+                broken.put(k, "not valid JSON: " + why.replaceFirst("^[\\w.]+Exception: ", ""));
                 return Optional.empty();
             }
         });
@@ -478,9 +482,19 @@ public final class PackAssetSource implements Closeable {
         byte[] bytes = readTextureBytes(ref);
         if (bytes == null) return null;
         try {
-            return ImageIO.read(new ByteArrayInputStream(bytes));
+            BufferedImage img = ImageIO.read(new ByteArrayInputStream(bytes));
+            if (img == null) broken.put(resolveTexturePath(ref), "not a PNG");
+            return img;
         } catch (IOException e) {
+            broken.put(resolveTexturePath(ref), "unreadable PNG: " + e.getMessage());
             return null;
+        }
+    }
+
+    /** Files the conversion asked for that are in the pack but cannot be read, with the reason. */
+    public Map<String, String> brokenFiles() {
+        synchronized (broken) {
+            return new java.util.TreeMap<>(broken);
         }
     }
 

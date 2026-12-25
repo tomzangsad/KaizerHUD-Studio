@@ -510,6 +510,11 @@ final class BedrockHexEngine {
         this.glyphToBaseRgb = revRgb;
     }
 
+    /** True for a character the pack draws as a coloured letter. */
+    boolean isColouredGlyph(int cp) {
+        return cp < 65536 && glyphToOrigChar[cp] != 0;
+    }
+
     /** Decodes any BedrockHex Unicode glyphs inside {@code s} back into plain original characters. */
     String decodeString(String s) {
         if (s == null || s.isEmpty()) return s;

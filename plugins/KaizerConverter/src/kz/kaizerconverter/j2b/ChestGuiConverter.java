@@ -66,7 +66,7 @@ public final class ChestGuiConverter {
 
     private record ChestGuiEntry(
             String id, String symbol, int slots, int offsetX, int offsetY,
-            int width, int height, int layer, byte[] pngBytes
+            int width, int height, int layer, boolean lower, byte[] pngBytes
     ) {}
 
     private ChestGuiConverter() {}
@@ -81,14 +81,18 @@ public final class ChestGuiConverter {
             Map<String, byte[]> zipFiles,
             ReportWriter report
     ) {
-        return convert(assets, pluginsDir, Set.of(), zipFiles, report);
+        return convert(assets, pluginsDir, Set.of(), new HashSet<>(), zipFiles, report);
     }
 
-    /** {@code skipFonts}: font ids ({@code ns:path}) that only dialogs use; KaizerCore draws those as pictures. */
+    /**
+     * {@code skipFonts}: font ids ({@code ns:path}) that only dialogs use; KaizerCore draws those as pictures.
+     * {@code shown}: gets the characters the chest screen looks for in a title.
+     */
     public static int convert(
             PackAssetSource assets,
             Path pluginsDir,
             Set<String> skipFonts,
+            Set<Integer> shown,
             Map<String, byte[]> zipFiles,
             ReportWriter report
     ) {
@@ -96,7 +100,7 @@ public final class ChestGuiConverter {
         //    (prioritizing minecraft:default and skipping KaizerGUI Studio / Dialogue / HUD internal fonts)
         Set<String> kaizerMenuNamespaces = detectKaizerMenuNamespaces(pluginsDir);
         Map<Character, Integer> spaceAdvances = extractSpaceAdvances(assets);
-        Map<Integer, ExtractedGlyph> glyphs = extractGuiGlyphs(assets, kaizerMenuNamespaces, skipFonts);
+        Map<Integer, ExtractedGlyph> glyphs = extractGuiGlyphs(assets, kaizerMenuNamespaces, skipFonts, itemsAdderNames(pluginsDir));
         if (glyphs.isEmpty()) return 0;
 
         // 2. Scan server plugins/ YAML configs for exact shift_x, slots, and aliases
@@ -113,9 +117,19 @@ public final class ChestGuiConverter {
             ChestGuiEntry entry = autoAlignGlyph(g, hint, idx++, seenIds);
             if (entry != null) {
                 entries.add(entry);
+                shown.add(g.codepoint());
+            }
+            if (report != null) {
+                String what = String.format("U+%04X ", g.codepoint()) + g.name() + " " + g.image().getWidth() + "x" + g.image().getHeight()
+                        + ", height " + g.providerHeight() + ", ascent " + g.providerAscent();
+                report.detail(entry != null ? "Menus" : "Large pictures that are no menu (no window frame found)", entry == null ? what : what + " -> "
+                        + entry.slots() + " slots, at " + entry.offsetX() + "," + entry.offsetY() + ", " + entry.width() + "x" + entry.height()
+                        + (hint != null && !hint.sourceFile.isEmpty() ? ", settings from " + hint.sourceFile : ""));
             }
         }
         if (entries.isEmpty()) return 0;
+        // drawn over the panel that has its place: the later one is on top
+        entries.sort(java.util.Comparator.comparing(ChestGuiEntry::lower));
 
         // 4. Generate ui/chest_screen.json & write PNGs into zipFiles
         JsonObject chestScreen = buildChestScreenJson(entries, zipFiles);
@@ -259,7 +273,24 @@ public final class ChestGuiConverter {
         return slash > 7 ? lowPath.substring(7, slash) : "";
     }
 
-    private static Map<Integer, ExtractedGlyph> extractGuiGlyphs(PackAssetSource assets, Set<String> kaizerMenuNamespaces, Set<String> skipFonts) {
+    /** ItemsAdder's list of the letters it gave out: letter -> name of the picture. Its sheets have no names of their own. */
+    private static Map<Integer, String> itemsAdderNames(Path pluginsDir) {
+        Map<Integer, String> out = new HashMap<>();
+        Path cache = pluginsDir == null ? null : pluginsDir.resolve("ItemsAdder").resolve("storage").resolve("font_images_unicode_cache.yml");
+        if (cache == null || !Files.isRegularFile(cache)) return out;
+        try {
+            YamlConfiguration y = new YamlConfiguration();
+            y.loadFromString(Files.readString(cache, StandardCharsets.UTF_8));
+            for (String key : y.getKeys(false)) {
+                String sym = y.getString(key);
+                if (sym != null && !sym.isEmpty()) out.putIfAbsent(sym.codePointAt(0), key.substring(key.indexOf(':') + 1).toLowerCase(Locale.ROOT));
+            }
+        } catch (Exception ignored) {}   // the names are only nicer file names
+        return out;
+    }
+
+    private static Map<Integer, ExtractedGlyph> extractGuiGlyphs(PackAssetSource assets, Set<String> kaizerMenuNamespaces, Set<String> skipFonts,
+                                                                 Map<Integer, String> names) {
         Map<Integer, ExtractedGlyph> out = new LinkedHashMap<>();
         Set<String> skipNs = detectInternalUiFontNamespaces(assets, kaizerMenuNamespaces);
         for (String p : listPrioritizedFontJsons(assets, skipNs)) {
@@ -284,13 +315,7 @@ public final class ChestGuiConverter {
                     continue;
                 }
                 JsonArray chars = po.getAsJsonArray("chars");
-                if (chars == null || chars.size() != 1) continue;
-                String row = chars.get(0).getAsString();
-                if (row.codePointCount(0, row.length()) != 1) continue;
-                int cp = row.codePointAt(0);
-                // Must be PUA or non-ASCII custom glyph
-                if (cp < 0xE000 && cp < 0x2000) continue;
-                if (out.containsKey(cp)) continue;
+                if (chars == null || chars.isEmpty()) continue;
 
                 int providerH = po.has("height") && po.get("height").isJsonPrimitive() ? po.get("height").getAsInt() : 8;
                 int providerAscent = po.has("ascent") && po.get("ascent").isJsonPrimitive() ? po.get("ascent").getAsInt() : 7;
@@ -312,14 +337,35 @@ public final class ChestGuiConverter {
                 } catch (IOException e) {
                     continue;
                 }
-                if (img == null || img.getWidth() < 120 || img.getHeight() < 48) continue;
+                if (img == null) continue;
 
                 String stem = nsF[1];
                 int sl = stem.lastIndexOf('/');
                 if (sl >= 0) stem = stem.substring(sl + 1);
                 if (stem.endsWith(".png")) stem = stem.substring(0, stem.length() - 4);
-                String sym = new String(Character.toChars(cp));
-                out.put(cp, new ExtractedGlyph(cp, sym, stem, p, img, bytes, providerH, providerAscent));
+                // One picture, or a sheet of several (ItemsAdder 5 puts all pictures of one size into a sheet)
+                int cols = 1;
+                for (JsonElement row : chars) cols = Math.max(cols, row.getAsString().codePointCount(0, row.getAsString().length()));
+                boolean sheet = cols > 1 || chars.size() > 1;
+                int cw = img.getWidth() / cols, ch = img.getHeight() / chars.size();
+                if (cw < 120 || ch < 48) continue;
+                for (int r = 0; r < chars.size(); r++) {
+                    int[] cps = chars.get(r).getAsString().codePoints().toArray();
+                    for (int c = 0; c < cps.length; c++) {
+                        int cp = cps[c];
+                        // Must be PUA or non-ASCII custom glyph
+                        if (cp < 0x2000 || out.containsKey(cp)) continue;
+                        BufferedImage cell = sheet ? img.getSubimage(c * cw, r * ch, cw, ch) : img;
+                        byte[] png = bytes;
+                        try {
+                            if (sheet) png = CompactPngEncoder.encode(cell);
+                        } catch (IOException e) {
+                            continue;
+                        }
+                        String name = sheet ? names.getOrDefault(cp, stem + "_" + r + "_" + c) : stem;
+                        out.put(cp, new ExtractedGlyph(cp, new String(Character.toChars(cp)), name, p, cell, png, providerH, providerAscent));
+                    }
+                }
             }
         }
         return out;
@@ -735,8 +781,20 @@ public final class ChestGuiConverter {
         boolean hasPlayerInv = detectBottomPlayerInventory(scaled, renderW, renderH, frameLeft, frameMaxY, frameH);
 
         // Pass 3 & 4: Auto-detect slots (server YAML config takes priority, then visual height)
+        int yTop = 17 - effAscent;
+        int drawnTop = yTop + frameMinY;
+        int drawnBot = yTop + frameMaxY + 1;
+        // A piece for the player's inventory only (ItemsAdder 5): it ends where a window of some size ends. Bedrock has
+        // those slots 1 px lower than Java, the ones of the chest 4 px.
+        int lower = 0;
+        if (!hasPlayerInv && drawnTop >= 60 && (hint == null || hint.slots == null)) {
+            for (int sKey : new int[]{9, 18, 27, 36, 45, 54}) if (Math.abs(drawnBot - 3 - CHEST_HEIGHTS.get(sKey)) <= 8) lower = sKey;
+        }
+        if (lower > 0) yTop -= 3;
         int slots = 54;
-        if (hint != null && hint.slots != null) {
+        if (lower > 0) {
+            slots = lower;
+        } else if (hint != null && hint.slots != null) {
             slots = hint.slots;
         } else if (hasPlayerInv) {
             int bestDiff = 999;
@@ -752,34 +810,23 @@ public final class ChestGuiConverter {
 
         // Pass 5: Exact Java -> Bedrock offsetX & offsetY
         boolean hasCfgX = hint != null && hint.shiftX != null;
+        // Much wider than the window: not the window's own frame, so the middle of the picture counts
+        if (frameRight - frameLeft > 200 && Math.abs(frameCenterX - renderW * 0.5) <= 8) frameCenterX = renderW * 0.5;
         int ox = hasCfgX
                 ? (int) Math.round((8 + hint.shiftX) + renderW * 0.5 - 88.0)
                 : (int) Math.round(renderW * 0.5 - frameCenterX);
 
         int oy;
-        boolean usedAscentY = false;
-        int yTop = 17 - effAscent;
-        int drawnTop = yTop + frameMinY;
-        int drawnBot = yTop + frameMaxY + 1;
-        boolean topOk = drawnTop >= -34 && drawnTop <= 26;
+        boolean topOk = lower > 0 || drawnTop >= -34 && drawnTop <= 26;
         boolean botOk = hasPlayerInv ? Math.abs(drawnBot - chestH) <= 22 : drawnBot >= 42;
         if (topOk && botOk) {
             oy = (int) Math.round(yTop + renderH * 0.5 - chestH * 0.5);
-            usedAscentY = true;
         } else if (hasPlayerInv) {
-            int imgTop = chestH - (frameMaxY + 1);
+            // Placed by its frame: +3, because Bedrock's slots lie lower in the window than Java's
+            int imgTop = chestH - (frameMaxY + 1) + 3;
             oy = (int) Math.round(imgTop + renderH * 0.5 - chestH * 0.5);
         } else {
-            oy = (int) Math.round(renderH * 0.5 - frameMinY - chestH * 0.5);
-        }
-
-        // Pass 6: 18x18 slot-bevel correlation micro-snap (ported from j2b_gui_emoji.js) when config/ascent wasn't exact
-        if (!hasCfgX || !usedAscentY) {
-            int searchX = hasCfgX ? 2 : (hasPlayerInv ? 8 : 10);
-            int searchY = usedAscentY ? 3 : (hasPlayerInv ? 8 : 12);
-            int[] snapped = microSnapToSlotGrid(scaled, renderW, renderH, ox, oy, slots, chestH, hasPlayerInv, searchX, searchY);
-            ox = snapped[0];
-            oy = snapped[1];
+            oy = (int) Math.round(renderH * 0.5 - frameMinY + 3 - chestH * 0.5);
         }
 
         String id = shortId(sanitize(g.name()));
@@ -788,7 +835,7 @@ public final class ChestGuiConverter {
             id = id + "_" + idx;
             seenIds.add(id);
         }
-        return new ChestGuiEntry(id, g.symbol(), slots, ox, oy, renderW, renderH, 12, g.pngBytes());
+        return new ChestGuiEntry(id, g.symbol(), slots, ox, oy, renderW, renderH, 12, lower > 0, g.pngBytes());
     }
 
     /** Exact port of KaizerStudio j2b_gui_emoji.js::detectBottomPlayerInventory (bevel check on bottom 3x9 + hotbar). */
@@ -821,84 +868,6 @@ public final class ChestGuiConverter {
             if (bestRowHits >= 6) matchedRows++;
         }
         return matchedRows >= 3;
-    }
-
-    /** Exact port of KaizerStudio j2b_gui_emoji.js::microSnapToSlotGrid (18x18 bevel + bordered slot correlation). */
-    private static int[] microSnapToSlotGrid(
-            BufferedImage img, int rw, int rh, int baseOx, int baseOy,
-            int slots, int chestH, boolean hasPlayerInv, int searchX, int searchY
-    ) {
-        int rows = Math.max(1, Math.min(6, slots / 9));
-        int topY = 21;
-        int invY = 50 + (rows - 1) * 18;
-        int hotbarY = invY + 57;
-
-        int[] slotXs = new int[9];
-        for (int c = 0; c < 9; c++) slotXs[c] = 7 + c * 18;
-        List<Integer> slotYs = new ArrayList<>();
-        for (int r = 0; r < rows; r++) slotYs.add(topY + r * 18);
-        if (hasPlayerInv) {
-            for (int r = 0; r < 3; r++) slotYs.add(invY + r * 18);
-            slotYs.add(hotbarY);
-        }
-
-        double bestScore = -1.0;
-        double baseScore = 0.0;
-        int bestOx = baseOx;
-        int bestOy = baseOy;
-
-        for (int dy = -searchY; dy <= searchY; dy++) {
-            for (int dx = -searchX; dx <= searchX; dx++) {
-                int ox = baseOx + dx;
-                int oy = baseOy + dy;
-                int imgLeft = (int) Math.round(176.0 * 0.5 + ox - rw * 0.5);
-                int imgTop = (int) Math.round(chestH * 0.5 + oy - rh * 0.5);
-                double score = 0.0;
-                int hits = 0;
-
-                for (int targetY : slotYs) {
-                    int sy = targetY - imgTop;
-                    if (sy < 1 || sy + 17 >= rh) continue;
-                    for (int targetX : slotXs) {
-                        int sx = targetX - imgLeft;
-                        if (sx < 1 || sx + 17 >= rw) continue;
-                        double tl = pixelLum(img, rw, rh, sx, sy);
-                        double mid = pixelLum(img, rw, rh, sx + 8, sy + 8);
-                        double br = pixelLum(img, rw, rh, sx + 17, sy + 17);
-                        double topE = pixelLum(img, rw, rh, sx + 8, sy);
-                        double botE = pixelLum(img, rw, rh, sx + 8, sy + 17);
-                        double leftE = pixelLum(img, rw, rh, sx, sy + 8);
-                        double rightE = pixelLum(img, rw, rh, sx + 17, sy + 8);
-                        if (tl < 0 || mid < 0 || br < 0 || topE < 0 || botE < 0) continue;
-                        if (topE < mid - 10 && botE > mid + 10 && tl < br - 16) {
-                            score += 3.0;
-                            hits++;
-                        } else if (leftE >= 0 && rightE >= 0) {
-                            double dT = Math.abs(topE - mid), dB = Math.abs(botE - mid);
-                            double dL = Math.abs(leftE - mid), dR = Math.abs(rightE - mid);
-                            if (dT > 12 && dB > 12 && dL > 12 && dR > 12) {
-                                score += 1.5;
-                                hits++;
-                            }
-                        }
-                    }
-                }
-                if (hits < 4) continue;
-                // Gentle tie-breaker favoring smaller deviation from base position
-                score -= (Math.abs(dx) + Math.abs(dy)) * 0.05;
-                if (dx == 0 && dy == 0) baseScore = score;
-                if (score > bestScore) {
-                    bestScore = score;
-                    bestOx = ox;
-                    bestOy = oy;
-                }
-            }
-        }
-        // Only apply micro-snap when it clearly improves slot alignment over base position
-        if (bestScore > baseScore + 6.0) {
-            return new int[]{bestOx, bestOy};
-        }
-        return new int[]{baseOx, baseOy};
     }
 
     private static double pixelLum(BufferedImage img, int rw, int rh, int x, int y) {

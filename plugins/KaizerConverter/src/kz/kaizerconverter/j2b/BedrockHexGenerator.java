@@ -166,6 +166,14 @@ public final class BedrockHexGenerator {
             }
         }
 
+        // KaizerCore swaps these Java characters for icons: a coloured letter must not look like one
+        byte[] icons = zipFiles.get(EmojiFontConverter.ICONS);
+        if (icons != null) {
+            for (var e : com.google.gson.JsonParser.parseString(new String(icons, StandardCharsets.UTF_8)).getAsJsonObject().getAsJsonArray("remap")) {
+                occupied.add(e.getAsJsonObject().get("from").getAsInt() >> 8);
+            }
+        }
+
         // 2. Build 3 priority character tiers (145 chars matching bedrockhex_atlas.png)
         List<Character> coreChars = new ArrayList<>();
         List<Character> rareAscii = new ArrayList<>();

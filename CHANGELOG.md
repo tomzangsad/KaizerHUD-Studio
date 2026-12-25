@@ -2,6 +2,25 @@
 
 > เริ่มไฟล์นี้ 2026-11-23 (ก่อนหน้านี้บันทึกอยู่ใน `HANDOFF.md` และ `docs/*.md`)
 
+## KaizerCore 1.1.9 + KaizerConverter 1.0.7 (2026-12-25)
+
+### English
+- **Upgrade note:** replace both jars together, run `/kconvert force` and restart. The desktop app does not need an update. If your packs come from the app, replace only `KaizerCore`; the menu and chat fixes for those packs come with the next app version.
+- **Fixed — rank tags, NPC tags and icons were drawn too large on Bedrock** when the pack also has a wide tag. They now keep the size of their picture.
+- **Fixed — names and messages could disappear in Bedrock chat** when a pack puts its icons on letters of a real language.
+- **Fixed — menu pictures did not line up with the slots on Bedrock**: up to 9 pixels off in shop, skill, job and recipe menus.
+- **Fixed — menus of ItemsAdder 5 did not show on Bedrock**, and small boxes appeared in their titles.
+- **One broken item, block or menu no longer stops the whole conversion.** The rest is converted and the report names what was left out and why, including files the Java pack is missing.
+- **New — `/kconvert support <what is wrong>`** makes one zip to send when you ask for help: the report, a list of every item and menu, versions and the related log lines. Player names, IP addresses, links and secrets are removed. Nothing is sent by itself.
+
+### ภาษาไทย
+- **หมายเหตุการอัปเดต:** เปลี่ยน jar ทั้งสองตัวพร้อมกัน แล้วสั่ง `/kconvert force` + รีสตาร์ทเซิร์ฟ โปรแกรมไม่ต้องอัปเดต ถ้าใช้แพ็กที่ export จากโปรแกรม เปลี่ยนแค่ `KaizerCore` ส่วนการแก้เมนูและแชทของแพ็กแบบนั้นจะมากับโปรแกรมเวอร์ชันหน้า
+- **แก้ไข — ป้ายยศ ป้าย NPC และไอคอนใหญ่เกินไปบน Bedrock** เมื่อในแพ็กมีป้ายกว้างอยู่ด้วย ตอนนี้แสดงตามขนาดจริงของรูป
+- **แก้ไข — ชื่อและข้อความหายในแชทของ Bedrock** เมื่อแพ็กเอาไอคอนไปใส่ไว้บนตัวอักษรของภาษาจริง
+- **แก้ไข — ภาพเมนูไม่ตรงช่องบน Bedrock**: เลื่อนได้ถึง 9 พิกเซลในเมนูร้านค้า สกิล อาชีพ และสูตรคราฟต์
+- **แก้ไข — เมนูของ ItemsAdder 5 ไม่ขึ้นบน Bedrock** และมีกล่องสี่เหลี่ยมในชื่อเมนู
+- **ไอเท็ม บล็อก หรือเมนูที่เสียชิ้นเดียวไม่ทำให้การแปลงล้มทั้งหมดแล้ว** ส่วนที่เหลือแปลงต่อ และรีพอร์ตบอกว่าอะไรถูกข้ามเพราะอะไร รวมถึงไฟล์ที่แพ็ก Java ขาดไป
+- **ใหม่ — `/kconvert support <อาการที่เจอ>`** สร้าง zip ไฟล์เดียวไว้ส่งตอนขอความช่วยเหลือ มีรีพอร์ต รายการไอเท็มและเมนูทั้งหมด เวอร์ชัน และ log ที่เกี่ยวข้อง ตัดชื่อผู้เล่น IP ลิงก์ และรหัสลับออกแล้ว และไม่ส่งไปไหนเอง
 ## v1.2.9 (2026-12-24)
 
 ### English

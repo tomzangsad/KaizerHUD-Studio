@@ -5,6 +5,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import kz.kaizerconverter.j2b.DatapackIndex;
+import kz.kaizerconverter.j2b.EmojiFontConverter;
 import kz.kaizerconverter.j2b.J2BPackBuilder;
 import kz.kaizerconverter.pack.PackAssetSource;
 import kz.kaizerconverter.scan.SourceScanner;
@@ -203,6 +204,97 @@ final class DatapackConversionTest {
             src.addZip(rp);
             assertArrayEquals(good, src.readTextureBytes("ex:a"));
         }
+    }
+
+    /** Bedrock shows one sheet pixel as one GUI pixel: a wide tag on the same page must not make the others bigger. */
+    @Test
+    void iconsKeepTheirOwnSizeOnTheGlyphSheet(@TempDir Path temp) throws Exception {
+        int[][] sizes = {{95, 11}, {35, 7}, {16, 16}, {200, 20}};
+        Map<String, byte[]> f = new LinkedHashMap<>();
+        StringBuilder providers = new StringBuilder();
+        for (int i = 0; i < sizes.length; i++) {
+            BufferedImage im = new BufferedImage(sizes[i][0], sizes[i][1], BufferedImage.TYPE_INT_ARGB);
+            for (int y = 0; y < im.getHeight(); y++) for (int x = 0; x < im.getWidth(); x++) im.setRGB(x, y, 0xFFCC2222);
+            ByteArrayOutputStream o = new ByteArrayOutputStream();
+            ImageIO.write(im, "png", o);
+            f.put("assets/ex/textures/tag/t" + i + ".png", o.toByteArray());
+            providers.append(i == 0 ? "" : ",").append("{\"type\":\"bitmap\",\"file\":\"ex:tag/t").append(i).append(".png\",\"height\":7,\"ascent\":7,\"chars\":[\"")
+                    .append((char) (0xE001 + i)).append("\"]}");
+        }
+        f.put("pack.mcmeta", b("{\"pack\":{\"pack_format\":64,\"description\":\"x\"}}"));
+        f.put("assets/minecraft/font/default.json", b("{\"providers\":[" + providers + "]}"));
+        Path rp = temp.resolve("rp.zip");
+        Files.write(rp, zip(f));
+
+        Map<String, byte[]> out = new LinkedHashMap<>();
+        try (PackAssetSource src = new PackAssetSource()) {
+            src.addZip(rp);
+            assertEquals(4, EmojiFontConverter.convert(src, out, null).glyphsPacked());
+        }
+        BufferedImage sheet = ImageIO.read(new java.io.ByteArrayInputStream(out.get("font/glyph_E0.png")));
+        assertEquals(2048, sheet.getWidth(), "the wide tags need 128 px cells");
+        int[][] want = {{95, 11}, {35, 7}, {16, 16}, {128, 13}};   // only what does not fit a cell gets smaller
+        for (int i = 0; i < want.length; i++) {
+            int minX = 128, minY = 128, maxX = -1, maxY = -1;
+            for (int y = 0; y < 128; y++) for (int x = 0; x < 128; x++) {
+                if ((sheet.getRGB((i + 1) * 128 + x, y) >>> 24) == 0) continue;
+                minX = Math.min(minX, x); maxX = Math.max(maxX, x);
+                minY = Math.min(minY, y); maxY = Math.max(maxY, y);
+            }
+            assertEquals(want[i][0] + "x" + want[i][1], (maxX - minX + 1) + "x" + (maxY - minY + 1), "icon " + i);
+        }
+        assertFalse(out.containsKey(EmojiFontConverter.ICONS), "nothing to swap");
+    }
+
+    private static byte[] solid(int w, int h, int argb) throws Exception {
+        BufferedImage im = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
+        for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) im.setRGB(x, y, argb);
+        ByteArrayOutputStream o = new ByteArrayOutputStream();
+        ImageIO.write(im, "png", o);
+        return o.toByteArray();
+    }
+
+    /**
+     * ItemsAdder puts icons on U+4E00.. when the private characters are used up. They move to a free private one:
+     * no page of a language is written (glyph_00 without A-Z hid player names). Same case as assets.rs.
+     */
+    @Test
+    void iconsOnLettersMoveToFreeSlots(@TempDir Path temp) throws Exception {
+        StringBuilder letters = new StringBuilder();
+        for (int c = 0x0430; c < 0x0450; c++) letters.append((char) c);
+        Map<String, byte[]> f = new LinkedHashMap<>();
+        f.put("pack.mcmeta", b("{\"pack\":{\"pack_format\":64,\"description\":\"x\"}}"));
+        f.put("assets/minecraft/font/default.json", b("{\"providers\":[{\"type\":\"space\",\"advances\":{\"\uF000\":-8}},"
+                + "{\"type\":\"bitmap\",\"file\":\"ex:atlas.png\",\"height\":10,\"ascent\":7,\"chars\":[\"\u4E31\uE005\u4E32\"]},"
+                + "{\"type\":\"bitmap\",\"file\":\"ex:cyrillic.png\",\"height\":8,\"ascent\":7,\"chars\":[\"" + letters + "\"]},"
+                + "{\"type\":\"bitmap\",\"file\":\"minecraft:font/accented.png\",\"height\":12,\"ascent\":10,\"chars\":[\"\u00C0\u00C1\"]}]}"));
+        f.put("assets/ex/textures/atlas.png", solid(48, 16, 0xFFC81EC8));
+        f.put("assets/ex/textures/cyrillic.png", solid(256, 8, 0xFFFFFFFF));
+        f.put("assets/minecraft/textures/font/accented.png", solid(18, 12, 0xFFFFFFFF));
+        Path rp = temp.resolve("rp.zip");
+        Files.write(rp, zip(f));
+
+        Map<String, byte[]> out = new TreeMap<>();
+        try (PackAssetSource src = new PackAssetSource()) {
+            src.addZip(rp);
+            EmojiFontConverter.convert(src, Set.of(), Set.of(0x4E32), Set.of(), out, null);
+        }
+        assertEquals(Set.of("font/glyph_E0.png", "font/glyph_F0.png", "kaizer_icons.json"), out.keySet());
+        assertEquals("{\"version\":1,\"remap\":[{\"from\":20017,\"to\":61441}],\"drop\":[[61440,61440]],\"dropInMenus\":[]}", new String(out.get("kaizer_icons.json"), StandardCharsets.UTF_8),
+                "U+F000 is a space of the pack, U+4E32 belongs to a screen");
+        BufferedImage sheet = ImageIO.read(new java.io.ByteArrayInputStream(out.get("font/glyph_F0.png")));
+        assertEquals(0xFFC81EC8, sheet.getRGB(16, 0));
+        assertEquals(0, sheet.getRGB(0, 0) >>> 24);
+
+        // coloured letters keep off the pages of swapped characters: KaizerCore would turn them into icons
+        Map<String, byte[]> hex = new TreeMap<>();
+        hex.put("kaizer_icons.json", b("{\"version\":1,\"remap\":[{\"from\":3077,\"to\":61440},{\"from\":5000,\"to\":61441}]}"));
+        try (PackAssetSource src = new PackAssetSource()) {
+            src.addZip(rp);
+            kz.kaizerconverter.j2b.BedrockHexGenerator.generate(src, hex, null, null);
+        }
+        assertTrue(hex.containsKey("font/glyph_14.png"));
+        assertFalse(hex.containsKey("font/glyph_0C.png") || hex.containsKey("font/glyph_13.png"), hex.keySet().toString());
     }
 
     @Test

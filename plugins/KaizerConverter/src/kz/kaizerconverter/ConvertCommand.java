@@ -75,6 +75,7 @@ public final class ConvertCommand implements CommandExecutor, TabCompleter {
                 plugin.restoreBackup(sender, target);
             }
             case "status" -> showStatus(sender);
+            case "support" -> plugin.createSupportFile(sender, String.join(" ", args).substring(args[0].length()).trim());
             case "reload" -> {
                 plugin.reloadConfig();
                 plugin.hashCache().load();
@@ -92,6 +93,7 @@ public final class ConvertCommand implements CommandExecutor, TabCompleter {
                 sender.sendMessage(Component.text("  /kconvert icons      - Render 2D/3D custom item icons only", NamedTextColor.GRAY));
                 sender.sendMessage(Component.text("  /kconvert status     - Show detected sources & cache status", NamedTextColor.GRAY));
                 sender.sendMessage(Component.text("  /kconvert force      - Force full rebuild (ignore SHA-256 cache)", NamedTextColor.GRAY));
+                sender.sendMessage(Component.text("  /kconvert support <what is wrong> - Make one .zip with reports, versions and log lines to send for help", NamedTextColor.GRAY));
                 sender.sendMessage(Component.text("  /kconvert backups    - List automatic backups in plugins/KaizerConverter/backups/", NamedTextColor.GRAY));
                 sender.sendMessage(Component.text("  /kconvert restore    - Restore previous backup (latest or backup name)", NamedTextColor.GRAY));
                 sender.sendMessage(Component.text("  /kconvert reload     - Reload config.yml", NamedTextColor.GRAY));
@@ -156,7 +158,7 @@ public final class ConvertCommand implements CommandExecutor, TabCompleter {
                                                @NotNull String alias, @NotNull String[] args) {
         if (!sender.hasPermission("kaizerconverter.admin")) return List.of();
         if (args.length == 1) {
-            return List.of("gui", "settings", "anim", "animations", "run", "auto", "confirm", "j2b", "dialogues", "hud", "icons", "status", "force", "backups", "restore", "reload").stream()
+            return List.of("gui", "settings", "anim", "animations", "run", "auto", "confirm", "j2b", "dialogues", "hud", "icons", "status", "support", "force", "backups", "restore", "reload").stream()
                     .filter(s -> s.startsWith(args[0].toLowerCase(Locale.ROOT))).toList();
         }
         if (args.length == 2 && "force".equalsIgnoreCase(args[0])) {

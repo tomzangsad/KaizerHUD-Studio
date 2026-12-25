@@ -89,6 +89,13 @@ final class HopperGuiConverter {
         return out;
     }
 
+    /** Characters the hopper screen looks for in a title: KaizerCore must send them as they are. */
+    static Set<Integer> characters(PackAssetSource assets, List<Title> titles, Map<String, String> lang) throws IOException {
+        Set<Integer> out = new LinkedHashSet<>();
+        for (Art a : find(assets, titles, lang)) out.add(a.cp());
+        return out;
+    }
+
     private static String esc(String s) { return s.replace("\\", "\\\\").replace("'", "\\'"); }
 
     /** Adds {@code ui/redstone_screen.json} and its pictures. Returns the number of pictures. */

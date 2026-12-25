@@ -570,6 +570,7 @@ final class BedrockHudMenus implements Listener {
     private String styledText(Player p, String raw, String hexColor) {
         String resolved = plugin.resolveText(p, raw == null ? "" : raw);
         if (resolved.isEmpty()) return "";
+        if (plugin.bedrockHex() != null) resolved = plugin.bedrockHex().icons().swap(resolved);
         String hexOut = plugin.bedrockHex() != null ? plugin.bedrockHex().convertForHud(resolved) : null;
         String s = hexOut != null ? hexOut : Texts.section(resolved);
         if (s.isEmpty()) return "";
@@ -651,6 +652,7 @@ final class BedrockHudMenus implements Listener {
                 continue;
             }
             if (kept >= 14) break;
+            if (hx != null) cleaned = hx.icons().swap(cleaned);
             if (useHex) {
                 try {
                     String conv = hx.convertForHud(cleaned);

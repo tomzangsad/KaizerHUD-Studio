@@ -806,7 +806,8 @@ final class JavaDialogs implements Listener {
         ActionButton close = ActionButton.builder(Component.text(closeLabel)).width(100)
                 .action(DialogAction.customClick(CLICK, tag(nonce, -1))).build();
         // Give plainMessage extra horizontal headroom so no canvas row ever auto-wraps and shifts rows below it down
-        int bodyWidth = Math.max(width + 64, 512);
+        // Keep it small: a body wider than the screen (480 at 1920x1080, GUI scale 4) gets pushed to the right by the client
+        int bodyWidth = width + 24;
         Dialog d = Dialog.create(f -> f.empty()
                 .base(DialogBase.builder(title).canCloseWithEscape(true).pause(false)
                         .afterAction(DialogBase.DialogAfterAction.NONE)

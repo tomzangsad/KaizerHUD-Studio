@@ -4049,7 +4049,7 @@ when you install this one (KaizerCore warns about them on /kcore reload).
 
 Install
 -------
-1. Put KaizerCore-1.1.8.jar (or newer) in plugins/ (from GitHub Releases, or plugins/KaizerCore/target).
+1. Put KaizerCore-1.2.0.jar (or newer) in plugins/ (from GitHub Releases, or plugins/KaizerCore/target).
    Needed: Paper / Purpur / Folia 1.21+.
    Recommended: PacketEvents (locks the camera so the mouse moves a cursor),
                 PlaceholderAPI (placeholders in texts and labels),

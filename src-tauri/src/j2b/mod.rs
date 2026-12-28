@@ -95,6 +95,8 @@ struct ActiveSession {
     gui_config_hints: HashMap<u32, GuiConfigHint>,
     /// User-configured Bedrock `chest_screen.json` GUI overlays
     chest_guis: Vec<ChestGuiEntry>,
+    /// Characters KaizerCore leaves out of text for Bedrock
+    text_edits: assets::TextEdits,
     /// Java font-art item tooltips rebuilt for Bedrock (`ui/ui_common.json` + `kaizer_tooltips.json`)
     tooltips: tooltip::TooltipConfig,
     /// Java default-font art & shift glyphs used by the tooltip builder
@@ -386,6 +388,11 @@ fn run_scan(
         tooltips.enabled = !tooltips.parts.is_empty();
     }
     exclude_tooltip_glyphs(&mut glyphs, &tooltips, &tooltip_fonts, &space_advances);
+    // the hopper screen looks for these characters in the title: KaizerCore must send them as they are
+    glyphs.retain(|_, g| !g.java_codepoint.is_some_and(|cp| title_cps.contains(&cp)));
+    let mut text_edits = assets::text_edits(&vfs, &dialog::dialog_only_fonts(&vfs));
+    text_edits.drop.retain(|cp| !title_cps.contains(cp));
+    text_edits.drop_in_menus.retain(|cp| !title_cps.contains(cp));
     emit_progress(app, 91, format!("Matching GUI offsets across {} YAML configs…", vfs_yamls.len()));
     let gui_config_hints = extract_gui_config_hints(&vfs_yamls, &glyphs, &space_advances);
     emit_progress(app, 95, format!("Prepared {} valid items & {} font glyphs", discovery.items.len(), glyphs.len()));
@@ -455,6 +462,7 @@ fn run_scan(
         extra_yaml_sources: Vec::new(),
         gui_config_hints,
         chest_guis: Vec::new(),
+        text_edits,
         tooltips,
         tooltip_fonts,
         hopper_art,
@@ -1454,7 +1462,7 @@ fn run_conversion(
         &session.space_advances,
         Some(&session.vfs),
     );
-    add_glyph_remap_to_tooltip_manifest(&mut rp_entries, &session.glyphs);
+    add_glyph_remaps(&mut rp_entries, &session.glyphs, &session.text_edits, &session.chest_guis);
     if tooltip_parts > 0 {
         diagnostics.push(ConversionDiagnostic {
             level: "info".into(),
@@ -1606,8 +1614,10 @@ fn run_conversion(
         emit_progress(app, 79, "Generating collision-free Bedrock Hex RGB font sheets…");
         let extra_occupied_pages: std::collections::BTreeSet<u8> = session
             .glyphs
-            .keys()
-            .map(|&cp| ((cp >> 8) & 0xFF) as u8)
+            .iter()
+            // also where Java has a moved icon: KaizerCore swaps that character, so no coloured letter may use it
+            .flat_map(|(&cp, g)| [cp, g.java_codepoint.unwrap_or(cp)])
+            .map(|cp| ((cp >> 8) & 0xFF) as u8)
             .collect();
         match inject_bedrock_hex(&mut rp_entries, Some(&session.vfs), &extra_occupied_pages) {
             Ok(hex_res) => {
@@ -2272,6 +2282,7 @@ fn recompile_glyph_sheets_live(session: &mut ActiveSession) -> (usize, Vec<Glyph
             for (p, b) in &cf.glyph_sheets {
                 built.rp_entries.insert(p.clone(), b.clone());
             }
+            add_glyph_remaps(&mut built.rp_entries, &session.glyphs, &session.text_edits, &session.chest_guis);
         }
     }
 
@@ -2687,15 +2698,35 @@ fn exclude_tooltip_glyphs(
     }
 }
 
-/// Add the non-PUA icon swaps ([`ExtractedGlyph::java_codepoint`]) to the tooltip manifest KaizerCore reads.
-fn add_glyph_remap_to_tooltip_manifest(rp: &mut IndexMap<String, Vec<u8>>, glyphs: &BTreeMap<u32, ExtractedGlyph>) {
+/// Write the non-PUA icon swaps ([`ExtractedGlyph::java_codepoint`]) for KaizerCore: `kaizer_icons.json` for all
+/// text, and the tooltip manifest, which older KaizerCore versions read for item text.
+fn add_glyph_remaps(
+    rp: &mut IndexMap<String, Vec<u8>>,
+    glyphs: &BTreeMap<u32, ExtractedGlyph>,
+    edits: &assets::TextEdits,
+    chest_guis: &[ChestGuiEntry],
+) {
+    use crate::j2b::assets::{glyph_remaps, ranges, ICONS_PATH};
+    // the chest screen looks for these in the title
+    let shown: std::collections::HashSet<u32> = chest_guis.iter().flat_map(|g| g.symbol.chars()).map(|c| c as u32).collect();
+    let hidden = |set: &std::collections::BTreeSet<u32>| ranges(set.iter().copied().filter(|cp| !shown.contains(cp)));
+    let (drop, drop_in_menus) = (hidden(&edits.drop), hidden(&edits.drop_in_menus));
+    // without icon sheets in the pack there is nothing to swap to
+    let sheets = rp.keys().any(|k| k.starts_with("font/glyph_F"));
+    let remap: Vec<Value> = glyph_remaps(glyphs)
+        .into_iter()
+        .filter(|_| sheets)
+        .map(|(from, to)| json!({ "from": from, "to": to }))
+        .collect();
+    if remap.is_empty() && drop.is_empty() && drop_in_menus.is_empty() {
+        rp.shift_remove(ICONS_PATH);
+    } else {
+        let doc = json!({ "version": 1, "remap": remap, "drop": drop, "dropInMenus": drop_in_menus });
+        rp.insert(ICONS_PATH.into(), doc.to_string().into_bytes());
+    }
     let Some(mut manifest) = rp.get(tooltip::MANIFEST_PATH).and_then(|b| serde_json::from_slice::<Value>(b).ok()) else {
         return;
     };
-    let remap: Vec<Value> = crate::j2b::assets::glyph_remaps(glyphs)
-        .into_iter()
-        .map(|(from, to)| json!({ "from": from, "to": to }))
-        .collect();
     manifest["remap"] = Value::Array(remap);
     if let Ok(b) = serde_json::to_vec(&manifest) {
         rp.insert(tooltip::MANIFEST_PATH.into(), b);
@@ -2782,7 +2813,7 @@ pub async fn j2b_save_tooltips(
                 &session.space_advances,
                 Some(&session.vfs),
             );
-            add_glyph_remap_to_tooltip_manifest(&mut built.rp_entries, &session.glyphs);
+            add_glyph_remaps(&mut built.rp_entries, &session.glyphs, &session.text_edits, &session.chest_guis);
         }
         if session.built.is_some() {
             recompile_glyph_sheets_live(session);

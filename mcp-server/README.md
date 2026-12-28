@@ -1,6 +1,6 @@
-# KaizerHUD Studio Unified MCP Server (`kaizer-studio-mcp` v2.2.0)
+# KaizerHUD Studio Unified MCP Server (`kaizer-studio-mcp` v2.4.0)
 
-Zero-dependency Node.js (`>= 18`) Model Context Protocol (MCP) stdio server for **KaizerHUD Studio** — supporting **both HUD Studio and GUI Studio**, a **Creative Art Engine** (so AI designs from scratch in any aesthetic instead of copying templates), and a **Real-Time Live Bridge** to watch AI build inside your open window.
+Zero-dependency Node.js (`>= 18`) Model Context Protocol (MCP) stdio server for **KaizerHUD Studio** — supporting **HUD Studio, GUI Studio, Dialogue Studio and Tooltip Studio**, a **Creative Art Engine** (so AI designs from scratch in any aesthetic instead of copying templates), and a **Real-Time Live Bridge** to watch AI build inside your open window.
 
 ## Requirements
 
@@ -28,14 +28,14 @@ Add the server to your MCP client configuration (replace `<path-to-KaizerHUD-Stu
 ### Real-Time Live Mode vs Offline Fallback
 
 - **Live Mode (KaizerHUD Studio open):** The desktop app runs a localhost RPC bridge on `127.0.0.1` (`mcp_bridge.json` with a per-launch random Bearer token). Every `hud_*`, `gui_*`, `studio_*`, and `art_*` call updates the open Canvas immediately with element highlight pulses, toast feedback, and `Ctrl+Z` Undo support.
-- **Offline Fallback (App closed):** Reads and writes directly to `projects/` (HUD) and `gui_projects/` (GUI).
+- **Offline Fallback (App closed):** Reads and writes directly to `projects/` (HUD), `gui_projects/` (GUI), `dlg_projects/` (Dialogue) and `tooltip_projects/` (Tooltip).
 
 ## Tool Categories
 
 ### 1. Studio Live & Vision (`studio_*`)
-- `studio_status` — Inspect live connection, active workspace (`hud`/`gui`), open project, active group/menu, and selection
-- `studio_switch_workspace` — Switch live window between `hud` and `gui`
-- `studio_capture_preview` — Capture a real-time PNG screenshot of the open HUD/GUI canvas for visual AI inspection
+- `studio_status` — Inspect live connection, active workspace (`hud`, `gui`, `dlg`, `tt`, `j2b`), open project, active group/menu, and selection
+- `studio_switch_workspace` — Switch live window between `hud`, `gui`, `dlg` and `tt`
+- `studio_capture_preview` — Capture a real-time PNG screenshot of the open HUD, GUI page, dialogue or tooltip for visual AI inspection (tooltips: `view: "all"` = Java, Bedrock PC and phone)
 - `studio_layout_helper` — Align, distribute, stack, mirror, or snap elements to grid
 - `studio_undo` / `studio_redo` / `studio_save`
 
@@ -56,7 +56,7 @@ The same picture model as the app's **Pixel Studio** (layers × frames, up to 51
 - `pixel_layers` — layers (`add`, `duplicate`, `delete`, `rename`, `visible`, `opacity`, `lock`, `move`, `merge_down`, `flatten`) and frames (`frame_add`, `frame_copy`, `frame_delete`, `frame_move`, `fps`)
 - `pixel_palette` — `ramp` (hue-shifted shades of one colour), `presets`, `analyze`, `starters`
 - `pixel_review` — pixel-art check: colour count for the size, near-duplicate shades, half see-through edge pixels, lone pixels, doubled corners, missing outline on small icons; score + fixes + preview
-- `pixel_place` — `hud_image` (animated when 2+ frames), `hud_bar` (cut into 16 fill steps, also custom PAPI bars), `hud_element` (replace an image / bar picture), `gui_image`, `gui_element`, `dlg_texture` (`dialogueBg`, `portraitFrame`, `avatar`, `nameplate`, `answerBg`); `canvas_ids` places a set at once
+- `pixel_place` — `hud_image` (animated when 2+ frames), `hud_bar` (cut into 16 fill steps, also custom PAPI bars), `hud_element` (replace an image / bar picture), `gui_image`, `gui_element`, `dlg_texture` (`dialogueBg`, `portraitFrame`, `avatar`, `nameplate`, `answerBg`), `tt_icon` / `tt_frame` (a tooltip `block`), `tt_background`; `canvas_ids` places a set at once
 - `pixel_studio` (app open) — `open`: show canvases in the app's Pixel Studio as tabs for the user to keep drawing; `read`: bring the user's open drawing back as canvases
 - Prompt: `draw_pixel_art` (what, where, style)
 
@@ -94,15 +94,27 @@ The same picture model as the app's **Pixel Studio** (layers × frames, up to 51
 
 Dialogue projects live in `dlg_projects/` next to `gui_projects/` (env `KAIZER_DLG_PROJECTS_DIR`). Edits inside the open Dialogue Studio window apply through the same render + autosave path as manual editing, and offline edits write the same JSON files directly.
 
+### 6. Tooltip Studio (`tt_*`)
+- `tt_reference` — templates, blocks with all their fields, themes, frames, icons, placeholders, and the cast modes and skills of MMOItems, MythicCrucible, ExecutableItems, EcoItems and MyItems
+- `tt_list_projects`, `tt_get_project`, `tt_create_project` (from one of 34 templates, empty, or JSON), `tt_open_project`, `tt_delete_project`
+- `tt_set_style` (theme, frame, size, colours), `tt_set_item` (id, name, material, which items show it, placeholders), `tt_set_rpg` (item file with stats, lore and abilities, an Ability Card for each)
+- `tt_edit_blocks` — add, update, delete, move, duplicate, clear; many at once, all or nothing
+- `tt_review` — cut or overlapping text, contrast, height on phones, live values without a source or that Java cannot show, more than 16 live lines, double modes and ids; score + a fix for each
+- `tt_export` — one .zip with the Java pack, Bedrock `.mcpack`, `tooltips.yml` and item files (needs the app open)
+- Prompt: `build_tooltip` (item, style, many)
+
+Every tool except `tt_open_project`, `tt_export` and the preview also works with the app closed (`tooltip_projects/`, env `KAIZER_TT_PROJECTS_DIR`). In the open app each call is one Undo step and the tab stays unsaved until `studio_save`. Templates, layout and edits are the app's own files (`ui/js/tooltip_model.js`, `ui/js/tooltip_ops.js`; bundled as `studio_js/`). One tooltip for many items: [docs/TOOLTIP_MANY_ITEMS_TH.md](../docs/TOOLTIP_MANY_ITEMS_TH.md) (Thai).
+
 ### Instructions & Prompts
 - On `initialize` the server sends **instructions** (ask with `gui_design_brief` first when the purpose or style is unknown → build → `gui_review_menu` → `studio_capture_preview` → fix; groups for shared conditions, repeat for lists, cooldowns, bars and countdowns; ask before publishing).
-- **Prompts:** `build_menu` (kind, style), `review_menu` (menu_id), `redesign_polish` (menu_id, theme), `build_hud_theme` (theme), `draw_pixel_art` (what, where, style), `vip_section` (condition). If style / theme is left empty, they ask the user through `gui_design_brief`.
+- **Prompts:** `build_menu` (kind, style), `review_menu` (menu_id), `redesign_polish` (menu_id, theme), `build_hud_theme` (theme), `draw_pixel_art` (what, where, style), `vip_section` (condition), `build_tooltip` (item, style, many). If style / theme is left empty, they ask the user through `gui_design_brief`.
 
 ## Verification
 
 ```bash
 node mcp-server/test.mjs
 node mcp-server/test_gui_types.mjs          # GUI element-type drift regression (control/map)
+node mcp-server/test_tooltips.mjs           # Tooltip Studio tools, every template
 node tests/studio_export.test.mjs        # GUI Studio export snapshots (template sets) + groups, repeat, components, conditions, {bar:}/{countdown:}
 node tests/studio_export.test.mjs --update   # after an intended change to the exported YAML
 ```

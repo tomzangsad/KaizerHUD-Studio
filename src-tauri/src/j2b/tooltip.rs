@@ -231,6 +231,9 @@ pub struct CustomCardSpec {
     /// Pixel density scale of `png_b64` (`1` = 1x native GUI pixels, `2` = 2x Retina/HD for crisp 64x64 custom icons).
     #[serde(default = "d_card_res")]
     pub res_scale: u8,
+    /// Thai font of the card (`"noto"` or `"mitr"`), for live Thai text on Java. Needs its widths in `TooltipConfig::thai_advances`.
+    #[serde(default)]
+    pub thai_font: String,
     /// Optional MMOItems custom item YAML export config (`plugins/MMOItems/item/<type>.yml`).
     #[serde(default)]
     pub mmo_item: Option<MmoItemExportSpec>,
@@ -347,6 +350,25 @@ pub struct TooltipConfig {
     /// Declarative `plugins/KaizerCore/tooltips.yml` rules (MMOItems / MythicMobs / ItemsAdder / Vanilla).
     #[serde(default)]
     pub rules: Vec<TooltipRuleSpec>,
+    /// Thai font -> text scale ("1", "2") -> widths of U+0E01..=U+0E5B in GUI pixels (`ui/js/tooltip_model.js`).
+    #[serde(default)]
+    pub thai_advances: BTreeMap<String, BTreeMap<String, Vec<f64>>>,
+}
+
+/// The fonts Tooltip Studio offers for Thai (SIL Open Font License, `res/fonts/OFL-*.txt`). Same files as in `ui/fonts`.
+const THAI_TTF: &[(&str, &[u8])] = &[
+    ("noto", include_bytes!("../../res/fonts/NotoSansThai-Regular.ttf")),
+    ("mitr", include_bytes!("../../res/fonts/Mitr-Regular.ttf")),
+];
+/// Letters U+0E01..=U+0E5B
+const THAI_LETTERS: usize = 91;
+
+/// The Thai font for the live text of a card: only when the card has some and the widths came along.
+fn live_thai_font<'a>(cfg: &TooltipConfig, card: &'a BakedTooltipCard) -> Option<&'a str> {
+    let font = card.thai_font.as_str();
+    let widths = cfg.thai_advances.get(font)?;
+    let complete = ["1", "2"].iter().all(|s| widths.get(*s).map_or(false, |w| w.len() == THAI_LETTERS));
+    (complete && !card.overlays.is_empty() && THAI_TTF.iter().any(|(n, _)| *n == font)).then_some(font)
 }
 
 fn d_true() -> bool {
@@ -393,6 +415,7 @@ impl Default for TooltipConfig {
             custom_styles: Vec::new(),
             custom_cards: Vec::new(),
             rules: Vec::new(),
+            thai_advances: BTreeMap::new(),
         }
     }
 }
@@ -1558,6 +1581,7 @@ pub struct BakedTooltipCard {
     pub item_model: String,
     pub overlays: Vec<CardOverlaySpec>,
     pub res_scale: u8,
+    pub thai_font: String,
     pub anim_frames: Vec<Vec<u8>>,
     pub anim_frametime: u32,
 }
@@ -2025,6 +2049,13 @@ fn bake_java_card_anim_sprite(
     Some((strip_png, mcmeta))
 }
 
+/// A bitmap provider with more glyphs than a card is ever cut into draws letters (the font of live values beside the cards).
+fn is_letter_sheet(provider: &Value) -> bool {
+    provider.get("chars").and_then(|v| v.as_array()).map_or(0, |rows| {
+        rows.iter().filter_map(|r| r.as_str()).flat_map(|r| r.chars()).filter(|c| *c != '\0' && *c != ' ').count()
+    }) > 16
+}
+
 /// Auto-discover full-card tooltip fonts (e.g. `assets/rpai/font/tooltip/**/*.json`, or any
 /// `assets/<ns>/font/*tooltip*.json` whose bitmap providers stitch a full card >= 64x64 px).
 pub fn discover_full_cards(vfs: &PackVfs) -> Vec<BakedTooltipCard> {
@@ -2059,7 +2090,7 @@ pub fn discover_full_cards(vfs: &PackVfs) -> Vec<BakedTooltipCard> {
         // Collect bitmap slices sorted by descending ascent (top slice _0 first, then _1, etc.)
         let mut slices: Vec<(i32, usize, RgbaImage)> = Vec::new();
         for (idx, p) in providers.iter().enumerate() {
-            if p.get("type").and_then(|v| v.as_str()) != Some("bitmap") {
+            if p.get("type").and_then(|v| v.as_str()) != Some("bitmap") || is_letter_sheet(p) {
                 continue;
             }
             let Some(file_ref) = p.get("file").and_then(|v| v.as_str()) else { continue };
@@ -2108,6 +2139,7 @@ pub fn discover_full_cards(vfs: &PackVfs) -> Vec<BakedTooltipCard> {
             item_model: String::new(),
             overlays: Vec::new(),
             res_scale: 1,
+            thai_font: String::new(),
             anim_frames: Vec::new(),
             anim_frametime: 2,
         });
@@ -2672,10 +2704,18 @@ pub fn build_manifest_v3(
                         "height": c.height,
                         "slices": ((c.height * (c.res_scale.clamp(1, 2) as u32) + 255) / 256).max(1),
                         "hasAnim": c.anim.is_some(),
-                        "overlays": c.overlays
+                        "overlays": c.overlays,
+                        "thai": live_thai_font(cfg, c)
                     }))
                     .collect::<Vec<_>>()),
             );
+            let used: std::collections::BTreeSet<&str> = cards.iter().filter_map(|c| live_thai_font(cfg, c)).collect();
+            if !used.is_empty() {
+                obj.insert(
+                    "thaiFonts".into(),
+                    json!(used.iter().map(|f| (f.to_string(), &cfg.thai_advances[*f])).collect::<BTreeMap<_, _>>()),
+                );
+            }
         }
     }
     base
@@ -3279,6 +3319,7 @@ pub fn collect_styles_and_cards(cfg: &TooltipConfig, vfs: Option<&PackVfs>) -> (
             existing.item_model = model;
             existing.overlays = spec.overlays.clone();
             existing.res_scale = rs;
+            existing.thai_font = spec.thai_font.trim().to_ascii_lowercase();
             existing.anim_frames = anim_frames_bytes;
             existing.anim_frametime = anim_frametime;
         } else if card_ids.insert(id.to_ascii_lowercase()) {
@@ -3295,6 +3336,7 @@ pub fn collect_styles_and_cards(cfg: &TooltipConfig, vfs: Option<&PackVfs>) -> (
                 item_model: model,
                 overlays: spec.overlays.clone(),
                 res_scale: rs,
+                thai_font: spec.thai_font.trim().to_ascii_lowercase(),
                 anim_frames: anim_frames_bytes,
                 anim_frametime,
             });
@@ -3469,6 +3511,44 @@ pub fn ui_payload_with_vfs(
     payload
 }
 
+/// Fonts for live Thai text on Java, next to the `ov_*` fonts of the ASCII text (KaizerCore: `ThaiText`):
+/// `th_<font>_<y>_<scale>` letters and marks, `..._up` the marks that stand on another mark, `th_<font>_back<scale>` the way back.
+fn insert_thai_fonts(files: &mut indexmap::IndexMap<String, Vec<u8>>, cfg: &TooltipConfig, fonts: &std::collections::BTreeSet<(&str, i32, u8)>) {
+    let names: std::collections::BTreeSet<&str> = fonts.iter().map(|(f, _, _)| *f).collect();
+    for (name, ttf) in THAI_TTF.iter().filter(|(n, _)| names.contains(n)) {
+        files.insert(format!("assets/kaizer_tt/font/thai_{}.ttf", name), ttf.to_vec());
+        for scale in ["1", "2"] {
+            let back: Map<String, Value> = cfg.thai_advances[*name][scale]
+                .iter()
+                .enumerate()
+                .filter_map(|(i, w)| Some((char::from_u32(0x0E01 + i as u32)?.to_string(), json!(-w))))
+                .collect();
+            files.insert(
+                format!("assets/kaizer_tt/font/th_{}_back{}.json", name, scale),
+                serde_json::to_vec(&json!({ "providers": [{ "type": "space", "advances": back }] })).unwrap_or_default(),
+            );
+        }
+    }
+    for (name, y, scale) in fonts {
+        let sc = *scale as i32;
+        // the same line as the ASCII text: its glyphs start 8 - y above the line of the lore and are 7 px high
+        let down = y - 8 + 7 * sc;
+        for (suffix, shift) in [("", down), ("_up", down - 2 * sc)] {
+            let font = json!({ "providers": [{
+                "type": "ttf",
+                "file": format!("kaizer_tt:thai_{}.ttf", name),
+                "shift": [0, shift],
+                "size": 9 * sc,
+                "oversample": 4
+            }] });
+            files.insert(
+                format!("assets/kaizer_tt/font/th_{}_{}_{}{}.json", name, y, scale, suffix),
+                serde_json::to_vec(&font).unwrap_or_default(),
+            );
+        }
+    }
+}
+
 /// Build provider-agnostic Java RP assets (`assets/...`) for all 9-slice styles & full cards
 /// (including RPEngine cards converted cleanly so they work in Vanilla, ItemsAdder, CraftEngine, Nexo, or Oraxen
 /// with zero RPEngine plugin dependency and zero Core Shader clashes).
@@ -3632,14 +3712,25 @@ fn build_java_tooltip_assets(
 
         // 3. Emit Java live overlay fonts (space.json, back1.json, back2.json, ov_<y>_<s>.json using vanilla ascii.png)
         let mut needed_ov_fonts: std::collections::BTreeSet<(i32, u8)> = std::collections::BTreeSet::new();
+        let mut thai_fonts: std::collections::BTreeSet<(&str, i32, u8)> = std::collections::BTreeSet::new();
         for c in cards {
+            let thai = live_thai_font(cfg, c);
             for ov in &c.overlays {
                 let y0 = ov.y.max(0);
                 let sc = ov.scale.clamp(1, 2);
                 needed_ov_fonts.insert((y0, sc));
                 let is_left = !ov.align.eq_ignore_ascii_case("right") && !ov.align.eq_ignore_ascii_case("center");
-                if is_left && sc == 1 && ov.width >= 100 {
+                let wraps = is_left && sc == 1 && ov.width >= 100;
+                if wraps {
                     needed_ov_fonts.insert((y0 + 10, 1));
+                }
+                if let Some(font) = thai {
+                    thai_fonts.insert((font, y0, sc));
+                    if wraps {
+                        // a second line with Thai is 12 px lower: marks stand above and below the letters
+                        needed_ov_fonts.insert((y0 + 12, 1));
+                        thai_fonts.insert((font, y0 + 12, 1));
+                    }
                 }
             }
         }
@@ -3718,6 +3809,7 @@ fn build_java_tooltip_assets(
                 .unwrap_or_default();
                 files.insert(format!("assets/kaizer_tt/font/ov_{}_{}.json", y, sc), fjson);
             }
+            insert_thai_fonts(&mut files, cfg, &thai_fonts);
         }
     }
 
@@ -5026,6 +5118,9 @@ mod tests {
                 ("assets/rpai/textures/font/tooltip/c5/starfall_0.png".into(), png_bytes(&slice0)),
                 ("assets/rpai/textures/font/tooltip/c5/starfall_1.png".into(), png_bytes(&slice1)),
                 ("assets/rpai/font/tooltip/c5/starfall.json".into(), serde_json::to_vec(&card_font).unwrap()),
+                // the letters of live values are in a "tooltip" font too, and are no card
+                ("assets/rpai/font/tooltip_live/w1_d0.json".into(), serde_json::to_vec(&json!({ "providers": [{ "type": "bitmap", "file": "rpai:font/tooltip_live/ascii.png", "ascent": 7, "height": 20, "chars": ["ABCDEFGHIJKLMNOP", "QRSTUVWXYZ012345"] }] })).unwrap()),
+                ("assets/rpai/textures/font/tooltip_live/ascii.png".into(), png_bytes(&RgbaImage::from_pixel(128, 128, Rgba([255, 255, 255, 255])))),
             ],
         );
 
@@ -5103,6 +5198,7 @@ mod tests {
                 align: "left".into(),
             }],
             res_scale: 1,
+            thai_font: String::new(),
             mmo_item: None,
             anim_frames_b64: Vec::new(),
             anim_frametime: 2,
@@ -5182,6 +5278,7 @@ mod tests {
             item_model: "myns:blade".into(),
             overlays: vec![],
             res_scale: 1,
+            thai_font: String::new(),
             anim_frames_b64: Vec::new(),
             anim_frametime: 2,
             mmo_item: Some(MmoItemExportSpec {
@@ -5261,6 +5358,63 @@ mod tests {
                 let _ = std::fs::create_dir_all(p.parent().unwrap());
                 let _ = std::fs::write(p, v);
             }
+        }
+    }
+
+    #[test]
+    fn live_thai_text_brings_its_fonts_only_when_a_card_needs_them() {
+        let overlay = CardOverlaySpec {
+            template: "{name}".into(), defaults: BTreeMap::new(), x: 10, y: 20, width: 120, scale: 1,
+            color: "#ffffff".into(), bold: false, align: "left".into(),
+        };
+        let mut cfg = TooltipConfig::default();
+        cfg.custom_cards.push(CustomCardSpec {
+            id: "sword".into(), font: String::new(), png_b64: png_bytes_data_url(&png_bytes(&opaque(180, 60))),
+            fx_mode: String::new(), fx_rect: None, material: "STONE".into(), item_model: String::new(),
+            overlays: vec![overlay.clone(), CardOverlaySpec { y: 40, scale: 2, width: 60, ..overlay }],
+            res_scale: 1, thai_font: "noto".into(), mmo_item: None, anim_frames_b64: Vec::new(), anim_frametime: 2,
+        });
+        let build = |cfg: &TooltipConfig| {
+            let (styles, cards) = collect_styles_and_cards(cfg, None);
+            let files = build_java_tooltip_assets(cfg, &styles, &cards).0;
+            (files, build_manifest_v3(cfg, None, None, &styles, &cards))
+        };
+        // no widths: nothing Thai, the ASCII fonts as ever
+        let (files, manifest) = build(&cfg);
+        assert!(files.keys().all(|k| !k.contains("thai") && !k.contains("/th_")));
+        assert!(files.contains_key("assets/kaizer_tt/font/ov_20_1.json") && files.contains_key("assets/kaizer_tt/font/ov_30_1.json"));
+        assert!(manifest.get("thaiFonts").is_none() && manifest["cards"][0]["thai"].is_null());
+
+        let widths = |w: f64| vec![w; THAI_LETTERS];
+        for font in ["noto", "mitr"] {
+            cfg.thai_advances.insert(font.into(), BTreeMap::from([("1".to_string(), widths(5.25)), ("2".to_string(), widths(10.5))]));
+        }
+        let (files, manifest) = build(&cfg);
+        let font = |name: &str| -> Value { serde_json::from_slice(&files[&format!("assets/kaizer_tt/font/{}.json", name)]).unwrap() };
+        assert_eq!(files["assets/kaizer_tt/font/thai_noto.ttf"], THAI_TTF[0].1);
+        assert!(files.keys().all(|k| !k.contains("mitr")), "only the font that is used");
+        // on the line of the ASCII text: 7 px high from y at scale 1, 14 px at scale 2; raised marks 2 px per scale higher
+        assert_eq!(font("th_noto_20_1")["providers"][0]["shift"], json!([0, 19]));
+        assert_eq!(font("th_noto_20_1_up")["providers"][0]["shift"], json!([0, 17]));
+        assert_eq!(font("th_noto_40_2")["providers"][0]["shift"], json!([0, 46]));
+        assert_eq!(font("th_noto_40_2_up")["providers"][0]["shift"], json!([0, 42]));
+        assert_eq!(font("th_noto_40_2")["providers"][0]["size"], 18);
+        assert!(files.contains_key("assets/kaizer_tt/font/th_noto_32_1.json") && files.contains_key("assets/kaizer_tt/font/ov_32_1.json"), "second line");
+        assert_eq!(font("th_noto_back1")["providers"][0]["advances"]["\u{0E01}"], json!(-5.25));
+        assert_eq!(font("th_noto_back2")["providers"][0]["advances"].as_object().unwrap().len(), THAI_LETTERS);
+        assert_eq!(manifest["cards"][0]["thai"], "noto");
+        assert_eq!(manifest["thaiFonts"].as_object().unwrap().keys().collect::<Vec<_>>(), ["noto"]);
+
+        // a card without live text needs none of it
+        cfg.custom_cards[0].overlays.clear();
+        assert!(build(&cfg).0.keys().all(|k| !k.contains("thai_")));
+    }
+
+    #[test]
+    fn thai_fonts_are_the_ones_the_app_draws_with() {
+        let ui = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../ui/fonts");
+        for (file, (_, bytes)) in ["NotoSansThai-Regular.ttf", "Mitr-Regular.ttf"].iter().zip(THAI_TTF) {
+            assert!(std::fs::read(ui.join(file)).unwrap() == *bytes, "{} differs from src-tauri/res/fonts", file);
         }
     }
 

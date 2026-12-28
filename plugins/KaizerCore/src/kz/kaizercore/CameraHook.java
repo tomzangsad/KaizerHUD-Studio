@@ -187,6 +187,16 @@ final class CameraHook {
         }
     }
 
+    /** Hides rain, snow and thunder for this player only, or brings back what the server last sent */
+    static void hideRain(Player player, boolean hide) {
+        if (!available()) return;
+        try {
+            Impl.hideRain(player, hide);
+        } catch (Throwable t) {
+            Bukkit.getLogger().warning("[KaizerCore] Could not " + (hide ? "hide" : "restore") + " the rain: " + t);
+        }
+    }
+
     static void setHideVanillaHud(Player player, boolean hide) {
         if (!available()) return;
         try {
@@ -228,6 +238,7 @@ final class CameraHook {
             volatile boolean hideBossBars;
             volatile boolean hideScoreboard;
             volatile boolean fakeSpectator;
+            final RainGuard rain = new RainGuard();
             /** java.hide-hud.debug: log every kind of packet the player gets while the menu is open (until this time) */
             volatile long debugUntil;
             final java.util.Set<String> debugSeen = ConcurrentHashMap.newKeySet();
@@ -406,6 +417,20 @@ final class CameraHook {
                             WrapperPlayServerSystemChatMessage w = new WrapperPlayServerSystemChatMessage(e);
                             if (w.isOverlay()) e.setCancelled(true);
                         }
+                    } else if (type == PacketType.Play.Server.CHANGE_GAME_STATE) {
+                        WrapperPlayServerChangeGameState w = new WrapperPlayServerChangeGameState(e);
+                        RainGuard.Event re = w.getReason() == null ? null : switch (w.getReason()) {
+                            // event 1 (the game: rain starts, from level 0) and event 2 (rain stops, from level 1):
+                            // PacketEvents names them after the level the client sets, the other way round
+                            case END_RAINING -> RainGuard.Event.DRY;
+                            case BEGIN_RAINING -> RainGuard.Event.WET;
+                            case RAIN_LEVEL_CHANGE -> RainGuard.Event.RAIN_LEVEL;
+                            case THUNDER_LEVEL_CHANGE -> RainGuard.Event.THUNDER_LEVEL;
+                            default -> null;
+                        };
+                        if (re != null && st.rain.onPacket(re, w.getValue())) e.setCancelled(true);
+                    } else if (type == PacketType.Play.Server.JOIN_GAME || type == PacketType.Play.Server.RESPAWN) {
+                        st.rain.onNewWorld();
                     }
                 }
             });
@@ -416,6 +441,9 @@ final class CameraHook {
                 HudState st = HUD.get(p.getUniqueId());
                 if (st != null && (st.hideActionBar || st.hideBossBars || st.hideScoreboard || st.fakeSpectator)) {
                     try { showHud(p); } catch (Throwable ignored) {}
+                }
+                if (st != null && st.rain.hidden()) {
+                    try { hideRain(p, false); } catch (Throwable ignored) {}
                 }
             }
             if (listener != null) {
@@ -541,6 +569,27 @@ final class CameraHook {
                     st.clientBossBars.clear();
                 }
             }
+        }
+
+        static void hideRain(Player player, boolean hide) {
+            HudState st = HUD.computeIfAbsent(player.getUniqueId(), k -> new HudState());
+            User user = PacketEvents.getAPI().getPlayerManager().getUser(player);
+            Object ch = user != null ? user.getChannel() : null;
+            if (ch == null || !ChannelHelper.isOpen(ch)) {
+                if (!hide) st.rain.show(0f, 0f);
+                return;
+            }
+            // used only when no weather packet was seen since the player joined (plugin reloaded)
+            org.bukkit.WeatherType own = player.getPlayerWeather();
+            boolean storm = own != null ? own == org.bukkit.WeatherType.DOWNFALL : player.getWorld().hasStorm();
+            float rainNow = storm ? 1f : 0f, thunderNow = storm && player.getWorld().isThundering() ? 1f : 0f;
+            // on the network thread, in order with the server's own weather packets
+            ChannelHelper.runInEventLoop(ch, () -> {
+                float[] level = hide ? (st.rain.hide() ? new float[]{0f, 0f} : null) : st.rain.show(rainNow, thunderNow);
+                if (level == null || !ChannelHelper.isOpen(ch)) return;
+                user.sendPacketSilently(new WrapperPlayServerChangeGameState(WrapperPlayServerChangeGameState.Reason.RAIN_LEVEL_CHANGE, level[0]));
+                user.sendPacketSilently(new WrapperPlayServerChangeGameState(WrapperPlayServerChangeGameState.Reason.THUNDER_LEVEL_CHANGE, level[1]));
+            });
         }
 
         static void setHideVanillaHud(Player player, boolean hide) {

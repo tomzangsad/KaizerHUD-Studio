@@ -29,6 +29,10 @@ const BUNDLED_MCP_FILES: &[(&str, &[u8])] = &[
     ("studio_bridge.mjs", include_bytes!("../../mcp-server/studio_bridge.mjs")),
     ("studio_export.mjs", include_bytes!("../../mcp-server/studio_export.mjs")),
     ("dlg_bridge.mjs", include_bytes!("../../mcp-server/dlg_bridge.mjs")),
+    ("tt_bridge.mjs", include_bytes!("../../mcp-server/tt_bridge.mjs")),
+    // Tooltip Studio's own templates, layout and edits, run by tt_bridge.mjs in Node
+    ("studio_js/tooltip_model.js", include_bytes!("../../ui/js/tooltip_model.js")),
+    ("studio_js/tooltip_ops.js", include_bytes!("../../ui/js/tooltip_ops.js")),
     // Dialogue Studio's bundled example projects, loaded by dlg_bridge.mjs in Node
     ("studio_js/dialogue_examples.js", include_bytes!("../../ui/js/dialogue_examples.js")),
     // GUI Studio's exporter, run by studio_export.mjs so MCP writes the same plugin YAML as the app
@@ -424,6 +428,8 @@ pub fn mcp_bridge_hello(state: State<Arc<McpBridgeState>>, workspace: String) ->
     let ws = match workspace.trim().to_ascii_lowercase().as_str() {
         "gui" => "gui".to_string(),
         "dlg" => "dlg".to_string(),
+        "tt" => "tt".to_string(),
+        "j2b" => "j2b".to_string(),
         _ => "hud".to_string(),
     };
     if let Ok(mut guard) = state.active_workspace.lock() {

@@ -45,6 +45,7 @@
             <button data-cmd="new-tt"><span>New Tooltip Project</span><kbd>Ctrl+N</kbd></button>
             <button data-cmd="open-project"><span>Open Tooltip Project…</span><kbd>Ctrl+O</kbd></button>
             <button data-cmd="import-json"><span>Import JSON Project…</span></button>
+            <button data-cmd="import-cards" title="Finished tooltip cards of an RP Engine export or any resource pack"><span>Import Cards (RP Engine / Resource Pack)…</span></button>
             <button data-cmd="export-json"><span>Download JSON Project</span></button>
             <div class="menu-sep"></div>
             <button data-cmd="save"><span>Save</span><kbd>Ctrl+S</kbd></button>
@@ -96,6 +97,8 @@
           <button class="menu-trigger">Help</button>
           <div class="menu-pop">
             <button data-cmd="open-assets"><span>Manage Shared Custom Assets…</span></button>
+            <div class="menu-sep"></div>
+            <button data-cmd="mcp-connect"><span>Connect AI (MCP)…</span></button>
           </div>
         </div>
       </nav>
@@ -273,6 +276,7 @@
 
           <div class="tts-subhead" style="margin-top:10px">Box &amp; Frame</div>
           <div class="tts-form-col">
+            <p class="tts-pic-note" id="tts-box-pic-note" hidden>This card is one finished picture: its size stays. Add blocks to put live values or new text on top.</p>
             <label class="tts-range-row"><span>Width <strong id="tts-val-width">220px</strong></span><input type="range" id="tts-box-width" min="150" max="280" step="2" value="220" /></label>
             <label class="tts-range-row"><span>Min Height <strong id="tts-val-minh">Auto</strong></span><input type="range" id="tts-box-minh" min="0" max="240" step="4" value="0" /></label>
             <label class="tts-range-row"><span>Padding <strong id="tts-val-pad">8px</strong></span><input type="range" id="tts-box-pad" min="4" max="24" step="1" value="8" /></label>
@@ -291,6 +295,13 @@
               <select id="tts-box-res">
                 <option value="2">2× HD (Crisp 64px Custom Items)</option>
                 <option value="1">1× Classic Pixel</option>
+              </select>
+            </label>
+            <label class="tts-field" title="Letters for Thai text, on the card and in live values on Java">
+              <span>Thai Font</span>
+              <select id="tts-box-thai">
+                <option value="noto">Noto Sans Thai</option>
+                <option value="mitr">Mitr</option>
               </select>
             </label>
             <div class="tts-color-grid">
@@ -440,6 +451,34 @@
     </div>
   </div>
 
+  <!-- ═══════════ Import Cards (finished cards of a resource pack) ═══════════ -->
+  <div class="tts-modal-bg" id="tts-cards-modal" hidden>
+    <div class="tts-modal tts-modal-wide">
+      <div class="tts-modal-head">
+        <div>
+          <strong>Import Cards</strong>
+          <span class="tts-modal-sub">Every card opens as its own tooltip: the picture stays, live values become blocks you can edit</span>
+        </div>
+        <button class="icon-btn small" id="tts-cards-x" title="Close"><svg><use href="#t-close"/></svg></button>
+      </div>
+      <div class="tts-cards-help" id="tts-cards-help">
+        <p>Pick the <b>RPEngine</b> folder of a server (<code>plugins/RPEngine</code>), an <b>RP Engine</b> export, or any <b>resource pack .zip</b> that draws tooltip cards with a font.</p>
+        <p>Names and live values are in <code>studio-content.json</code> next to <code>output/studio.zip</code>: choose the folder, or pick both files together.</p>
+      </div>
+      <p class="tts-cards-msg" id="tts-cards-msg" role="status"></p>
+      <div class="tts-tpl-grid" id="tts-cards-grid" hidden></div>
+      <ul class="tts-cards-notes" id="tts-cards-notes"></ul>
+      <div class="tts-exp-foot">
+        <button class="ghost-btn" id="tts-cards-folder">Choose folder…</button>
+        <button class="ghost-btn" id="tts-cards-zip">Choose files…</button>
+        <span style="flex:1"></span>
+        <button class="ghost-btn" id="tts-cards-all" hidden>Select all</button>
+        <button class="ghost-btn" id="tts-cards-cancel">Cancel</button>
+        <button class="primary-btn" id="tts-cards-go" hidden>Import card</button>
+      </div>
+    </div>
+  </div>
+
   <!-- ═══════════ Add Block Modal ═══════════ -->
   <div class="tts-modal-bg" id="tts-add-modal" hidden>
     <div class="tts-modal">
@@ -544,6 +583,8 @@
   <input type="file" id="tts-icon-upload" accept="image/png" hidden />
   <input type="file" id="tts-bg-upload-input" accept="image/png" hidden />
   <input type="file" id="tts-style-pack-input" accept=".zip" multiple hidden />
+  <input type="file" id="tts-cards-zip-input" accept=".zip,.json" multiple hidden />
+  <input type="file" id="tts-cards-folder-input" webkitdirectory hidden />
   <input type="file" id="tts-mc-jar-input" accept=".jar,.zip" hidden />
   <div id="tts-toast-wrap" class="tts-toast-wrap"></div>
 
@@ -555,6 +596,11 @@
   <script src="js/guistudio/gs_items.js"></script>
   <script src="js/papi_catalog.js"></script>
   <script src="js/papi_picker.js"></script>
+  <script src="js/tooltip_model.js"></script>
+  <script src="js/tooltip_ops.js"></script>
+  <script src="js/tooltip_cards.js"></script>
   <script src="js/tooltip_studio.js"></script>
+  <script src="js/mcp_shell.js"></script>
+  <script src="js/tt_mcp_live.js"></script>
 </body>
 </html>

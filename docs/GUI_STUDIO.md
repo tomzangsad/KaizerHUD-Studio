@@ -221,7 +221,7 @@ README_KaizerCore.txt
   - หมายเหตุเรื่อง `%player_ping%` บน Bedrock: ต้องเปิดการส่งค่า ping ใน `config.yml` ของ Geyser
 - **แสงสว่างสำหรับ Player Model 3D (`java.light-3d-models: true`):** ปลั๊กอินส่ง fake block `LIGHT[level=15]` เฉพาะฝั่ง client รอบตำแหน่ง Mannequin เพื่อให้ตัวละครสว่างชัดแม้เปิดเมนูตอนกลางคืน/ในถ้ำ และคืนบล็อกเดิมเมื่อปิด
 - **Opening Reveal:** ชะลอการโชว์ 3D Mannequin และ ItemDisplay จนกว่าแอนิเมชัน Opening ของหน้าต่างจะเริ่มปรากฏ ไม่โผล่นำพื้นหลัง
-- **ซ่อน HUD ระหว่างเปิดเมนู (`java.hide-hud`):** ดักซ่อน Action Bar, Boss Bar และ Scoreboard Sidebar ผ่าน PacketEvents ชั่วคราวขณะเปิดเมนู แล้วส่งคืนอัตโนมัติเมื่อปิดหรือปลั๊กอินปิดตัว
+- **ซ่อน HUD ระหว่างเปิดเมนู (`java.hide-hud`):** ดักซ่อน Action Bar, Boss Bar, Scoreboard Sidebar และฝน/หิมะ (`rain`, เฉพาะผู้เล่นคนนั้น ท้องฟ้าจะใสจนกว่าจะปิดเมนู) ผ่าน PacketEvents ชั่วคราวขณะเปิดเมนู แล้วส่งคืนอัตโนมัติเมื่อปิดหรือปลั๊กอินปิดตัว
 - **ความลื่นของเคอร์เซอร์ & Sensitivity อัตโนมัติ:**
   - อ่าน rotation packet (`PLAYER_ROTATION` / `PLAYER_POSITION_AND_ROTATION`) ตรงจาก Netty ผ่าน `CameraHook` แล้วยิง `WrapperPlayServerEntityTeleport` ไปที่เคอร์เซอร์ทันที (`teleportDuration = 1`)
   - `SensitivityTracker` คำนวณ mouse sensitivity ของผู้เล่นจากขั้น pitch ที่หันปกติ (`java.auto-sensitivity: true`) ดูค่าได้ที่ `/kui speed`

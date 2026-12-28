@@ -1768,6 +1768,10 @@ final class KaizerConverterHeadlessTest {
                             + "{\"type\":\"bitmap\",\"file\":\"rpai:tooltip/c1/starfall_1.png\",\"ascent\":-118,\"height\":72,\"chars\":[\"\\uf001\"]}]}");
             putBytes(zos, "assets/rpai/textures/tooltip/c1/starfall_0.png", CompactPngEncoder.encode(s0));
             putBytes(zos, "assets/rpai/textures/tooltip/c1/starfall_1.png", CompactPngEncoder.encode(s1));
+            // the letters of live values are in a "tooltip" font too, and are neither a card nor a row
+            putStr(zos, "assets/rpai/font/tooltip_live/w1_d0.json",
+                    "{\"providers\":[{\"type\":\"bitmap\",\"file\":\"rpai:tooltip_live/ascii.png\",\"ascent\":7,\"height\":20,\"chars\":[\"ABCDEFGHIJKLMNOP\",\"QRSTUVWXYZ012345\"]}]}");
+            putBytes(zos, "assets/rpai/textures/tooltip_live/ascii.png", CompactPngEncoder.encode(s0));
         }
 
         // SourceScanner must auto-detect plugins/RPEngine/output/studio.zip

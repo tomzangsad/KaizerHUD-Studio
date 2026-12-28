@@ -59,10 +59,11 @@ import {
   fixRenamedRefs,
   DLG_THEMES,
 } from './dlg_bridge.mjs';
+import { TT_TOOLS, TT_PICTURES, createTtTools, resolveTtProjectsDir } from './tt_bridge.mjs';
 
 import { briefQuestions, missingQuestions, elicitationSchema, chatQuestions, buildDesignSpec } from './design_brief.mjs';
 
-const SERVER_INFO = { name: 'kaizer-studio-mcp', version: '2.2.0' };
+const SERVER_INFO = { name: 'kaizer-studio-mcp', version: '2.4.0' };
 const SUPPORTED_PROTOCOLS = ['2025-06-18', '2025-03-26', '2024-11-05'];
 
 // What the connected client said it can do (initialize), e.g. { elicitation: {} }
@@ -91,11 +92,21 @@ const guiStorage = new ProjectStorage(resolveProjectsDir());
 const hudStorage = new ProjectStorage(resolveHudProjectsDir());
 const dlgStorage = new ProjectStorage(resolveDlgProjectsDir());
 
+/** Shows another workspace and waits until its page answers: a command sent while it loads would be lost */
+async function switchTo(workspace) {
+  await callLive('studio.switch_workspace', { workspace, force: true });
+  for (let i = 0; i < 60; i++) {
+    if ((await getLiveStatus()).workspace === workspace) return;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+}
+
 // Tracks whether the AI visually inspected the workspace after its latest edit.
 const previewGate = {
   gui: { lastMutatedAt: 0, lastPreviewAt: 0, mutationsSincePreview: 0 },
   hud: { lastMutatedAt: 0, lastPreviewAt: 0, mutationsSincePreview: 0 },
   dlg: { lastMutatedAt: 0, lastPreviewAt: 0, mutationsSincePreview: 0 },
+  tt: { lastMutatedAt: 0, lastPreviewAt: 0, mutationsSincePreview: 0 },
 };
 
 function gateBucket(ws) {
@@ -128,6 +139,8 @@ function previewGateStatus(ws, isLive) {
   };
 }
 
+const tt = createTtTools({ getLiveStatus, callLive, switchTo, markMutated, gateStatus: previewGateStatus });
+
 const LAYOUT_OPS = [
   'align_left', 'align_center', 'align_right',
   'align_top', 'align_middle', 'align_bottom',
@@ -140,16 +153,16 @@ const TOOLS = [
   // ── 1. Studio Live & Vision (HUD + GUI) ──
   {
     name: 'studio_status',
-    description: 'Check whether KaizerHUD Studio desktop app is open (Live Bridge), which workspace (hud or gui) is active, active project ID, active group/menu, and selected elements.',
+    description: 'Check whether KaizerHUD Studio desktop app is open (Live Bridge), which workspace (hud, gui, dlg = Dialogue Studio, tt = Tooltip Studio, j2b) is active, active project ID, active group/menu/tabs, and selected elements.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
   },
   {
     name: 'studio_switch_workspace',
-    description: 'Switch the open KaizerHUD Studio window live between "hud" (Bedrock/Java HUD editor) and "gui" (GUI Studio cursor menus).',
+    description: 'Switch the open KaizerHUD Studio window live between "hud" (Bedrock/Java HUD editor), "gui" (GUI Studio cursor menus), "dlg" (Dialogue Studio) and "tt" (Tooltip Studio).',
     inputSchema: {
       type: 'object',
       properties: {
-        workspace: { type: 'string', enum: ['hud', 'gui', 'dlg'] },
+        workspace: { type: 'string', enum: ['hud', 'gui', 'dlg', 'tt'] },
         force: { type: 'boolean', description: 'Switch even if current document has unsaved changes (default true)' },
       },
       required: ['workspace'],
@@ -157,7 +170,7 @@ const TOOLS = [
   },
   {
     name: 'studio_capture_preview',
-    description: 'Capture a real-time PNG screenshot of the currently open HUD or GUI canvas so AI can visually inspect alignment, contrast, and spacing. Supports optional debug overlays (grid, hitboxes with red overlap highlights, safezones for hotbar/mobile/margins, or all).',
+    description: 'Capture a real-time PNG screenshot of the currently open HUD, GUI, dialogue or tooltip so AI can visually inspect alignment, contrast, and spacing. Supports optional debug overlays (grid, hitboxes with red overlap highlights, safezones for hotbar/mobile/margins, or all).',
     inputSchema: {
       type: 'object',
       properties: {
@@ -165,8 +178,9 @@ const TOOLS = [
         overlay: {
           type: 'string',
           enum: ['none', 'grid', 'hitboxes', 'safezones', 'all'],
-          description: 'Optional visual audit overlay drawn on top of the preview (default "none")',
+          description: 'Optional visual audit overlay drawn on top of the preview (default "none"). Tooltips: hitboxes = the outline and index of every block',
         },
+        view: { type: 'string', enum: ['single', 'all'], description: 'Tooltip Studio: all = Java, Bedrock PC and phone next to each other' },
       },
       additionalProperties: false,
     },
@@ -190,17 +204,17 @@ const TOOLS = [
   },
   {
     name: 'studio_undo',
-    description: 'Trigger Undo (Ctrl+Z) in the active live workspace (HUD or GUI).',
+    description: 'Trigger Undo (Ctrl+Z) in the active live workspace (HUD, GUI or Tooltip Studio).',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
   },
   {
     name: 'studio_redo',
-    description: 'Trigger Redo (Ctrl+Y) in the active live workspace (HUD or GUI).',
+    description: 'Trigger Redo (Ctrl+Y) in the active live workspace (HUD, GUI or Tooltip Studio).',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
   },
   {
     name: 'studio_save',
-    description: 'Save the currently active HUD or GUI project in the running desktop window.',
+    description: 'Save the currently active HUD, GUI, dialogue or tooltip project in the running desktop window. Tooltip edits stay unsaved until this is called.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -223,7 +237,7 @@ const TOOLS = [
         crisp: { type: 'boolean', description: 'Disable smoothing for pixel-crisp SVG' },
         attach_to: {
           type: 'object',
-          description: 'Optional target: { target: "hud_new"|"hud_element"|"hud_widgets"|"gui_image"|"gui_new_image"|"gui_button", element_id?, menu_id?, project_id?, name?, offset?, anchor_from?, group?, hover? }',
+          description: 'Optional target: { target: "hud_new"|"hud_element"|"hud_widgets"|"gui_image"|"gui_new_image"|"gui_button"|"tt_icon"|"tt_background"|"tt_frame", block? (tt: index of the block), element_id?, menu_id?, project_id?, name?, offset?, anchor_from?, group?, hover? }',
         },
       },
       required: ['svg', 'width', 'height'],
@@ -382,7 +396,7 @@ const TOOLS = [
   // ── 2b. Pixel Studio for AI (pixel_*): layered pixel art, the same picture model as the app's Pixel Studio ──
   {
     name: 'pixel_canvas',
-    description: 'Pixel Studio for AI: make and manage pixel-art canvases (layers x frames, the same picture model as the app\'s Pixel Studio, up to 512x512, 16 layers, 32 frames). Works with the app closed. action "create": a blank w x h, a starter ("bar_fill", "bar_track", "heart", "gem", "icon_frame", "crosshair", "panel", "button", "slot"; colour from starter_color), or an existing picture to touch up: from { data_url | file_path (PNG) | hud_element_id | gui_image_id | gui_element_id + menu_id | dlg_texture (dialogueBg, portraitFrame, avatar, nameplate, answerBg) , project_id }. Pictures drawn in Pixel Studio before come back with their layers. "list", "get" (zoomed preview image + layers, frames, colours), "duplicate", "delete", "rename", "resize" (w, h, anchor), "scale" (factor 2 or 0.5). Then draw with pixel_draw, check with pixel_review, put it in with pixel_place.',
+    description: 'Pixel Studio for AI: make and manage pixel-art canvases (layers x frames, the same picture model as the app\'s Pixel Studio, up to 512x512, 16 layers, 32 frames). Works with the app closed. action "create": a blank w x h, a starter ("bar_fill", "bar_track", "heart", "gem", "icon_frame", "crosshair", "panel", "button", "slot"; colour from starter_color), or an existing picture to touch up: from { data_url | file_path (PNG) | hud_element_id | gui_image_id | gui_element_id + menu_id | dlg_texture (dialogueBg, portraitFrame, avatar, nameplate, answerBg) | tt_icon / tt_frame (index of a tooltip block) | tt_background: true , project_id }. Pictures drawn in Pixel Studio before come back with their layers. "list", "get" (zoomed preview image + layers, frames, colours), "duplicate", "delete", "rename", "resize" (w, h, anchor), "scale" (factor 2 or 0.5). Then draw with pixel_draw, check with pixel_review, put it in with pixel_place.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -395,7 +409,7 @@ const TOOLS = [
         background: { type: 'string', description: 'create: optional solid background layer (#RRGGBB[AA])' },
         starter: { type: 'string', enum: ['bar_fill', 'bar_track', 'heart', 'gem', 'icon_frame', 'crosshair', 'panel', 'button', 'slot'] },
         starter_color: { type: 'string', description: 'Main colour of the starter (#RRGGBB)' },
-        from: { type: 'object', description: '{ data_url } | { file_path } | { hud_element_id, project_id? } | { gui_image_id, project_id? } | { gui_element_id, menu_id, project_id? } | { dlg_texture, project_id? }' },
+        from: { type: 'object', description: '{ data_url } | { file_path } | { hud_element_id, project_id? } | { gui_image_id, project_id? } | { gui_element_id, menu_id, project_id? } | { dlg_texture, project_id? } | { tt_icon | tt_frame: block index, project_id? } | { tt_background: true, project_id? }' },
         anchor: { type: 'string', enum: ['top_left', 'top', 'top_right', 'left', 'center', 'right', 'bottom_left', 'bottom', 'bottom_right'], description: 'resize: where the old picture stays (default top_left)' },
         factor: { type: 'number', enum: [2, 0.5], description: 'scale: nearest-neighbour x2 or x0.5' },
         preview: { type: 'boolean', description: 'Return a zoomed preview image (default true for create/get)' },
@@ -478,13 +492,14 @@ Pixel-art tips: few colours per object (a ramp from pixel_palette), 1 px dark or
   },
   {
     name: 'pixel_place',
-    description: 'Put pixel canvases into a project, live in the open app or offline on disk. Layers are kept, so the user can open the picture in Pixel Studio (double-click / Edit Pixels) and keep drawing. Targets: hud_image (new Image; 2+ frames = animation), hud_bar (new Status Bar, cut into 16 fill steps), hud_element (replace the picture of element_id: image or bar), gui_image (new picture element on menu_id; frames = animation; without menu_id only the image is added and its image_id returned), gui_element (replace the picture of element_id on menu_id), dlg_texture (slot: dialogueBg | portraitFrame | avatar | nameplate | answerBg). Several canvas_ids are placed one after another (staggered).',
+    description: 'Put pixel canvases into a project, live in the open app or offline on disk. Layers are kept, so the user can open the picture in Pixel Studio (double-click / Edit Pixels) and keep drawing. Targets: hud_image (new Image; 2+ frames = animation), hud_bar (new Status Bar, cut into 16 fill steps), hud_element (replace the picture of element_id: image or bar), gui_image (new picture element on menu_id; frames = animation; without menu_id only the image is added and its image_id returned), gui_element (replace the picture of element_id on menu_id), dlg_texture (slot: dialogueBg | portraitFrame | avatar | nameplate | answerBg), tt_icon (picture of a tooltip header, image or ability card: block = its index, default the first; 2+ frames = animation), tt_frame (9-slice frame of a card, banner or box block), tt_background (9-slice background of the tooltip, 48x48 works well). Several canvas_ids are placed one after another (staggered).',
     inputSchema: {
       type: 'object',
       properties: {
         canvas_id: { type: 'string' },
         canvas_ids: { type: 'array', items: { type: 'string' } },
-        target: { type: 'string', enum: ['hud_image', 'hud_bar', 'hud_element', 'gui_image', 'gui_element', 'dlg_texture'] },
+        target: { type: 'string', enum: ['hud_image', 'hud_bar', 'hud_element', 'gui_image', 'gui_element', 'dlg_texture', 'tt_icon', 'tt_frame', 'tt_background'] },
+        block: { type: 'number', description: 'tt_icon / tt_frame: index of the block (tt_get_project)' },
         project_id: { type: 'string', description: 'Needed when the app is closed or shows another workspace' },
         name: { type: 'string' },
         element_id: { description: 'hud_element / gui_element' },
@@ -1179,6 +1194,9 @@ Pixel-art tips: few colours per object (a ramp from pixel_palette), 1 px dark or
       required: ['output_path'],
     },
   },
+
+  // ── 6. Tooltip Studio Tools (tt_bridge.mjs) ──
+  ...TT_TOOLS,
 ];
 
 const SERVER_INSTRUCTIONS = `KaizerHUD Studio MCP v2.1: build professional Minecraft menus (GUI Studio: Java 3D hologram + Bedrock form from one design) and HUDs.
@@ -1204,9 +1222,23 @@ Pixel art (pixel_* tools, same picture model as the app's Pixel Studio, works of
 - pixel_canvas create (blank, a starter, or from an existing HUD/GUI/Dialogue picture) -> pixel_draw (many ops per call; look at the returned preview) -> pixel_review (fix until score >= 85) -> pixel_place (hud_image / hud_bar / gui_image / dlg_texture ...).
 - Draw like a pixel artist: plan the silhouette first, then a small ramp per material (pixel_palette ramp), light from the top left, 1 px dark or selective outline on small HUD icons, clean lines (pencil is pixel-perfect, line clean: true), dither only for texture or gradients, no half see-through edge pixels. Use layers (outline / colour / shading) and mirror_x for symmetric sprites.
 - Several related pictures (HP, mana and stamina bars; a set of icons) = several canvases placed together with canvas_ids.
-- When the user wants to draw too: pixel_studio open puts your canvases in the app's Pixel Studio; pixel_studio read brings the user's drawing back.`;
+- When the user wants to draw too: pixel_studio open puts your canvases in the app's Pixel Studio; pixel_studio read brings the user's drawing back.
+
+Item tooltips (tt_* tools, Tooltip Studio; also with the app closed, except capture and export):
+- tt_create_project from the nearest template (tt_reference) -> tt_set_item / tt_set_rpg (what the item is) -> tt_set_style -> tt_edit_blocks -> tt_review until it has no errors and few warnings -> studio_capture_preview (view: "all") -> tell the user. Save only when they want it (studio_save).
+- Keep it short: title, 1 to 4 big numbers, one or two ability cards, a line of lore. Cards over 200 px are shrunk on phones.
+- Values that differ per item or player are placeholders, never fixed text. One tooltip for many items: title {name} (source MMO:NAME), no item picture (iconPos none), mmoRule = a tier or "TYPE:".`;
 
 const PROMPTS = [
+  {
+    name: 'build_tooltip',
+    description: 'Design an item tooltip (Java and Bedrock) in Tooltip Studio: item, stats, abilities, look, review and preview',
+    arguments: [
+      { name: 'item', description: 'The item, e.g. "legendary fire sword for MMOItems with 2 skills", "vote crate key"', required: true },
+      { name: 'style', description: 'Look, e.g. "frost", "parchment", "match my server" (empty = ask me)', required: false },
+      { name: 'many', description: 'yes = one tooltip shared by many items', required: false },
+    ],
+  },
   {
     name: 'build_menu',
     description: 'Build a complete, cohesive GUI menu page (shop, warps, kits, main hub, leaderboard…) with matching art kit, polish, and visual review',
@@ -1277,6 +1309,15 @@ ${a.theme ? '' : '0. No theme given: call gui_design_brief (ask_all: false is fi
 3. Upgrade every button with matching image + hoverImage + hoverScale/hoverSound, establish clear Title (1.6x) / Subtitle (1.0x) / Accent typography hierarchy using the kit tokens, align all grids cleanly via studio_layout_helper, and add entrance motion via gui_set_animation.
 4. Verify with gui_review_menu (target score >= 90) and studio_capture_preview (overlay: "none"), then report the before/after score.`;
   }
+  if (name === 'build_tooltip') {
+    const many = /^(y|yes|true|1|ใช่)/i.test(String(a.many || ''));
+    return `Design an item tooltip in Tooltip Studio: ${a.item || 'an item'}${a.style ? `, style: ${a.style}` : ''}.
+${a.style ? '' : '0. No style given: ask me in ONE short message (look and main colour, which plugin the item is from, what must be on it) before building.\n'}1. studio_status, then tt_reference topic "templates" and "blocks". Start from the nearest template with tt_create_project.
+2. tt_set_item (id, name, material) and, for MMOItems or another RPG plugin, tt_set_rpg with stats, lore and abilities. Numbers that come from the item are placeholders, not fixed text.${many ? '\n   This tooltip is for MANY items: title {name} with source MMO:NAME, no item picture (header iconPos "none"), stats and lore as MMO: placeholders, mmoRule a tier (LEGENDARY) or a type (SWORD:).' : ''}
+3. tt_set_style (theme, frame), then tt_edit_blocks. Draw an own icon with the pixel_* tools (pixel_place target tt_icon) when it helps.
+4. tt_review and fix every error and warning, then studio_capture_preview with view "all" and look at it yourself.
+5. Tell me what you made and what the review still says. Save (studio_save) or export (tt_export) only when I ask.`;
+  }
   if (name === 'draw_pixel_art') {
     return `Draw pixel art: ${a.what || 'a HUD icon'}${a.where ? ` for ${a.where}` : ''}${a.style ? `, style: ${a.style}` : ''}.
 ${a.style ? '' : '0. No style given: ask me in ONE short message (look, main colours, size) before drawing.\n'}1. studio_status (which workspace is open). For a touch-up of an existing picture, pixel_canvas create with from (hud_element_id / gui_element_id / dlg_texture).
@@ -1326,10 +1367,16 @@ const SCHEMA_DOC = `# KaizerHUD Studio Unified MCP v2.0 Schema
 - \`scroll_area\`: In-page scrollable/pannable viewport (\`{ scrollMode: "vertical"|"horizontal"|"pan2d"|"both", contentW, contentH, stepPx, showScrollbar, bgColor, borderColor }\`). Attach children by setting child element \`scrollGroup\` to the \`scroll_area\` element's \`id\`, or trigger \`scroll:<area_id>:<dx>:<dy>\`.
 - \`player_model\`: \`{ java3d, outfit, pose, turn, angle, spinSpeed }\`.
 
+## Tooltip Studio (tt_*)
+- A tooltip = item (id, name, material, mmoRule, itemModel) + box (style) + blocks from top to bottom + placeholders. Fields: \`tt_reference\`.
+- Placeholders: \`{key}\` with source \`%papi%\`, \`MMO:STAT\` / \`MMO:NAME\` / \`MMO:LORE_1\` / \`MMO:ABILITY_1_CD\` or a fixed value; \`/kcore tooltip <key> <value>\` sets it on one item. A line with a live value shows only English, Thai, digits and signs on Java (Thai: KaizerCore 1.2.0), and Bedrock has room for 16 such lines.
+- Which items show it: \`mmoRule\` = MMOItems tier (\`LEGENDARY\`), type (\`SWORD:\`) or item (\`SWORD:FIRE_BLADE\`), or the item id of the other RPG plugins; \`itemModel\`. More rules for the same card go into plugins/KaizerCore/tooltips.yml.
+
 ## Storage Locations
 - HUD projects: \`${resolveHudProjectsDir()}\` (env \`KAIZER_HUD_PROJECTS_DIR\`)
 - GUI projects: \`${resolveProjectsDir()}\` (env \`KAIZER_GUI_PROJECTS_DIR\`)
 - Dialogue projects: \`${resolveDlgProjectsDir()}\` (env \`KAIZER_DLG_PROJECTS_DIR\`) — dlg_* tools edit offline files or live through the bridge; dlg_export needs the app open
+- Tooltip projects: \`${resolveTtProjectsDir()}\` (env \`KAIZER_TT_PROJECTS_DIR\`) — tt_* tools edit offline files or live through the bridge; tt_export and previews need the app open
 - Custom plugin assets cache: \`${resolveCustomAssetsDir()}\` (env \`KAIZER_CUSTOM_ASSETS_DIR\`)
 `;
 
@@ -1466,9 +1513,26 @@ async function resolveHudLiveContext(args) {
   return cur;
 }
 
+/** Tooltip Studio keeps an animation as one picture with the frames below each other */
+function ttPicture(frames, fps, doc) {
+  if (frames.length < 2) return { data: frames[0], ...(doc ? { doc } : {}) };
+  const all = frames.map((u) => Pixel.dataUrlToRgba(u));
+  const { w, h } = all[0];
+  const strip = new Uint8ClampedArray(w * h * 4 * all.length);
+  all.forEach((f, i) => {
+    if (f.w !== w || f.h !== h) throw new Error('Every frame must have the same size');
+    strip.set(f.data, i * w * h * 4);
+  });
+  return { data: Pixel.rgbaToDataUrl(strip, w, h * all.length), meta: { frameW: w, frameH: h, frames: all.length, fps: Math.max(1, Math.min(20, Math.round(Number(fps) || 8))) }, ...(doc ? { doc } : {}) };
+}
+
 async function attachArtwork(art, attach, extra = {}) {
   if (!attach || typeof attach !== 'object' || !attach.target) return null;
   const target = String(attach.target);
+  if (TT_PICTURES.includes(target)) {
+    const frames = Array.isArray(extra.animFrames) && extra.animFrames.length > 1 ? extra.animFrames : [art.dataUrl];
+    return tt.placePicture(target, ttPicture(frames, extra.fps), attach);
+  }
   const st = await getLiveStatus();
 
   if (target === 'hud_new' || target === 'hud_new_anim') {
@@ -1711,7 +1775,18 @@ async function pixelCanvasFrom(from, base) {
     if (pixelDocFits(doc, url)) return Pixel.createCanvas({ ...base, name: base.name || slot, doc });
     return open([url], { name: base.name || slot });
   }
-  throw new Error('from needs one of: data_url, file_path, hud_element_id, gui_image_id, gui_element_id, dlg_texture');
+  if (TT_PICTURES.some((k) => from[k] !== undefined)) {
+    const p = await tt.readPicture(from);
+    const name = base.name || p.name;
+    const all = Pixel.dataUrlToRgba(p.data);
+    const n = p.meta && p.meta.frameH ? Math.max(1, Math.floor(all.h / p.meta.frameH)) : 1;
+    if (n < 2) return pixelDocFits(p.doc, p.data) ? Pixel.createCanvas({ ...base, name, doc: p.doc }) : open([p.data], { name });
+    const fh = p.meta.frameH;
+    const first = Pixel.rgbaToDataUrl(all.data.slice(0, all.w * fh * 4), all.w, fh);
+    if (pixelDocFits(p.doc, first)) return Pixel.createCanvas({ ...base, name, doc: p.doc });
+    return open(Array.from({ length: n }, (_, i) => Pixel.rgbaToDataUrl(all.data.slice(i * all.w * fh * 4, (i + 1) * all.w * fh * 4), all.w, fh)), { name, fps: p.meta.fps });
+  }
+  throw new Error('from needs one of: data_url, file_path, hud_element_id, gui_image_id, gui_element_id, dlg_texture, tt_icon, tt_frame, tt_background');
 }
 
 async function pixelPlaceOne(t, c, n, args, many) {
@@ -1853,7 +1928,11 @@ async function pixelPlaceOne(t, c, n, args, many) {
     dlgStorage.updateProject(rec._id, data.id, data);
     return { canvas_id: c.id, slot, attachedTo: 'dlg_offline', project_id: rec._id };
   }
-  throw new Error('target: hud_image | hud_bar | hud_element | gui_image | gui_element | dlg_texture');
+  if (TT_PICTURES.includes(t)) {
+    if (many) throw new Error(`${t}: place one canvas at a time and give its block`);
+    return { canvas_id: c.id, frames: r.frames.length, layersKept: !!r.doc, ...(await tt.placePicture(t, ttPicture(r.frames, c.fps, r.doc), args)) };
+  }
+  throw new Error('target: hud_image | hud_bar | hud_element | gui_image | gui_element | dlg_texture | tt_icon | tt_frame | tt_background');
 }
 
 async function handlePixelTool(name, args) {
@@ -1948,6 +2027,7 @@ async function handlePixelTool(name, args) {
 
 async function handleToolCall(name, args = {}) {
   if (name.startsWith('pixel_')) return handlePixelTool(name, args);
+  if (name.startsWith('tt_')) return tt.handle(name, args);
   switch (name) {
     // ───────── 1. Studio Live & Vision ─────────
     case 'gui_design_brief': {
@@ -2007,6 +2087,7 @@ async function handleToolCall(name, args = {}) {
           hudProjectsDir: hudStorage.dir,
           guiProjectsDir: guiStorage.dir,
           dlgProjectsDir: dlgStorage.dir,
+          ttProjectsDir: tt.dir,
         };
       }
       const liveDetails = await callLive('studio.status', {});
@@ -2023,7 +2104,7 @@ async function handleToolCall(name, args = {}) {
       const st = await getLiveStatus();
       if (!st.live) throw new Error('KaizerHUD Studio must be open to capture a live canvas preview');
       const overlay = ['none', 'grid', 'hitboxes', 'safezones', 'all'].includes(args.overlay) ? args.overlay : 'none';
-      const shot = await callLive('studio.capture_preview', { scale: args.scale || 2, overlay });
+      const shot = await callLive('studio.capture_preview', { scale: args.scale || 2, overlay, view: args.view });
       const b64 = String(shot.dataUrl || '').replace(/^data:image\/\w+;base64,/, '');
       if (!b64) throw new Error('Empty screenshot returned from studio');
       markPreviewed(shot.workspace || st.workspace);
@@ -2039,6 +2120,8 @@ async function handleToolCall(name, args = {}) {
               menuId: shot.menuId,
               group: shot.group,
               elementCount: shot.elementCount,
+              tooltip: shot.tooltip,
+              view: shot.view,
               overlay,
               overlapsDetected: shot.overlapsDetected || 0,
               previewVerified: true,
@@ -2051,6 +2134,7 @@ async function handleToolCall(name, args = {}) {
     case 'studio_layout_helper': {
       const st = await getLiveStatus();
       const targetWs = args.workspace || (st.live ? st.workspace : 'hud');
+      if (targetWs !== 'hud' && targetWs !== 'gui') throw new Error(`studio_layout_helper works on hud and gui.${targetWs === 'tt' ? ' In a tooltip, blocks stack by themselves; place free blocks with fx / fy (tt_edit_blocks).' : ''}`);
       markMutated(targetWs);
       if (st.live && st.workspace === targetWs && !args.project_id) {
         return await callLive('studio.layout', {
@@ -2275,7 +2359,7 @@ async function handleToolCall(name, args = {}) {
       const rec = hudStorage.createProject(args.name, data);
       const st = await getLiveStatus();
       if (st.live && args.open_live !== false) {
-        if (st.workspace !== 'hud') await callLive('studio.switch_workspace', { workspace: 'hud', force: true });
+        if (st.workspace !== 'hud') await switchTo('hud');
         await callLive('hud.open_project', { project_id: rec._id });
       }
       return { _id: rec._id, name: rec.name, namespace: data.namespace, openedLive: !!(st.live && args.open_live !== false) };
@@ -2284,7 +2368,7 @@ async function handleToolCall(name, args = {}) {
     case 'hud_open_project': {
       const st = await getLiveStatus();
       if (!st.live) throw new Error('KaizerHUD Studio must be open to load project into live canvas');
-      if (st.workspace !== 'hud') await callLive('studio.switch_workspace', { workspace: 'hud', force: true });
+      if (st.workspace !== 'hud') await switchTo('hud');
       return await callLive('hud.open_project', { project_id: args.project_id });
     }
 
@@ -2523,7 +2607,7 @@ async function handleToolCall(name, args = {}) {
     case 'gui_open_project': {
       const st = await getLiveStatus();
       if (!st.live) throw new Error('KaizerHUD Studio must be open to load a GUI project live');
-      if (st.workspace !== 'gui') await callLive('studio.switch_workspace', { workspace: 'gui', force: true });
+      if (st.workspace !== 'gui') await switchTo('gui');
       return await callLive('gui.open_project', { project_id: args.project_id });
     }
 
@@ -3013,7 +3097,7 @@ async function handleToolCall(name, args = {}) {
       const st = await getLiveStatus();
       if (st.live && args.open_live !== false) {
         try {
-          if (st.workspace !== 'dlg') await callLive('studio.switch_workspace', { workspace: 'dlg', force: true });
+          if (st.workspace !== 'dlg') await switchTo('dlg');
           await callLive('dlg.open_project', { id: rec._id });
           openedLive = true;
         } catch { /* opening live is best-effort */ }
@@ -3029,7 +3113,7 @@ async function handleToolCall(name, args = {}) {
       const st = await getLiveStatus();
       if (!st.live) throw new Error('KaizerHUD Studio must be open to load a dialogue project live');
       dlgStorage.getProject(args.project_id); // verify it exists first
-      if (st.workspace !== 'dlg') await callLive('studio.switch_workspace', { workspace: 'dlg', force: true });
+      if (st.workspace !== 'dlg') await switchTo('dlg');
       return await callLive('dlg.open_project', { id: args.project_id });
     }
 
@@ -3397,7 +3481,7 @@ async function handleMessage(msg) {
           {
             uri: 'kaizer://projects',
             name: 'Local HUD & GUI Projects',
-            description: 'Live JSON listing of both HUD (projects/) and GUI (gui_projects/) projects',
+            description: 'Live JSON listing of the saved HUD, GUI, dialogue and tooltip projects',
             mimeType: 'application/json',
           },
         ],
@@ -3420,6 +3504,8 @@ async function handleMessage(msg) {
             text: JSON.stringify({
               hudProjects: hudStorage.listProjects(),
               guiProjects: guiStorage.listProjects(),
+              dialogueProjects: dlgStorage.listProjects(),
+              tooltipProjects: tt.list(),
             }, null, 2),
           }],
         });

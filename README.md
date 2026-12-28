@@ -79,7 +79,7 @@ Visual **HUD Studio**, **GUI Studio**, **Dialogue Studio (DLG)**, **Tooltip Stud
 
 ## Local MCP Server (AI Assistant Integration)
 
-Use [mcp-server/README.md](mcp-server/README.md) to connect Claude (Desktop / Code), Google Antigravity, Gemini CLI or Cursor directly to GUI Studio projects via MCP (`stdio` JSON-RPC 2.0, zero external npm dependencies).
+Use [mcp-server/README.md](mcp-server/README.md) to connect Claude (Desktop / Code), Google Antigravity, Gemini CLI or Cursor directly to your HUD, GUI, Dialogue and Tooltip projects via MCP (`stdio` JSON-RPC 2.0, zero external npm dependencies).
 
 ---
 

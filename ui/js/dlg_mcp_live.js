@@ -305,9 +305,9 @@
     }
 
     if (method === 'studio.switch_workspace') {
-      const target = ['hud', 'gui', 'dlg'].includes(params.workspace) ? params.workspace : 'dlg';
+      const target = ['hud', 'gui', 'dlg', 'tt', 'j2b'].includes(params.workspace) ? params.workspace : 'dlg';
       if (target === WORKSPACE) return { workspace: WORKSPACE, switched: false };
-      window.location.href = target === 'gui' ? 'gui.html' : 'index.html';
+      window.location.href = { gui: 'gui.html', tt: 'tooltip.html', j2b: 'j2b.html' }[target] || 'index.html';
       return { workspace: target, switched: true };
     }
 

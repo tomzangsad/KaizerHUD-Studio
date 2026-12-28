@@ -656,15 +656,27 @@ pub struct ExtractedGlyph {
     pub java_codepoint: Option<u32>,
 }
 
+/// What KaizerCore 1.1.9+ does to the characters of all text for Bedrock players:
+/// `{"version":1,"remap":[{"from":20017,"to":61440}],"drop":[[from,to]],"dropInMenus":[[from,to]]}`.
+pub const ICONS_PATH: &str = "kaizer_icons.json";
+/// A sheet without any colour is a text font when it has European letters (below this) or many others.
+const EUROPEAN_LETTERS_END: u32 = 0x0600;
+const TEXT_FONT_LETTERS: usize = 16;
+
 /// Free PUA slots for non-PUA Java icons (below CraftEngine's `U+F800..` offset characters).
 const REMAP_PUA: std::ops::RangeInclusive<u32> = 0xF000..=0xF7FF;
 
 /// Move every non-PUA small icon to a free PUA codepoint (see [`ExtractedGlyph::java_codepoint`]).
 /// Deterministic: candidates are allocated in Java codepoint order.
-fn remap_non_pua_icons(glyphs: &mut BTreeMap<u32, ExtractedGlyph>, candidates: BTreeMap<u32, ExtractedGlyph>) {
+fn remap_non_pua_icons(
+    glyphs: &mut BTreeMap<u32, ExtractedGlyph>,
+    candidates: BTreeMap<u32, ExtractedGlyph>,
+    spaces: &HashMap<char, i32>,
+) {
+    let taken = |cp: u32| char::from_u32(cp).is_some_and(|c| spaces.contains_key(&c));
     let mut next = *REMAP_PUA.start();
     for (java_cp, mut g) in candidates {
-        while next <= *REMAP_PUA.end() && glyphs.contains_key(&next) {
+        while next <= *REMAP_PUA.end() && (glyphs.contains_key(&next) || taken(next)) {
             next += 1;
         }
         if next > *REMAP_PUA.end() {
@@ -697,25 +709,8 @@ pub struct ConvertedFonts {
     pub provider_count: usize,
 }
 
-/// Extract all BMP bitmap font glyphs across all namespaces (`assets/*/font/*.json`),
-/// automatically classifying small icons as Emojis and large images (`height >= 40` or `gui`/`menu` path)
-/// as Chest GUI candidates.
-///
-/// `skip_fonts`: font ids (`ns:path`) that only dialogs use; KaizerCore draws those as pictures.
-pub fn extract_font_glyphs(
-    vfs: &PackVfs,
-    skip_fonts: &std::collections::BTreeSet<String>,
-    diagnostics: &mut Vec<ConversionDiagnostic>,
-) -> BTreeMap<u32, ExtractedGlyph> {
-    let mut glyphs: BTreeMap<u32, ExtractedGlyph> = BTreeMap::new();
-    let mut seen_providers: std::collections::HashSet<(String, String)> =
-        std::collections::HashSet::new();
-    let mut seen_missing_tex: std::collections::HashSet<String> = std::collections::HashSet::new();
-    let mut decoded_grid_cache: HashMap<String, RgbaImage> = HashMap::new();
-    let mut non_pua_icons: BTreeMap<u32, ExtractedGlyph> = BTreeMap::new();
-
-    // Detect Java-only KaizerGUI Studio / Dialogue Studio / HUD font namespaces so their
-    // internal UI tiles never steal PUA codepoints from `minecraft:default` Chest GUIs/emojis.
+/// Namespaces whose fonts are only for KaizerCore's Java screens and HUD plugins, and every font file of the pack.
+fn font_files(vfs: &PackVfs) -> (std::collections::HashSet<String>, Vec<(&str, &[u8])>) {
     let mut skip_ns: std::collections::HashSet<String> = std::collections::HashSet::new();
     let mut font_files: Vec<(&str, &[u8])> = Vec::new();
     for (path, bytes) in vfs.iter() {
@@ -744,6 +739,106 @@ pub fn extract_font_glyphs(
         }
         font_files.push((path, bytes));
     }
+    (skip_ns, font_files)
+}
+
+/// Characters KaizerCore leaves out of text for Bedrock, see [`text_edits`].
+#[derive(Default)]
+pub struct TextEdits {
+    /// They only move text on Java; Bedrock draws a box for each.
+    pub drop: std::collections::BTreeSet<u32>,
+    /// Pieces of a menu that belong far away from the title, where Bedrock would draw them.
+    pub drop_in_menus: std::collections::BTreeSet<u32>,
+}
+
+/// Java twin: `EmojiFontConverter` (drop, dropInMenus). Other fonts than `minecraft:default` may reuse normal letters
+/// for anything, so only their private characters count.
+pub fn text_edits(vfs: &PackVfs, skip_fonts: &std::collections::BTreeSet<String>) -> TextEdits {
+    let (skip_ns, files) = font_files(vfs);
+    let mut out = TextEdits::default();
+    let mut drawn: std::collections::HashSet<u32> = std::collections::HashSet::new();
+    for (path, bytes) in files {
+        let low = path.to_ascii_lowercase();
+        let rel = low.find("assets/").map(|i| &low[i..]).unwrap_or(&low);
+        let Some((ns, name)) = rel.strip_prefix("assets/").and_then(|r| r.split_once("/font/")) else { continue };
+        if skip_ns.contains(ns) || skip_fonts.contains(&format!("{}:{}", ns, name.trim_end_matches(".json"))) {
+            continue;
+        }
+        let main = rel == "assets/minecraft/font/default.json";
+        let counts = |cp: u32| {
+            is_pua_glyph_codepoint(cp)
+                || main && cp > 0x7F && char::from_u32(cp).is_some_and(|c| !c.is_whitespace() && !c.is_control())
+                    && !matches!(cp, 0xAD | 0x200B..=0x200F | 0x202A..=0x202E | 0x2060..=0x206F | 0xFEFF)
+        };
+        let Some(json) = std::str::from_utf8(bytes).ok().and_then(|s| serde_json::from_str::<Value>(s.trim_start_matches('\u{feff}')).ok()) else { continue };
+        for prov in json["providers"].as_array().into_iter().flatten() {
+            if let Some(adv) = prov["advances"].as_object() {
+                out.drop.extend(adv.keys().flat_map(|k| k.chars()).map(|c| c as u32).filter(|&c| counts(c)));
+            }
+            let (Some("bitmap"), Some(file)) = (prov["type"].as_str(), prov["file"].as_str()) else { continue };
+            let rows: Vec<Vec<u32>> = prov["chars"].as_array().into_iter().flatten()
+                .filter_map(|r| r.as_str().map(|s| s.chars().map(|c| c as u32).collect())).collect();
+            let all = || rows.iter().flatten().copied().filter(|&c| counts(c));
+            let (height, ascent) = (prov["height"].as_i64().unwrap_or(8), prov["ascent"].as_i64().unwrap_or(7));
+            // Packs without a "space" provider move text with an empty picture, or one far below the screen
+            if height <= 0 || ascent <= -1000 {
+                out.drop.extend(all());
+                continue;
+            }
+            if ascent < -20 || height >= 48 {
+                out.drop_in_menus.extend(all());
+            }
+            let img = vfs.get_texture(file.strip_suffix(".png").unwrap_or(file)).and_then(|(_, b)| image::load_from_memory(b).ok());
+            let Some(img) = img.map(|i| i.to_rgba8()) else { continue };
+            let cols = rows.iter().map(|r| r.len()).max().unwrap_or(1).max(1) as u32;
+            let (cw, ch) = ((img.width() / cols).max(1), (img.height() / rows.len().max(1) as u32).max(1));
+            for (r, row) in rows.iter().enumerate() {
+                for (c, &cp) in row.iter().enumerate().filter(|(_, cp)| counts(**cp)) {
+                    if cell_has_visible_pixel(&img, c as u32 * cw, r as u32 * ch, cw, ch) {
+                        drawn.insert(cp);
+                    } else {
+                        out.drop.insert(cp);
+                    }
+                }
+            }
+        }
+    }
+    out.drop.retain(|cp| !drawn.contains(cp));
+    out
+}
+
+/// `[[from, to], ...]`, both included
+pub fn ranges(cps: impl IntoIterator<Item = u32>) -> Vec<[u32; 2]> {
+    let mut out: Vec<[u32; 2]> = Vec::new();
+    for cp in cps {
+        match out.last_mut() {
+            Some(r) if cp == r[1] + 1 => r[1] = cp,
+            _ => out.push([cp, cp]),
+        }
+    }
+    out
+}
+
+/// Extract all BMP bitmap font glyphs across all namespaces (`assets/*/font/*.json`),
+/// automatically classifying small icons as Emojis and large images (`height >= 40` or `gui`/`menu` path)
+/// as Chest GUI candidates.
+///
+/// `skip_fonts`: font ids (`ns:path`) that only dialogs use; KaizerCore draws those as pictures.
+pub fn extract_font_glyphs(
+    vfs: &PackVfs,
+    skip_fonts: &std::collections::BTreeSet<String>,
+    diagnostics: &mut Vec<ConversionDiagnostic>,
+) -> BTreeMap<u32, ExtractedGlyph> {
+    let mut glyphs: BTreeMap<u32, ExtractedGlyph> = BTreeMap::new();
+    let mut seen_providers: std::collections::HashSet<(String, String)> =
+        std::collections::HashSet::new();
+    let mut seen_missing_tex: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let mut decoded_grid_cache: HashMap<String, RgbaImage> = HashMap::new();
+    let mut non_pua_icons: BTreeMap<u32, ExtractedGlyph> = BTreeMap::new();
+
+    // Detect Java-only KaizerGUI Studio / Dialogue Studio / HUD font namespaces so their
+    // internal UI tiles never steal PUA codepoints from `minecraft:default` Chest GUIs/emojis.
+    let (skip_ns, mut font_files) = font_files(vfs);
 
     // Prioritize `assets/minecraft/font/default.json` FIRST so default Chest GUI & emoji
     // codepoints always win collisions over secondary plugin namespaces.
@@ -887,8 +982,8 @@ pub fn extract_font_glyphs(
                         })
                         .unwrap_or((16, 16));
                     let is_gui = provider_height >= 40 || h >= 64 || w >= 120 || path_looks_gui;
-                    let non_pua = (0x0080..=0xFFFF).contains(&cp) && !is_pua;
-                    let allow_non_pua_gui = is_gui && non_pua;
+                    let non_pua = cp > 0x7F && !is_pua && !is_thai(cp);
+                    let allow_non_pua_gui = is_gui && non_pua && cp <= 0xFFFF;
                     let glyph = ExtractedGlyph {
                         codepoint: cp,
                         name: file_stem,
@@ -918,12 +1013,16 @@ pub fn extract_font_glyphs(
                 continue;
             }
 
-            // Pre-check whether this multi-char grid contains any PUA emoji/GUI codepoint (`U+E000..=U+F8FF`)
-            // BEFORE decoding its PNG (instantly skips massive custom text/language font sheets!).
-            let has_eligible = rows.iter().any(|row| {
-                row.iter().any(|&ch| is_pua_glyph_codepoint(ch as u32))
-            });
-            if !has_eligible {
+            // Letters of a language in the sheet. A few are icons (ItemsAdder goes on with `U+4E00..` when the PUA
+            // is full); many in a sheet without colour are a text font, which Bedrock has itself.
+            let letters: std::collections::HashSet<u32> = rows
+                .iter()
+                .flatten()
+                .map(|&ch| ch as u32)
+                .filter(|&cp| cp > 0x7F && !is_pua_glyph_codepoint(cp) && !is_thai(cp))
+                .collect();
+            let has_pua = rows.iter().flatten().any(|&ch| is_pua_glyph_codepoint(ch as u32));
+            if !has_pua && letters.is_empty() {
                 continue;
             }
 
@@ -943,11 +1042,15 @@ pub fn extract_font_glyphs(
             }
             let cell_w = (img_w / col_count).max(1);
             let cell_h = (img_h / row_count).max(1);
+            let text_font = (letters.len() > TEXT_FONT_LETTERS || letters.iter().any(|&cp| cp < EUROPEAN_LETTERS_END))
+                && !has_colour(rgba);
+            let is_gui = provider_height >= 40 || cell_h >= 64 || cell_w >= 120;
 
             for (r_idx, row) in rows.iter().enumerate() {
                 for (c_idx, &ch) in row.iter().enumerate() {
                     let cp = ch as u32;
-                    if !is_pua_glyph_codepoint(cp) {
+                    let is_pua = is_pua_glyph_codepoint(cp);
+                    if !is_pua && (text_font || is_gui || !letters.contains(&cp)) {
                         continue;
                     }
                     let x0 = (c_idx as u32) * cell_w;
@@ -958,23 +1061,24 @@ pub fn extract_font_glyphs(
                     }
                     let sub = image::imageops::crop_imm(rgba, x0, y0, cell_w, cell_h).to_image();
                     if let Some(cell_png) = encode_rgba_png(&sub) {
-                        let is_gui = provider_height >= 40 || cell_h >= 64 || cell_w >= 120;
-                        glyphs.insert(
-                            cp,
-                            ExtractedGlyph {
-                                codepoint: cp,
-                                name: format!("{}_{}_{}", file_stem, r_idx, c_idx),
-                                source_font: path.to_string(),
-                                width: cell_w,
-                                height: cell_h,
-                                provider_height,
-                                provider_ascent,
-                                is_gui_candidate: is_gui,
-                                include_as_emoji: !is_gui,
-                                png_bytes: cell_png,
-                                java_codepoint: None,
-                            },
-                        );
+                        let glyph = ExtractedGlyph {
+                            codepoint: cp,
+                            name: format!("{}_{}_{}", file_stem, r_idx, c_idx),
+                            source_font: path.to_string(),
+                            width: cell_w,
+                            height: cell_h,
+                            provider_height,
+                            provider_ascent,
+                            is_gui_candidate: is_gui,
+                            include_as_emoji: !is_gui,
+                            png_bytes: cell_png,
+                            java_codepoint: None,
+                        };
+                        if is_pua {
+                            glyphs.insert(cp, glyph);
+                        } else {
+                            non_pua_icons.entry(cp).or_insert(glyph);
+                        }
                     }
                 }
             }
@@ -983,8 +1087,20 @@ pub fn extract_font_glyphs(
 
     // A Java icon that also exists as a real PUA/GUI glyph keeps that one
     non_pua_icons.retain(|cp, _| !glyphs.contains_key(cp));
-    remap_non_pua_icons(&mut glyphs, non_pua_icons);
+    remap_non_pua_icons(&mut glyphs, non_pua_icons, &crate::j2b::chest_gui::extract_space_advances(vfs));
     glyphs
+}
+
+/// Thai is always text: its page belongs to Bedrock.
+fn is_thai(cp: u32) -> bool {
+    cp >> 8 == 0x0E
+}
+
+fn has_colour(img: &RgbaImage) -> bool {
+    img.pixels().any(|p| {
+        let [r, g, b, a] = p.0;
+        a > 10 && r.max(g).max(b) - r.min(g).min(b) > 16
+    })
 }
 
 fn is_vanilla_text_font_sheet(tex_norm: &str) -> bool {
@@ -1292,7 +1408,7 @@ mod remap_tests {
         let mut cand = BTreeMap::new();
         cand.insert(0x1388, icon(0x1388));
         cand.insert(0x4E20, icon(0x4E20));
-        remap_non_pua_icons(&mut glyphs, cand);
+        remap_non_pua_icons(&mut glyphs, cand, &HashMap::new());
         assert_eq!(glyphs[&0xF001].java_codepoint, Some(0x1388));
         assert_eq!(glyphs[&0xF002].java_codepoint, Some(0x4E20));
         assert_eq!(glyph_remaps(&glyphs), vec![(0x1388, 0xF001), (0x4E20, 0xF002)]);
@@ -1300,6 +1416,34 @@ mod remap_tests {
         assert!(!sheets.glyph_sheets.keys().any(|k| k == "font/glyph_13.png" || k == "font/glyph_4E.png"));
         glyphs.get_mut(&0xF002).unwrap().include_as_emoji = false;
         assert_eq!(glyph_remaps(&glyphs), vec![(0x1388, 0xF001)], "a disabled icon is not swapped");
+    }
+
+    /// Same case as KaizerConverter's `iconsOnLettersMoveToFreeSlots`.
+    #[test]
+    fn icons_in_a_sheet_on_letters_move_and_text_fonts_stay_out() {
+        let sheet = |w: u32, h: u32, c: [u8; 4]| encode_rgba_png(&RgbaImage::from_pixel(w, h, Rgba(c))).unwrap();
+        let letters: String = (0x0430..0x0450).filter_map(char::from_u32).collect();
+        let font = format!(
+            concat!(
+                "{{\"providers\":[{{\"type\":\"space\",\"advances\":{{\"\u{f000}\":-8}}}},",
+                "{{\"type\":\"bitmap\",\"file\":\"ex:atlas.png\",\"height\":10,\"ascent\":7,\"chars\":[\"\u{4e31}\u{e005}\"]}},",
+                "{{\"type\":\"bitmap\",\"file\":\"ex:cyrillic.png\",\"height\":8,\"ascent\":7,\"chars\":[\"{}\"]}},",
+                "{{\"type\":\"bitmap\",\"file\":\"minecraft:font/accented.png\",\"height\":12,\"ascent\":10,\"chars\":[\"\u{c0}\u{c1}\"]}}]}}"
+            ),
+            letters
+        );
+        let v = PackVfs::from_entries("t", vec![
+            ("assets/minecraft/font/default.json".into(), font.into_bytes()),
+            ("assets/ex/textures/atlas.png".into(), sheet(32, 16, [200, 30, 200, 255])),
+            ("assets/ex/textures/cyrillic.png".into(), sheet(256, 8, [255, 255, 255, 255])),
+            ("assets/minecraft/textures/font/accented.png".into(), sheet(18, 12, [255, 255, 255, 255])),
+        ]);
+        let glyphs = extract_font_glyphs(&v, &Default::default(), &mut Vec::new());
+        assert_eq!(glyph_remaps(&glyphs), vec![(0x4E31, 0xF001)], "U+F000 is a space of the pack");
+        assert_eq!(ranges(text_edits(&v, &Default::default()).drop), vec![[0xF000, 0xF000]]);
+        assert_eq!((glyphs[&0xF001].width, glyphs[&0xF001].height), (16, 16));
+        let sheets: Vec<String> = compile_glyph_sheets(&glyphs).glyph_sheets.into_keys().collect();
+        assert_eq!(sheets, ["font/glyph_E0.png", "font/glyph_F0.png"], "no page of a language is written");
     }
 
     fn solid_icon(cp: u32, px: u32, java_height: i32) -> ExtractedGlyph {

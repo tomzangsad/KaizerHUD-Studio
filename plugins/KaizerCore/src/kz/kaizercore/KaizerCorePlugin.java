@@ -125,6 +125,7 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
     private volatile boolean cfgHideActionBar = true;
     private volatile boolean cfgHideBossBars = true;
     private volatile boolean cfgHideScoreboard = true;
+    private volatile boolean cfgHideRain = true;
     private volatile boolean cfgBedrockFixThrownTridents = true;
     private volatile boolean cfgBedrockDynamicHud = true;
     private volatile boolean cfgBedrockMoreRows = true;
@@ -374,6 +375,7 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
         cfgHideActionBar = c.getBoolean("java.hide-hud.action-bar", true);
         cfgHideBossBars = c.getBoolean("java.hide-hud.boss-bars", true);
         cfgHideScoreboard = c.getBoolean("java.hide-hud.scoreboard", true);
+        cfgHideRain = c.getBoolean("java.hide-hud.rain", true);
         cfgBedrockFixThrownTridents = c.getBoolean("bedrock.fix-thrown-tridents", true);
         cfgBedrockDynamicHud = c.getBoolean("bedrock.dynamic-hud", true);
         cfgBedrockMoreRows = c.getBoolean("bedrock.more-rows", true);
@@ -1188,6 +1190,7 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
     boolean hideBossBars() { return cfgHideBossBars; }
 
     boolean hideScoreboard() { return cfgHideScoreboard; }
+    boolean hideRain() { return cfgHideRain; }
 
     Component msg(String key, String... pairs) {
         String s = getConfig().getString("messages." + key, key);

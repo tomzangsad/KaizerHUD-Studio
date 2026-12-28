@@ -87,7 +87,7 @@ final class RoulettePart {
 
     private void buildIdle() {
         double s = session.guiScaleAt(depth);
-        double sNeedle = session.guiScaleAt(depth + 0.00048);
+        double sNeedle = session.guiScaleAt(depth + 0.00048 * session.nearScale());
         double boxW = Math.max(16, el.w) * s;
         double boxH = Math.max(16, el.h) * s;
         double TEXT_PX = 0.025;
@@ -111,7 +111,7 @@ final class RoulettePart {
                 boolean vert = "slot_v".equals(style);
                 float nSx = (float) ((vert ? Math.max(16, el.w) : 2.0) * sNeedle / (5 * TEXT_PX));
                 float nSy = (float) ((vert ? 2.0 : Math.max(16, el.h)) * sNeedle / (11 * TEXT_PX));
-                Vector nPos = session.worldCenter(el.x + el.w / 2.0, el.y + el.h / 2.0, depth + 0.00048)
+                Vector nPos = session.worldCenter(el.x + el.w / 2.0, el.y + el.h / 2.0, depth + 0.00048 * session.nearScale())
                         .subtract(session.rightVec().multiply(0.5 * TEXT_PX * nSx))
                         .subtract(session.upVec().multiply(5.5 * TEXT_PX * nSy));
                 needleDisplay = PacketDisplays.spawnText(
@@ -473,9 +473,9 @@ final class RoulettePart {
 
     private void drawCard(SlotView sv, MenuDef.Reward rw, double cx, double cy, double cardW, double cardH, int alpha, double labelScaleMul) {
         sv.hidden = false;
-        double dCard = depth + 0.00012;
-        double dItem = depth + 0.00024;
-        double dLab = depth + 0.00036;
+        double dCard = depth + 0.00012 * session.nearScale();
+        double dItem = depth + 0.00024 * session.nearScale();
+        double dLab = depth + 0.00036 * session.nearScale();
         double sCard = session.guiScaleAt(dCard);
         double sItem = session.guiScaleAt(dItem);
         double sLab = session.guiScaleAt(dLab);
@@ -500,7 +500,7 @@ final class RoulettePart {
             sv.lastReward = rw;
             sv.mysteryState = 0;
         }
-        sv.item.setTransformation(new Transformation(new Vector3f(), new AxisAngle4f(), new Vector3f(itemScale, itemScale, Math.max(0.005f, itemScale * 0.05f)), new AxisAngle4f()));
+        sv.item.setTransformation(new Transformation(new Vector3f(), new AxisAngle4f(), new Vector3f(itemScale, itemScale, Math.max(0.005f * (float) session.nearScale(), itemScale * 0.05f)), new AxisAngle4f()));
         Location iLoc = session.itemFacingLoc(iPos);
         sv.item.teleport(iLoc.getX(), iLoc.getY(), iLoc.getZ(), iLoc.getYaw(), iLoc.getPitch());
 
@@ -515,8 +515,8 @@ final class RoulettePart {
 
     private void drawMysteryCard(SlotView sv, double cx, double cy, double cardW, double cardH, int alpha, boolean lit) {
         sv.hidden = false;
-        double dCard = depth + 0.00012;
-        double dLab = depth + 0.00036;
+        double dCard = depth + 0.00012 * session.nearScale();
+        double dLab = depth + 0.00036 * session.nearScale();
         double sCard = session.guiScaleAt(dCard);
         double sLab = session.guiScaleAt(dLab);
         double TEXT_PX = 0.025;

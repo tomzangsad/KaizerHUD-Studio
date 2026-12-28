@@ -151,7 +151,7 @@ public final class TooltipConverter {
                 }
 
                 if (parts.size() >= MAX_PARTS) continue;
-                if (!fileRef.toLowerCase(Locale.ROOT).contains("tooltip")) continue;
+                if (!fileRef.toLowerCase(Locale.ROOT).contains("tooltip") || isLetterSheet(po)) continue;
                 String row = chars.get(0).getAsString();
                 if (row.isEmpty()) continue;
                 int cp = row.codePointAt(0);
@@ -405,6 +405,16 @@ public final class TooltipConverter {
 
     /* ───────────────────── Mode B: Full-Card Tooltips + Icon FX ───────────────────── */
 
+    /** A bitmap provider with more glyphs than a card is ever cut into draws letters (the font of live values beside the cards). */
+    private static boolean isLetterSheet(JsonObject provider) {
+        if (!provider.has("chars") || !provider.get("chars").isJsonArray()) return false;
+        long glyphs = 0;
+        for (JsonElement row : provider.getAsJsonArray("chars")) {
+            if (row.isJsonPrimitive()) glyphs += row.getAsString().codePoints().filter(c -> c != 0 && c != ' ').count();
+        }
+        return glyphs > 16;
+    }
+
     private static List<BakedCard> discoverFullCards(PackAssetSource assets, Set<String> consumedFontPaths) {
         List<String> fontPaths = new ArrayList<>();
         for (String p : assets.listAll("assets/")) {
@@ -435,11 +445,13 @@ public final class TooltipConverter {
 
             List<CardSlice> slices = new ArrayList<>();
             int idx = 0;
+            boolean letters = false;
             for (JsonElement pe : providers) {
                 idx++;
                 if (!pe.isJsonObject()) continue;
                 JsonObject po = pe.getAsJsonObject();
                 if (!"bitmap".equals(str(po, "type"))) continue;
+                if (isLetterSheet(po)) { letters = true; continue; }
                 String fileRef = str(po, "file");
                 if (fileRef.isEmpty()) continue;
                 int ascent = intOr(po, "ascent", 0);
@@ -447,7 +459,10 @@ public final class TooltipConverter {
                 if (img == null) continue;
                 slices.add(new CardSlice(ascent, idx, img));
             }
-            if (slices.isEmpty()) continue;
+            if (slices.isEmpty()) {
+                if (letters) consumedFontPaths.add(fpath);   // not a row part either
+                continue;
+            }
             slices.sort(Comparator.comparingInt(CardSlice::ascent).reversed().thenComparingInt(CardSlice::idx));
 
             int w = 0;

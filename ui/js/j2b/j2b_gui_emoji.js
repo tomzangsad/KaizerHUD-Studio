@@ -351,7 +351,9 @@
             frameLeft = visMinX < renderW ? visMinX : rowLeft[visMinY];
             frameRight = visMaxX >= 0 ? visMaxX : rowRight[visMinY];
         }
-        const frameCenterX = (frameLeft + frameRight + 1) * 0.5;
+        let frameCenterX = (frameLeft + frameRight + 1) * 0.5;
+        // Much wider than the window: not the window's own frame, so the middle of the picture counts
+        if (frameRight - frameLeft > 200 && Math.abs(frameCenterX - renderW * 0.5) <= 8) frameCenterX = renderW * 0.5;
         const frameH = frameMaxY - frameMinY + 1;
 
         // Pass 3: Detect whether the GUI includes the Player Inventory + Hotbar (bottom 84px) or is Chest-Only!
@@ -360,7 +362,17 @@
         // Pass 4: Auto-detect `slots` (plugin menu config YAML takes top priority, then visual frame height)
         const allowAutoRows = !$('#cgui-auto-rows') || $('#cgui-auto-rows').checked;
         let slots = entry.slots || 54;
-        if (glyph && glyph.configSlots && (allowAutoRows || mode === 'config')) {
+        // A piece for the player's inventory only (ItemsAdder 5): it ends where a window of some size ends. Bedrock has
+        // those slots 1 px lower than Java, the ones of the chest 4 px. (KaizerConverter: autoAlignGlyph)
+        let lower = 0;
+        if (glyph && Number.isFinite(glyph.providerAscent) && !hasPlayerInv && !glyph.configSlots && 17 - glyph.providerAscent + frameMinY >= 60) {
+            for (const sKey of [9, 18, 27, 36, 45, 54]) {
+                if (Math.abs(14 - glyph.providerAscent + frameMaxY + 1 - CHEST_DIMS[sKey].h) <= 8) lower = sKey;
+            }
+        }
+        if (lower) {
+            slots = lower;
+        } else if (glyph && glyph.configSlots && (allowAutoRows || mode === 'config')) {
             slots = glyph.configSlots;
         } else if (allowAutoRows) {
             if (hasPlayerInv) {
@@ -392,12 +404,12 @@
         let oy;
         let usedAscentY = false;
         if (glyph && Number.isFinite(glyph.providerAscent)) {
-            const yTop = 17 - glyph.providerAscent;
+            const yTop = (lower ? 14 : 17) - glyph.providerAscent;
             const drawnFrameTop = yTop + frameMinY;
             const drawnFrameBottom = yTop + frameMaxY + 1;
             // Verify that font.json ascent actually places the main 176px frame on the chest
             // (some packs ship top-aligned 256x256 PNGs with ascent=131 which would float at y=-114!)
-            const topOk = drawnFrameTop >= -34 && drawnFrameTop <= 26;
+            const topOk = lower || (drawnFrameTop >= -34 && drawnFrameTop <= 26);
             const botOk = hasPlayerInv
                 ? Math.abs(drawnFrameBottom - cfg.h) <= 22
                 : drawnFrameBottom >= 42;
@@ -407,11 +419,12 @@
             }
         }
         if (!usedAscentY) {
+            // Placed by its frame: +3, because Bedrock's slots lie lower in the window than Java's
             if (hasPlayerInv) {
-                const imgTop = cfg.h - (frameMaxY + 1);
+                const imgTop = cfg.h - (frameMaxY + 1) + 3;
                 oy = Math.round(imgTop + renderH * 0.5 - cfg.h * 0.5);
             } else {
-                oy = Math.round(renderH * 0.5 - frameMinY - cfg.h * 0.5);
+                oy = Math.round(renderH * 0.5 - frameMinY + 3 - cfg.h * 0.5);
             }
         }
 

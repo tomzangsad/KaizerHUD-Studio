@@ -3,6 +3,10 @@
    Matches HUD, GUI & DLG shell.css design system 1:1.
    ======================================== */
 
+/* Thai text on tooltips. SIL Open Font License 1.1, see ui/fonts/OFL-*.txt */
+@font-face { font-family: 'KzThai'; src: url('../fonts/NotoSansThai-Regular.ttf') format('truetype'); }
+@font-face { font-family: 'KzMitr'; src: url('../fonts/Mitr-Regular.ttf') format('truetype'); }
+
 *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
 
 .tts-body { overflow: hidden; }
@@ -1338,6 +1342,14 @@ html.kz-pixel .tts-exp-fieldset { border: 2px solid var(--ore-deep); }
   background: var(--s-3);
   transform: translateY(-1px);
 }
+.tts-tpl-card.picked { border-color: var(--blue); box-shadow: 0 0 0 1px var(--blue); background: var(--s-3); }
+.tts-cards-help p { margin: 0 0 6px; font-size: 12px; line-height: 1.5; color: var(--ink-dim); }
+.tts-cards-help b { color: var(--ink); }
+.tts-cards-msg { margin: 0; font-size: 12px; color: var(--ink); }
+.tts-cards-msg:empty { display: none; }
+.tts-cards-notes { margin: 0; padding-left: 18px; font-size: 11px; color: var(--ink-dim); }
+.tts-cards-notes:empty { display: none; }
+.tts-pic-note { margin: 0; font-size: 11px; line-height: 1.45; color: var(--ink-dim); }
 .tts-tpl-thumb {
   width: 100%;
   height: 132px;

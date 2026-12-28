@@ -2,6 +2,52 @@
 
 > เริ่มไฟล์นี้ 2026-11-23 (ก่อนหน้านี้บันทึกอยู่ใน `HANDOFF.md` และ `docs/*.md`)
 
+## v1.3.0 (2026-12-28)
+
+### English
+
+#### Plugins Updated
+- **Updated `KaizerCore-1.2.0.jar`** and **`KaizerConverter-1.0.8.jar`** (`KaizerExtension-1.0.6.jar` and `KaizerProxy-1.0.3.jar` unchanged)
+- **Upgrade note:** replace the jars and restart. If your Bedrock pack comes from the app (J2B), export it again to get the fixes below.
+
+#### Tooltip Studio
+- **New — Import Cards** (File → Import Cards): open ready-made tooltip cards from RP Engine or a resource pack and keep editing them. Every card opens in its own tab and its live values stay live.
+- **New — AI assistants can work in Tooltip Studio (MCP)**: make, edit, check, preview and export tooltip cards, with the app open or closed.
+- **Fixed — Import Pack took dialog backgrounds for tooltip frames.**
+- **Fixed — MCP stopped answering when the Tooltip or J2B tab was open.**
+
+#### Hologram menus on Java (KaizerCore 1.2.0)
+- **Fixed — blocks close to the player covered the menu.** The menu now stays in front of walls, ceilings and corners and keeps its size on the screen.
+- **Fixed — rain and snow fell in front of the menu.** They are hidden for the player who has the menu open and come back when it closes. Turn off with `java.hide-hud.rain: false`. Needs PacketEvents.
+
+#### J2B Pack Converter
+The fixes `KaizerConverter 1.0.7` already had are now in the app too:
+- **Fixed — menu pictures did not line up with the slots on Bedrock**, and menus of ItemsAdder 5 did not show.
+- **Fixed — names and messages could disappear in Bedrock chat** when a pack puts its icons on letters of a real language.
+- **Fixed — letters used for live tooltip values were counted as tooltip cards** (also in `KaizerConverter 1.0.8`).
+
+### ภาษาไทย
+
+#### ปลั๊กอินที่อัปเดตในเวอร์ชันนี้
+- **อัปเดต `KaizerCore-1.2.0.jar`** และ **`KaizerConverter-1.0.8.jar`** (`KaizerExtension-1.0.6.jar` และ `KaizerProxy-1.0.3.jar` ไม่เปลี่ยน)
+- **หมายเหตุการอัปเดต:** เปลี่ยน jar แล้วรีสตาร์ทเซิร์ฟ ถ้าแพ็ก Bedrock มาจากโปรแกรม (J2B) ให้ export ใหม่เพื่อรับการแก้ไขด้านล่าง
+
+#### Tooltip Studio
+- **ใหม่ — Import Cards** (File → Import Cards): เปิดการ์ด tooltip สำเร็จรูปจาก RP Engine หรือ resource pack มาแก้ต่อได้ แต่ละใบเปิดเป็นแท็บของตัวเอง และค่าสดยังเป็นค่าสด
+- **ใหม่ — ให้ AI ทำงานใน Tooltip Studio ได้ (MCP)**: สร้าง แก้ ตรวจ ดูตัวอย่าง และ export การ์ด ทั้งตอนเปิดและปิดโปรแกรม
+- **แก้ไข — Import Pack หยิบภาพพื้นหลังของ dialog มาเป็นกรอบ tooltip**
+- **แก้ไข — MCP ไม่ตอบเมื่อเปิดแท็บ Tooltip หรือ J2B อยู่**
+
+#### เมนู hologram บน Java (KaizerCore 1.2.0)
+- **แก้ไข — บล็อกใกล้ตัวผู้เล่นบังเมนู** ตอนนี้เมนูอยู่หน้ากำแพง เพดาน และมุมห้องเสมอ โดยขนาดบนจอเท่าเดิม
+- **แก้ไข — ฝนและหิมะตกบังเมนู** ซ่อนเฉพาะผู้เล่นที่เปิดเมนู และกลับมาเมื่อปิดเมนู ปิดได้ด้วย `java.hide-hud.rain: false` ต้องมี PacketEvents
+
+#### J2B Pack Converter
+การแก้ไขที่มีใน `KaizerConverter 1.0.7` แล้ว ตอนนี้มีในโปรแกรมด้วย:
+- **แก้ไข — ภาพเมนูไม่ตรงช่องบน Bedrock** และเมนูของ ItemsAdder 5 ไม่ขึ้น
+- **แก้ไข — ชื่อและข้อความหายในแชทของ Bedrock** เมื่อแพ็กเอาไอคอนไปใส่ไว้บนตัวอักษรของภาษาจริง
+- **แก้ไข — แผ่นตัวอักษรของค่าสดถูกนับเป็นการ์ด tooltip** (แก้ใน `KaizerConverter 1.0.8` ด้วย)
+
 ## KaizerCore 1.1.9 + KaizerConverter 1.0.7 (2026-12-25)
 
 ### English
@@ -21,6 +67,7 @@
 - **แก้ไข — เมนูของ ItemsAdder 5 ไม่ขึ้นบน Bedrock** และมีกล่องสี่เหลี่ยมในชื่อเมนู
 - **ไอเท็ม บล็อก หรือเมนูที่เสียชิ้นเดียวไม่ทำให้การแปลงล้มทั้งหมดแล้ว** ส่วนที่เหลือแปลงต่อ และรีพอร์ตบอกว่าอะไรถูกข้ามเพราะอะไร รวมถึงไฟล์ที่แพ็ก Java ขาดไป
 - **ใหม่ — `/kconvert support <อาการที่เจอ>`** สร้าง zip ไฟล์เดียวไว้ส่งตอนขอความช่วยเหลือ มีรีพอร์ต รายการไอเท็มและเมนูทั้งหมด เวอร์ชัน และ log ที่เกี่ยวข้อง ตัดชื่อผู้เล่น IP ลิงก์ และรหัสลับออกแล้ว และไม่ส่งไปไหนเอง
+
 ## v1.2.9 (2026-12-24)
 
 ### English

@@ -107,7 +107,8 @@ final class BedrockTooltipBridge {
             int height,
             int slices,
             boolean hasAnim,
-            List<CardOverlay> overlays
+            List<CardOverlay> overlays,
+            ThaiText.Font thai      // null: the Java pack has no Thai letters for this card
     ) {}
 
     /**
@@ -180,7 +181,7 @@ final class BedrockTooltipBridge {
                 String code = "+" + c.code();
                 if (!c.id().isEmpty()) byId.put(c.id(), code);
                 if (!c.font().isEmpty()) byFont.put(c.font(), code);
-                byCode.put(code, new CardMeta(c.id(), c.font(), code, c.width(), c.height(), c.slices(), c.hasAnim(), c.overlays()));
+                byCode.put(code, new CardMeta(c.id(), c.font(), code, c.width(), c.height(), c.slices(), c.hasAnim(), c.overlays(), c.thai()));
             }
             return new Manifest(version, sentinel, rows, textX, spaceWidth, overlaySlotBytes, overlayAnchor, parts, strip,
                     remap, styleSentinel, cardSentinel, rpgSentinel, stylesById,
@@ -525,6 +526,7 @@ final class BedrockTooltipBridge {
             Map<String, String> cardsById = new HashMap<>();
             Map<String, String> cardsByFont = new HashMap<>();
             Map<String, CardMeta> cardsByCode = new HashMap<>();
+            JsonObject thaiFonts = o.has("thaiFonts") && o.get("thaiFonts").isJsonObject() ? o.getAsJsonObject("thaiFonts") : null;
             if (o.has("cards") && o.get("cards").isJsonArray()) {
                 for (JsonElement e : o.getAsJsonArray("cards")) {
                     JsonObject c = e.getAsJsonObject();
@@ -561,7 +563,9 @@ final class BedrockTooltipBridge {
                     boolean hasAnim = c.has("hasAnim") && c.get("hasAnim").getAsBoolean();
                     if (!id.isEmpty()) cardsById.put(id, code);
                     if (!font.isEmpty()) cardsByFont.put(font, code);
-                    cardsByCode.put(code, new CardMeta(id, font, code, cw, ch, slices, hasAnim, List.copyOf(overlays)));
+                    ThaiText.Font thai = c.has("thai") && c.get("thai").isJsonPrimitive()
+                            ? ThaiText.read(thaiFonts, c.get("thai").getAsString()) : null;
+                    cardsByCode.put(code, new CardMeta(id, font, code, cw, ch, slices, hasAnim, List.copyOf(overlays), thai));
                 }
             }
 
@@ -894,7 +898,7 @@ final class BedrockTooltipBridge {
         return resolved.trim();
     }
 
-    private static int asciiCharWidth(char ch, int scale) {
+    static int asciiCharWidth(char ch, int scale) {
         int w1 = switch (ch) {
             case 'i', '!', '.', ',', ':', ';', '\'', '|' -> 2;
             case 'l', '`' -> 3;
@@ -914,7 +918,7 @@ final class BedrockTooltipBridge {
         return w;
     }
 
-    private static String encodeSpaceShift(int px) {
+    static String encodeSpaceShift(int px) {
         if (px == 0) return "";
         boolean neg = px < 0;
         int rem = Math.abs(px);
@@ -931,7 +935,8 @@ final class BedrockTooltipBridge {
         return sb.toString();
     }
 
-    private static String sanitizeAscii(String s) {
+    /** Only the letters the overlay fonts of the pack have */
+    private static String sanitizeLive(String s, boolean thai) {
         if (s == null || s.isEmpty()) return "";
         String norm = s
                 .replace('\u00B7', '-') // · middle dot
@@ -952,7 +957,7 @@ final class BedrockTooltipBridge {
         for (int i = 0; i < norm.length(); ) {
             int cp = norm.codePointAt(i);
             i += Character.charCount(cp);
-            if (cp >= 0x20 && cp <= 0x7E) {
+            if (cp >= 0x20 && cp <= 0x7E || thai && ThaiText.isThai(cp)) {
                 sb.append((char) cp);
             }
         }
@@ -1064,13 +1069,17 @@ final class BedrockTooltipBridge {
 
         if (hasOverlays) {
             for (CardOverlay ov : card.overlays()) {
-                String rawVal = sanitizeAscii(resolveOverlayText(player, item, ov));
+                String rawVal = sanitizeLive(resolveOverlayText(player, item, ov), card.thai() != null);
                 if (rawVal.isEmpty()) continue;
+                ThaiText.Font thai = ThaiText.in(rawVal) ? card.thai() : null;
                 int sc = Math.max(1, Math.min(2, ov.scale()));
                 boolean isLeft = !"right".equalsIgnoreCase(ov.align()) && !"center".equalsIgnoreCase(ov.align());
                 int maxW = Math.max(16, ov.width());
                 List<String> lines;
-                if (isLeft && sc == 1 && maxW >= 100 && measureAsciiWidth(rawVal, sc, ov.bold()) > maxW) {
+                if (thai != null) {
+                    String fits = isLeft && sc == 1 && maxW >= 100 ? null : ThaiText.trim(thai, rawVal, maxW, sc, ov.bold());
+                    lines = fits == null ? ThaiText.twoLines(thai, rawVal, maxW, sc, ov.bold()) : List.of(fits);
+                } else if (isLeft && sc == 1 && maxW >= 100 && measureAsciiWidth(rawVal, sc, ov.bold()) > maxW) {
                     lines = wrapToTwoLines(rawVal, maxW, sc, ov.bold());
                 } else {
                     String clipped = trimToWidth(rawVal, maxW, sc, ov.bold());
@@ -1081,7 +1090,7 @@ final class BedrockTooltipBridge {
                 for (int li = 0; li < lines.size(); li++) {
                     String val = lines.get(li);
                     if (val.isEmpty()) continue;
-                    int tw = measureAsciiWidth(val, sc, ov.bold());
+                    int tw = thai != null ? (int) Math.ceil(ThaiText.width(thai, val, sc, ov.bold())) : measureAsciiWidth(val, sc, ov.bold());
                     int startX;
                     if ("right".equalsIgnoreCase(ov.align())) {
                         startX = Math.max(0, ov.x() - tw);
@@ -1090,11 +1099,16 @@ final class BedrockTooltipBridge {
                     } else {
                         startX = Math.max(0, ov.x());
                     }
-                    int lineY = Math.max(0, ov.y() + li * 10);
+                    int lineY = Math.max(0, ov.y() + li * (thai != null ? ThaiText.LINE : 10));
                     Key ovFont = Key.key("kaizer_tt:ov_" + lineY + "_" + sc);
 
                     if (startX > 0) {
                         root = root.append(Component.text(encodeSpaceShift(startX)).font(spaceFont).decoration(TextDecoration.ITALIC, false));
+                    }
+                    if (thai != null) {
+                        root = root.append(ThaiText.draw(thai, val, lineY, sc, col, ov.bold()));
+                        if (startX > 0) root = root.append(Component.text(encodeSpaceShift(-startX)).font(spaceFont).decoration(TextDecoration.ITALIC, false));
+                        continue;
                     }
                     Component txt = Component.text(val, col)
                             .font(ovFont)

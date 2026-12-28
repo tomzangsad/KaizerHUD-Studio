@@ -63,8 +63,9 @@ import java.util.concurrent.atomic.AtomicBoolean;
 final class JavaSession {
 
     private static final double TEXT_PX = 0.025;      // blocks per text pixel at scale 1
-    private static final double LAYER = 0.0008;       // gap between layers, towards the camera
+    private static final double LAYER = 0.0008;       // gap between layers at the menu's normal distance
     private static final double CAMERA_FORWARD = 0.4; // camera sits in front of the head model
+    private static final double NEAR_CLIP = 0.06;     // the client draws nothing closer to the camera than 0.05
 
     final KaizerCorePlugin plugin;
     final Player player;
@@ -82,6 +83,8 @@ final class JavaSession {
     private Vector center;
     private double s;            // blocks per GUI pixel at menu plane (depth 0)
     private double menuDist = 1.2;
+    private double near = 1;     // menuDist / the normal distance: below 1 when blocks are close, the whole menu shrinks with it
+    private double gap = LAYER;  // gap between layers, towards the camera
     private double pxPerDeg;
     private double cx, cy;       // cursor, GUI pixels
     /** Where the cursor may go (GUI px): the menu, or with Full screen the whole visible screen */
@@ -262,7 +265,64 @@ final class JavaSession {
         this.f = new Vector(-Math.sin(yr), 0, Math.cos(yr));
         this.r = new Vector(-Math.cos(yr), 0, -Math.sin(yr));
         this.u = new Vector(0, 1, 0);
-        this.cam = eye.toVector().add(f.clone().multiply(locked ? CAMERA_FORWARD : 0));
+        this.cam = eye.toVector().add(f.clone().multiply(locked ? cameraForward(eye.toVector()) : 0));
+    }
+
+    /** Half the height of the player's view one block ahead. The game doesn't tell the FOV, so rather too much than too little */
+    private double viewHalfHeight() {
+        return Math.tan(Math.toRadians(Math.max(90, Math.min(110, plugin.fovOf(player))) / 2));
+    }
+
+    /** {@link #CAMERA_FORWARD}, or less when a wall right in front of the player leaves no room for the menu there */
+    private double cameraForward(Vector eye) {
+        try {
+            double hh = viewHalfHeight(), hw = hh * 16.0 / 9.0, want = 0.25;
+            List<double[]> boxes = ViewSpace.boxes(world, eye, f, r, hw, hh, CAMERA_FORWARD + want);
+            double best = CAMERA_FORWARD, room = -1;
+            for (int i = 8; i >= 0; i--) {
+                double at = CAMERA_FORWARD * i / 8;
+                double free = ViewSpace.free(boxes, eye.getX() + f.getX() * at, eye.getY(), eye.getZ() + f.getZ() * at, f.getX(), f.getZ(), hw, hh, want);
+                if (free > room + 1e-6) { room = free; best = at; }
+                if (free >= want) break;
+            }
+            return best;
+        } catch (Throwable t) {
+            return CAMERA_FORWARD;
+        }
+    }
+
+    /**
+     * Distance for the menu: the normal one, or closer when a block would cover it. Everything is sized from this
+     * distance, so the menu looks the same on the screen.
+     */
+    private double freeDistance(MenuDef m, double normal) {
+        try {
+            double hh = viewHalfHeight(), hw = hh * 16.0 / 9.0;
+            if (!m.fullscreen) {
+                // only what the menu covers; with a locked FOV the client keeps it at this part of the screen
+                double fov = m.fovLock ? 70.0 : Math.max(30, Math.min(110, plugin.fovOf(player)));
+                double menuH = Math.tan(Math.toRadians(fov / 2)) * studio.fill * (m.fovLock ? hh / Math.tan(Math.toRadians(35)) : 1);
+                double menuW = menuH * m.width / Math.max(1, m.height);
+                hh = Math.min(hh, menuH * 1.05);
+                hw = Math.min(hw, menuW * 1.05);
+            }
+            double free = ViewSpace.free(ViewSpace.boxes(world, cam, f, r, hw, hh, normal * 1.1), cam.getX(), cam.getY(), cam.getZ(),
+                    f.getX(), f.getZ(), hw, hh, normal * 1.1);
+            // the parts nearest to the camera must stay in front of the client's near plane
+            double front = ((m.elements.size() + 4) * LAYER + 0.018) / normal;   // 0.018: a hovered card comes forward
+            double px = 2 * Math.tan(Math.toRadians(35)) * studio.fill / Math.max(1, m.height);
+            for (MenuDef.Element e : m.elements) {
+                if (e.type == MenuDef.Type.ITEM && e.item3d) front = Math.max(front, Math.min(e.w, e.h) * px);
+                else if (e.type == MenuDef.Type.CUSTOM_MODEL) front = Math.max(front, Math.min(e.w, e.h) * px * 0.6);
+                else if (e.type == MenuDef.Type.PLAYER_MODEL && e.java3d) front = Math.max(front, e.h * px * 0.2);
+            }
+            double floor = NEAR_CLIP / Math.max(0.15, 1 - front);
+            // without camera lock the player can still move a little: not right in front of the eye
+            if (!locked) floor = Math.max(floor, normal * 0.4);
+            return Math.min(normal, Math.max(floor, free * 0.92));
+        } catch (Throwable t) {
+            return normal;
+        }
     }
 
     Location lockLocation() { return lock; }
@@ -270,6 +330,8 @@ final class JavaSession {
     /* ───────────── open / switch / close ───────────── */
 
     void start() {
+        // drops fall between the eye and the menu; also without camera lock
+        if (plugin.hideRain()) CameraHook.hideRain(player, true);
         if (locked) {
             camera = PacketDisplays.spawnCameraAnchor(plugin, player, new Location(world, cam.getX(), cam.getY(), cam.getZ(), yaw0, 0f));
             // the player sits on an invisible entity where they stand: a riding client keeps sending
@@ -400,6 +462,7 @@ final class JavaSession {
         }
         PacketDisplays.destroyBatch(player, exitIds);
         if (locked && player.isOnline()) CameraHook.showHud(player);
+        if (player.isOnline()) CameraHook.hideRain(player, false);
         if (clearSessionData) {
             plugin.fireCloseEvent(player, menu.id, reason, false);
             plugin.clearHistory(player.getUniqueId());
@@ -586,8 +649,10 @@ final class JavaSession {
 
     /** @param skipIntro Live Sync refresh: no page opening and element entrances, loops keep going */
     private void build(MenuDef m, boolean skipIntro) {
-        double d = studio.distance;
-        menuDist = Math.max(0.25, d);
+        double d = freeDistance(m, studio.distance);
+        menuDist = d;
+        near = d / studio.distance;
+        gap = LAYER * near;
         double fov = m.fovLock ? 70.0 : Math.max(30, Math.min(110, plugin.fovOf(player)));
         double visH = 2 * d * Math.tan(Math.toRadians(fov / 2));
         double visW = visH * 16.0 / 9.0;
@@ -636,7 +701,7 @@ final class JavaSession {
             visualsShown = !deferVisuals;
             int layer = 1;
             for (MenuDef.Element e : m.elements) {
-                double depth = layer++ * LAYER;
+                double depth = layer++ * gap;
                 Anim a = !e.parent.isEmpty() && animById.containsKey(e.parent) ? animById.get(e.parent) : animById.get(e.id);
                 int startIdx = menuVisuals.size();
                 switch (e.type) {
@@ -652,7 +717,7 @@ final class JavaSession {
                         if (rawLabel == null) rawLabel = e.label;
                         if (!rawLabel.isEmpty()) {
                             labels.put(e.id, text(a, plugin.resolveText(player, rawLabel), e.labelColor, e.labelScale, e.labelShadow, "center",
-                                    e.x, e.y, e.w, e.h, depth + LAYER / 2));
+                                    e.x, e.y, e.w, e.h, depth + gap / 2));
                         }
                     }
                     case TEXT -> {
@@ -663,7 +728,7 @@ final class JavaSession {
                     }
                     case PLAYER_HEAD -> playerPart(a, e, depth);
                     case PLAYER_MODEL -> {
-                        if (e.java3d && plugin.models3d() && ModelPart.available()) model3d(e, depth, !deferVisuals);
+                        if (e.java3d && plugin.models3d() && ModelPart.available() && (skinFontKey == null || modelFits(e))) model3d(e, depth, !deferVisuals);
                         else playerPart(a, e, depth);
                     }
                     case ITEM -> itemPart(a, e, depth, !deferVisuals);
@@ -713,7 +778,7 @@ final class JavaSession {
                 if (!cursorPlaced) { cx = m.width / 2.0; cy = m.height / 2.0; cursorPlaced = true; }
                 cx = clamp(cx, minX, maxX);
                 cy = clamp(cy, minY, maxY);
-                double cursorDepth = (menu.elements.size() + 3) * LAYER;
+                double cursorDepth = (menu.elements.size() + 3) * gap;
                 if (studio.cursorGlyph != null) {
                     cursor = spawnText(cursorOrigin(), glyphComponent(studio.cursorGlyph), (float) (sAt(cursorDepth) / TEXT_PX), false);
                 } else {
@@ -970,7 +1035,7 @@ final class JavaSession {
             }
         }
         if (!studio.mapFont.isEmpty()) {
-            mv.arrow = spawnPart(null, bx - (1 - MapText.ARROW_H / 2.0) * p, by + (4 - plugin.offsetY()) * p, depth + LAYER / 2, Component.empty(), k, false);
+            mv.arrow = spawnPart(null, bx - (1 - MapText.ARROW_H / 2.0) * p, by + (4 - plugin.offsetY()) * p, depth + gap / 2, Component.empty(), k, false);
         }
         maps.put(e.id, mv);
         drawMap(e, true, true);
@@ -1224,13 +1289,18 @@ final class JavaSession {
     /** Yaw that makes a display / model face the camera (same as the text displays) */
     private float facingYaw() { return plugin.flipFacing() ? yaw0 : yaw0 + 180f; }
 
+    /** The game has no player smaller than 1/16; very close to a wall the flat picture is shown instead */
+    private boolean modelFits(MenuDef.Element e) {
+        return near >= 1 || Math.min(e.w * s / ModelPart.MODEL_W, e.h * s / ModelPart.MODEL_H) * 0.8 >= 0.0625;
+    }
+
     /**
      * Player Model as a real 3D player (see {@link ModelPart}): fitted in the element's box,
      * feet on its bottom, a little in front of the menu so the background never cuts it.
      */
     private void model3d(MenuDef.Element e, double depth, boolean showNow) {
         double k0 = Math.min(e.w * s / ModelPart.MODEL_W, e.h * s / ModelPart.MODEL_H);
-        double modelDepth = depth + LAYER + 0.16 * k0;
+        double modelDepth = depth + gap + 0.16 * k0;
         double sd = sAt(modelDepth);
         double k = Math.min(e.w * sd / ModelPart.MODEL_W, e.h * sd / ModelPart.MODEL_H);
         double bottom = e.y + (e.h + ModelPart.MODEL_H * k / sd) / 2.0;
@@ -1280,7 +1350,7 @@ final class JavaSession {
     private void itemPart(Anim a, MenuDef.Element e, double depth, boolean showNow) {
         ItemStack dyn = plugin.dynamicItem(player, e.id);
         ItemStack stack = dyn != null ? dyn : Items.resolve(plugin, player, e.item, e.glint);
-        double baseDepth = depth + LAYER / 2;
+        double baseDepth = depth + gap / 2;
         double dEff = baseDepth + (e.item3d ? Math.min(e.w, e.h) * sAt(baseDepth) * 0.5 : 0);
         double sd = sAt(dEff);
         float k = (float) (Math.min(e.w, e.h) * sd);
@@ -1313,8 +1383,8 @@ final class JavaSession {
 
     private void customModelPart(MenuDef.Element e, double depth, boolean showNow) {
         String resolvedId = plugin.resolveText(player, e.modelId);
-        double worldScale = Math.max(0.12, Math.min(e.w, e.h) * sAt(depth + LAYER) * 0.55 * e.scale3d);
-        Vector feet = world(e.x + e.w / 2.0, e.y + e.h * 0.85, depth + LAYER);
+        double worldScale = Math.max(0.12 * near, Math.min(e.w, e.h) * sAt(depth + gap) * 0.55 * e.scale3d);
+        Vector feet = world(e.x + e.w / 2.0, e.y + e.h * 0.85, depth + gap);
         float yaw = facingYaw() + (float) e.angle;
         CustomModelPart cmp = CustomModelPart.spawn(plugin, player, new Location(world, feet.getX(), feet.getY(), feet.getZ(), yaw, 0f), e, resolvedId, worldScale, showNow);
         if (cmp == null) return;
@@ -1345,10 +1415,10 @@ final class JavaSession {
         menuVisuals.add(box);
 
         // Bottom accent bar
-        double sdBar = sAt(depth + LAYER * 0.25);
+        double sdBar = sAt(depth + gap * 0.25);
         float barSx = (float) ((Math.max(2, e.w) * sdBar) / (5 * TEXT_PX));
         float barH = (float) ((1.5 * sdBar) / (11 * TEXT_PX));
-        Vector barOrigin = world(e.x + e.w / 2.0, e.y + e.h - 0.75, depth + LAYER * 0.25)
+        Vector barOrigin = world(e.x + e.w / 2.0, e.y + e.h - 0.75, depth + gap * 0.25)
                 .subtract(r.clone().multiply(0.5 * TEXT_PX * barSx))
                 .subtract(u.clone().multiply(5.5 * TEXT_PX * barH));
         DisplayHandle bar = PacketDisplays.spawnText(
@@ -1359,7 +1429,7 @@ final class JavaSession {
 
         String curVal = plugin.getSessionVar(player.getUniqueId(), e.varName, e.defaultValue);
         String disp = (e.prefix != null ? e.prefix : "") + curVal + (e.suffix != null ? e.suffix : "") + " &7✎";
-        inputLabels.put(e.id, text(a, plugin.resolveText(player, disp), e.textColor, e.scale, e.shadow, e.align, e.x, e.y, e.w, e.h, depth + LAYER / 2));
+        inputLabels.put(e.id, text(a, plugin.resolveText(player, disp), e.textColor, e.scale, e.shadow, e.align, e.x, e.y, e.w, e.h, depth + gap / 2));
     }
 
     private void scrollAreaPart(MenuDef.Element e, double depth) {
@@ -1379,6 +1449,8 @@ final class JavaSession {
     }
 
     double guiScale() { return s; }
+    /** Below 1 when the menu was moved closer (and made smaller) because of blocks around the player */
+    double nearScale() { return near; }
     double guiScaleAt(double depth) { return sAt(depth); }
     private double depthFactor(double depth) { return Math.max(0.15, (menuDist - depth) / menuDist); }
     private double sAt(double depth) { return s * depthFactor(depth); }
@@ -1664,7 +1736,7 @@ final class JavaSession {
     }
 
     private Vector cursorOrigin() {
-        double cursorDepth = (menu.elements.size() + 3) * LAYER;
+        double cursorDepth = (menu.elements.size() + 3) * gap;
         if (studio.cursorGlyph == null) {
             return world(cx + 3.0, cy + 5.0, cursorDepth);
         }
@@ -1681,7 +1753,7 @@ final class JavaSession {
         if (!e.boxBorderColor.isEmpty()) {
             Color brCol = parseArgb(e.boxBorderColor, Math.max(baseAlpha, 235));
             double bw = e.boxBorderWidth;
-            double bd = depth + LAYER * 0.25;
+            double bd = depth + gap * 0.25;
             List<Part> borders = new ArrayList<>(4);
             borders.add(spawnBoxQuad(a, e.x, e.y, e.w, bw, bd, brCol));
             borders.add(spawnBoxQuad(a, e.x, e.y + e.h - bw, e.w, bw, bd, brCol));
@@ -1783,7 +1855,7 @@ final class JavaSession {
     private void backdrop(MenuDef m, double d) {
         double w = d * 8, h = d * 5;
         float sx = (float) (w / (5 * TEXT_PX)), sy = (float) (h / (11 * TEXT_PX));
-        Vector origin = center.clone().add(f.clone().multiply(LAYER))           // just behind the menu
+        Vector origin = center.clone().add(f.clone().multiply(gap))           // just behind the menu
                 .subtract(r.clone().multiply(0.5 * TEXT_PX * sx))
                 .subtract(u.clone().multiply(5.5 * TEXT_PX * sy));
         Color col;
@@ -1911,7 +1983,7 @@ final class JavaSession {
                         int dur = fast ? 1 : 2;
                         int op = opacity(es, ms);
                         double alphaFactor = Math.max(0.0, Math.min(1.0, es[Motion.ALPHA] * ms[Motion.ALPHA] / 10000.0));
-                        double hoverZ = (e.hover != null && a.hoverW > 0) ? 0.018 * a.hoverW : 0.0;
+                        double hoverZ = (e.hover != null && a.hoverW > 0) ? 0.018 * near * a.hoverW : 0.0;
                         for (Part p : a.parts) push(p, transform(p, e, es, ms, hoverZ), op, dur, alphaFactor);
                     }
                 }
@@ -2205,7 +2277,7 @@ final class JavaSession {
                 double along = dir.dot(f);
                 if (along < 0.05) { cx = -1; cy = -1; }
                 else {
-                    Vector hit = cam.clone().add(dir.multiply(studio.distance / along));
+                    Vector hit = cam.clone().add(dir.multiply(menuDist / along));
                     Vector rel = hit.subtract(center);
                     cx = rel.dot(r) / s + menu.width / 2.0;
                     cy = menu.height / 2.0 - rel.dot(u) / s;
@@ -2287,7 +2359,7 @@ final class JavaSession {
                 } else {
                     Component txt = Texts.component(plugin.resolveText(player, tip.tooltip));
                     if (tooltipDisplay == null || !tooltipDisplay.isValid()) {
-                        float scale = (float) (sAt((menu.elements.size() + 2) * LAYER) * 0.85 / TEXT_PX);
+                        float scale = (float) (sAt((menu.elements.size() + 2) * gap) * 0.85 / TEXT_PX);
                         Vector pos = tooltipWorldPos();
                         PacketDisplays.setFovLockContext(menu != null && menu.fovLock);
                         try {
@@ -2315,7 +2387,7 @@ final class JavaSession {
         if (tx > maxX - 95) tx = Math.max(minX + 4, cx - 95);
         double ty = cy + 6;
         if (ty > maxY - 40) ty = Math.max(minY + 4, cy - 30);
-        return world(tx, ty, (menu.elements.size() + 2) * LAYER);
+        return world(tx, ty, (menu.elements.size() + 2) * gap);
     }
 
     private void updateTooltipPosition() {

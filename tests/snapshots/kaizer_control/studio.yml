@@ -1,0 +1,28 @@
+# Written by KaizerHUD Studio (GUI Studio) on every export. Do not edit: export again instead.
+# Your own settings go in config.yml.
+namespace: "controlroom"
+font: "controlroom:gui"
+skin-font: "controlroom:kz_skin"
+big-font: "controlroom:big"
+big-font-widths: "5 4 8 10 8 10 8 4 6 6 6 7 4 8 4 10 8 6 8 8 10 8 8 8 8 8 4 4 8 8 8 8 11 8 8 8 8 8 8 8 8 4 8 8 7 11 9 8 8 9 8 8 8 8 8 11 8 8 8 6 10 6 8 8 4 8 8 8 8 8 8 8 8 4 8 8 7 11 9 8 8 9 8 8 8 8 8 11 8 8 8 8 4 8 10"
+dialog-font: "controlroom:dlg"
+dialog-space-font: "controlroom:dlg_sp"
+dialog-text-font: "controlroom:dlg_t"
+pack-version: 1
+pack-signature: "047426170ddcb30b"
+cursor:
+  glyph: "\uE000"
+  glyph-ascent: 7
+  width: 8
+  height: 12
+  hot-x: 0
+  hot-y: 0
+java:
+  camera-lock: true
+  distance: 1.2
+  fill: 0.85
+  sensitivity: 1
+  exit-on-sneak: true
+sounds:
+  click: "minecraft:ui.button.click"
+  hover: "minecraft:block.note_block.hat"

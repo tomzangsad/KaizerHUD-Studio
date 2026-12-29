@@ -13,6 +13,54 @@
 
     const SETS = [
         {
+            id: 'kaizer_season',
+            name: 'Season Express',
+            pages: 3,
+            ownMotion: true,
+            badge: 'Full screen · Java + Bedrock · 3 Pages',
+            desc: 'A season pass as a train: ten blue wagons for everybody, ten golden ones with the ticket. XP comes from mining, fighting, fishing, breeding and trading since the player got on. Variables of the page season_home: rail_season (write 2 for the next season, everybody starts again), rail_name, rail_end (the date of the last stop), rail_price. Needs Vault + economy, EssentialsX (eco give), PlaceholderAPI (Statistic, Vault). Open with /express'
+        },
+        {
+            id: 'kaizer_tavern',
+            name: 'Adventurer\'s Tavern',
+            pages: 5,
+            ownMotion: true,
+            badge: 'Full screen · Java + Bedrock · 5 Pages',
+            desc: 'The first menu of a new player: a warm tavern with six first steps and rewards, the rules in an open book, help (spawn, back, home, a question to the staff) and your links. Name, start command and links are variables of the page tavern_home (tav_server, tav_start, tav_discord …); the rules are texts of the page tavern_rules. Needs Vault + economy, EssentialsX (spawn, back, home, helpop, eco give), PlaceholderAPI (Player, Statistic). Open with /welcome'
+        },
+        {
+            id: 'kaizer_lucky',
+            name: 'Lucky Arcade',
+            pages: 3,
+            ownMotion: true,
+            badge: 'Full screen · Java + Bedrock · Spinning machines · 3 Pages',
+            desc: 'Two machines that really spin, a slot machine and a treasure row, with all chances shown, and a free coin every 20 hours. Game money only. Prices: luck_p1 and luck_p2 of the page lucky_home; prizes and chances are in the crate element of each machine (change the list beside it too). Needs Vault + economy, PlaceholderAPI (Vault). Open with /lucky'
+        },
+        {
+            id: 'kaizer_hero',
+            name: 'Hero Sheet',
+            pages: 3,
+            ownMotion: true,
+            badge: 'Full screen · Java + Bedrock · 3 Pages',
+            desc: 'Your figure on a banner, five ranks with coats of arms, all your numbers, twelve medals with money, and a day of training against yourself. Needs Vault + economy, EssentialsX (eco give), PlaceholderAPI (Player, Statistic, Vault). Open with /hero'
+        },
+        {
+            id: 'kaizer_jukebox',
+            name: 'Record Shop',
+            pages: 1,
+            ownMotion: true,
+            badge: 'Real mouse · Java + Bedrock · 1 Page',
+            desc: 'Fifteen records of the game on an old jukebox, only for the ears of the player, with loudness and stop. The last ones need Minecraft 1.21. Needs nothing else. Open with /jukebox'
+        },
+        {
+            id: 'kaizer_control',
+            name: 'Control Room',
+            pages: 3,
+            ownMotion: true,
+            badge: 'Real mouse · Java + Bedrock · Staff · 3 Pages',
+            desc: 'An old machine with a green screen for your staff: server numbers, time, weather, a message to all; go to, bring, bag, heal, mute, kick and ban with reason and length; vanish, fly, god, game mode. Every button runs as the player, so the permissions of EssentialsX decide. Needs EssentialsX, PlaceholderAPI (Player, Server). Open with /control'
+        },
+        {
             id: 'kaizer_dungeon',
             name: 'Dungeon Gate',
             pages: 6,

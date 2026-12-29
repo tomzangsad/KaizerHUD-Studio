@@ -64,6 +64,7 @@ class Player:
                 c=s.text(arg);assert '{' not in c and '%' not in c,('left over in '+c);m=re.match(r'eco give \S+ (\d+)$',c);s.got+=int(m[1]) if m else 0;did.append(c)
             elif k in('player','message','open'):
                 c=s.text(arg);assert k=='message' or not re.search(r'\{(?!home_|world)',c),('left over in '+c);did.append(k+':'+c)
+                if k=='open' and '?' in c:s.v.update(q.split('=') for q in c.split('?')[1].split('&'))
             else:did.append(a)
         for k,key in gates:
             if k=='cooldown':s.cd[key]=1
@@ -114,7 +115,7 @@ for name in names:
             if n%50==0:pl.money=max(pl.money,money)
             for i in inputs:
                 if pl.v.get(i,'')=='' and rn.random()<.3:pl.v[i]='Alex'
-            if seed!=5 and n%300==299:pl.cd.clear()
+            if seed!=5 and n%100==99:pl.cd.clear()
             seen=[x for x in btn if pl.sees(x[1])];q,e=rn.choice(seen);before=pl.got
             try:r=pl.press(e)
             except Exception as x:err(q,e['name'],type(x).__name__,x);continue

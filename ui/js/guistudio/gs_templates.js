@@ -1391,6 +1391,11 @@
                     g.fillRect(cx, sy, sz, Math.max(1.5, 2 * scale));
                     g.strokeStyle = 'rgba(255,255,255,0.12)';
                     g.strokeRect(cx + 0.5, sy + 0.5, sz - 1, sz - 1);
+                    const rsrc = GS.Items && rewards[ci % rewards.length].item && GS.Items.url(rewards[ci % rewards.length].item);
+                    if (rsrc) {
+                        const img = await new Promise(res => { const im = new Image(); im.onload = () => res(im); im.onerror = () => res(null); im.src = rsrc; });
+                        if (img) g.drawImage(img, cx + sz * 0.15, sy + sz * 0.17, sz * 0.7, sz * 0.7);
+                    }
                 }
                 g.fillStyle = e.pointerColor || '#f43f5e';
                 if (e.spinStyle === 'slot_v') g.fillRect(rx, ry + rh * 0.5 - scale, rw, Math.max(1.5, 2 * scale));

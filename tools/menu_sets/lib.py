@@ -161,3 +161,25 @@ def arrowl(c,x,y,col,w=2.2):c.at(x,y);c.flat([Ln(w,(3,-5),(-2,0),(3,5))],col)
 def cross(c,x,y,col,r=3.6,w=2.2):c.at(x,y);c.flat([Ln(w,(-r,-r),(r,r)),Ln(w,(r,-r),(-r,r))],col)
 def chest(c,x,y,s=1):
     c.at(x,y,s);c.part([Pg((-8,0),(-8,-7),(8,-7),(8,0))],'wood');c.part([Sm((-8,-7),(-7,-12),(7,-12),(8,-7))],'wood',bias=.1);c.part([Pg((-1.6,-9),(1.6,-9),(1.6,-5),(-1.6,-5))],'gold')
+class Kit:
+    """the buttons of one set: p main, s second, d stop, g good, each a ramp of five"""
+    def __init__(k,S,p,s,d='6a1220 a02030 d84040 ff7a60 ffc0a8',g='1c4a20 2f7a30 54b044 8ade64 ccf8a0',ink='#1c1008',light='#fff4dc',shape='r',r=4,dark='ps'):
+        k.S=S;k.R={'p':ramp(p),'s':ramp(s),'d':ramp(d),'g':ramp(g),'x':ramp('3a3a40 54545c 74747e 94949e b8b8c0')};k.ink,k.light,k.shape,k.r,k.dark=ink,light,shape,r,dark
+    def f(k,w,h,t='p',m=0):
+        rm=k.R[t] if isinstance(t,str) else t;c=Cv(w,h);c.at(0,0);r=k.r
+        P=(lambda g,b=0:rr(g,g,w-2*g,h-2*g-b,max(1,r-g))) if k.shape=='r' else (lambda g,b=0:Pg((r+g,g),(w-r-g,g),(w-g,r+g),(w-g,h-r-g-b),(w-r-g,h-g-b),(r+g,h-g-b),(g,h-r-g-b),(g,r+g)))
+        c.flat([P(0)],k.ink);c.flat([P(1)],rm[0]);q=c.flat([P(1,3)],rm[2] if not m else rm[3]);yy=np.mgrid[:h,:w][0];l=q&(yy+dither(h,w)*5>h*.5);c.rgb[l]=rm[1]*.35+rm[2]*.65 if not m else rm[2];t_=q&~np.roll(q,1,0);c.rgb[t_]=rm[4];return c
+    def B(k,n,x,y,w,h,acts,t,sc=1,f='p',vis=(),tip='',grow=False):
+        d=isinstance(f,str) and f in k.dark;return k.S.B(n,k.f(w,h,f),k.f(w,h,f,1),x,y,acts,t,k.ink if d else k.light,sc,vis,tip,grow,shadow=not d)
+    def off(k,n,x,y,w,h,t,sc=.9,vis=()):k.S.I(n,k.f(w,h,'x'),x,y,vis);k.S.T(t,x+2,y+h//2-6,w-4,10,'#dcdce4',sc,'center',True,vis)
+    def close(k,x=452,y=6,n=22):
+        z=[]
+        for m in(0,1):c=k.f(n,n,'d',m);cross(c,n/2,n/2-1,k.light,n*.16);z.append(c)
+        k.S.B('Close',z[0],z[1],x,y,['close'])
+    def back(k,to,x=6,y=6,n=22,f='s'):
+        z=[]
+        for m in(0,1):c=k.f(n,n,f,m);arrowl(c,n/2-.5,n/2-1,k.ink if f in k.dark else k.light);z.append(c)
+        k.S.B('Back',z[0],z[1],x,y,[CK,'open:'+to])
+def put(c,k,x,y):
+    x0,y0=max(0,-x),max(0,-y);h,w=min(k.h,c.h-y),min(k.w,c.w-x);m=k.a[y0:h,x0:w];c.rgb[y+y0:y+h,x+x0:x+w][m]=k.rgb[y0:h,x0:w][m];c.a[y+y0:y+h,x+x0:x+w]|=m
+def solid(w,h,col='#000000'):c=Cv(w,h);c.a[:]=True;c.rgb[:]=hx(col);return c

@@ -13,6 +13,174 @@
 
     const SETS = [
         {
+            id: 'kaizer_alchemy',
+            name: 'Witch\'s Kettle',
+            pages: 2,
+            ownMotion: true,
+            badge: 'Full screen · Java + Bedrock · 2 Pages',
+            desc: 'Eight brews in a bubbling kettle that takes their colour, drunk on the spot, and eighteen ingredients in jars. Needs Vault + economy. Open with /alchemy'
+        },
+        {
+            id: 'kaizer_garden',
+            name: 'Moon Garden',
+            pages: 1,
+            ownMotion: true,
+            badge: 'Full screen · Java + Bedrock · 1 Page',
+            desc: 'Four pots under the moon: plant, water every two hours, pick the flower and sell it. It grows while the player is away. Needs Vault + economy, EssentialsX (eco give). Open with /garden'
+        },
+        {
+            id: 'kaizer_bakery',
+            name: 'Golden Oven',
+            pages: 1,
+            ownMotion: true,
+            badge: 'Full screen · Java + Bedrock · 1 Page',
+            desc: 'A small game inside the menu: press the cookie, buy helpers, sell a thousand cookies up to three times a day. Needs EssentialsX (eco give). Open with /bakery'
+        },
+        {
+            id: 'kaizer_skyclock',
+            name: 'Sky Clock',
+            pages: 1,
+            ownMotion: true,
+            badge: 'Full screen · Java + Bedrock · 1 Page',
+            desc: 'Your own time and weather: the whole picture changes with dawn, day, dusk, night and rain. Needs nothing else. Open with /sky'
+        },
+        {
+            id: 'kaizer_orbit',
+            name: 'Star Dock',
+            pages: 1,
+            ownMotion: true,
+            badge: 'Full screen · Java + Bedrock · 1 Page',
+            desc: 'Six planets as places to go. Where each leads is a variable of the page orbit_home (orb_go_1 = warp survival …); behind a proxy write the command that changes the server. Needs EssentialsX (warp). Open with /orbit'
+        },
+        {
+            id: 'kaizer_ramen',
+            name: 'Ramen Bar',
+            pages: 1,
+            ownMotion: true,
+            badge: 'Real mouse · Java + Bedrock · 1 Page',
+            desc: 'Six bowls that fill you and do something good for some minutes. Needs Vault + economy. Open with /ramen'
+        },
+        {
+            id: 'kaizer_bank',
+            name: 'Iron Bank',
+            pages: 1,
+            ownMotion: true,
+            badge: 'Full screen · Java + Bedrock · 1 Page',
+            desc: 'Savings behind a round door: put in, take out, 1 % interest a day up to $1,000. Needs Vault + economy, EssentialsX (eco give). Open with /bank'
+        },
+        {
+            id: 'kaizer_code',
+            name: 'Pharaoh\'s Gate',
+            pages: 1,
+            ownMotion: true,
+            badge: 'Full screen · Java + Bedrock · 1 Page',
+            desc: 'Gift codes: the player writes a word and the gate opens, each code once for each player. Change the codes in the variables code_1 to code_3 of the page code_home and the rewards in the buttons before you use it. Needs EssentialsX (eco give). Open with /code'
+        },
+        {
+            id: 'kaizer_advent',
+            name: 'Snow Calendar',
+            pages: 1,
+            ownMotion: true,
+            badge: 'Full screen · Java + Bedrock · 1 Page',
+            desc: 'Twenty-four doors in a snowed-in house, one a day, each with its own gift. Needs EssentialsX (eco give). Open with /advent'
+        },
+        {
+            id: 'kaizer_dojo',
+            name: 'Sakura Dojo',
+            pages: 1,
+            ownMotion: true,
+            badge: 'Full screen · Java + Bedrock · 1 Page',
+            desc: 'Six belts for the hours a player spends, and a quiet minute every day that heals and brings XP. Needs EssentialsX (eco give), PlaceholderAPI (Statistic). Open with /dojo'
+        },
+        {
+            id: 'kaizer_pocket',
+            name: 'Pocket Machine',
+            pages: 1,
+            ownMotion: true,
+            badge: 'Real mouse · Java + Bedrock · 1 Page',
+            desc: 'Four switches on a hand console: night eyes, always day, no rain, quiet music. Needs nothing else. Open with /pocket'
+        },
+        {
+            id: 'kaizer_news',
+            name: 'Daily Block',
+            pages: 1,
+            ownMotion: true,
+            badge: 'Real mouse · Java + Bedrock · 1 Page',
+            desc: 'The paper of your server, printed in black dots. Head line, story, adverts and the button are variables of the page news_home (nw_head, nw_l1, nw_go …). Needs PlaceholderAPI (Server). Open with /news'
+        },
+        {
+            id: 'kaizer_library',
+            name: 'Star Library',
+            pages: 1,
+            ownMotion: true,
+            badge: 'Full screen · Java + Bedrock · 1 Page',
+            desc: 'Money into levels and levels into money under a window full of stars. Needs Vault + economy, EssentialsX (eco give), PlaceholderAPI (Player). Open with /library'
+        },
+        {
+            id: 'kaizer_mines',
+            name: 'Deep Lift',
+            pages: 1,
+            ownMotion: true,
+            badge: 'Full screen · Java + Bedrock · 1 Page',
+            desc: 'A cage goes down to five mines, each with its level and its price. The commands are variables of the page lift_home (lift_go_1 = warp mine_1 …). Needs Vault + economy, EssentialsX (warp), PlaceholderAPI (Player). Open with /mines'
+        },
+        {
+            id: 'kaizer_tarot',
+            name: 'Madame Luna',
+            pages: 1,
+            ownMotion: true,
+            badge: 'Full screen · Java + Bedrock · 1 Page',
+            desc: 'Three cards, one a day, six fortunes that come true for a while. Needs nothing else. Open with /tarot'
+        },
+        {
+            id: 'kaizer_voyage',
+            name: 'Salt & Sails',
+            pages: 1,
+            ownMotion: true,
+            badge: 'Full screen · Java + Bedrock · 1 Page',
+            desc: 'Send your ship away for 2, 6 or 12 hours and unload what it brings. Needs Vault + economy, EssentialsX (eco give). Open with /voyage'
+        },
+        {
+            id: 'kaizer_snacks',
+            name: 'Snack-O-Mat',
+            pages: 1,
+            ownMotion: true,
+            badge: 'Real mouse · Java + Bedrock · 1 Page',
+            desc: 'A vending machine with fifteen boxes. Needs Vault + economy. Open with /snacks'
+        },
+        {
+            id: 'kaizer_museum',
+            name: 'Grand Museum',
+            pages: 1,
+            ownMotion: true,
+            badge: 'Full screen · Java + Bedrock · 1 Page',
+            desc: 'Give one of twelve rare things, get paid, and see it stand behind glass with your name. Needs Vault + economy. Open with /museum'
+        },
+        {
+            id: 'kaizer_castle',
+            name: 'Crown & Stone',
+            pages: 1,
+            ownMotion: true,
+            badge: 'Full screen · Java + Bedrock · 1 Page',
+            desc: 'Build from a tent to a royal castle in six steps and collect the tax every day. Needs Vault + economy, EssentialsX (eco give). Open with /castle'
+        },
+        {
+            id: 'kaizer_clinic',
+            name: 'Mint Clinic',
+            pages: 1,
+            ownMotion: true,
+            badge: 'Real mouse · Java + Bedrock · 1 Page',
+            desc: 'Six ways to get well: heal, soup, cleanse, syrup, a shot and a rest. Needs Vault + economy, PlaceholderAPI (Player). Open with /clinic'
+        },
+        {
+            id: 'kaizer_shout',
+            name: 'Town Crier',
+            pages: 1,
+            ownMotion: true,
+            badge: 'Full screen · Java + Bedrock · 1 Page',
+            desc: 'Words of a player for the whole server, in three sizes, every 30 minutes. Needs Vault + economy, EssentialsX (broadcast). Open with /shout'
+        },
+        {
             id: 'kaizer_smith',
             name: 'Blacksmith',
             pages: 3,

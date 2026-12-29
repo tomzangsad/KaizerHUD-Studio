@@ -1,0 +1,21 @@
+kaizer_alchemy|Witch\'s Kettle|2|F|Eight brews in a bubbling kettle that takes their colour, drunk on the spot, and eighteen ingredients in jars.|Vault + economy|/alchemy
+kaizer_garden|Moon Garden|1|F|Four pots under the moon: plant, water every two hours, pick the flower and sell it. It grows while the player is away.|Vault + economy, EssentialsX (eco give)|/garden
+kaizer_bakery|Golden Oven|1|F|A small game inside the menu: press the cookie, buy helpers, sell a thousand cookies up to three times a day.|EssentialsX (eco give)|/bakery
+kaizer_skyclock|Sky Clock|1|F|Your own time and weather: the whole picture changes with dawn, day, dusk, night and rain.|nothing else|/sky
+kaizer_orbit|Star Dock|1|F|Six planets as places to go. Where each leads is a variable of the page orbit_home (orb_go_1 = warp survival …); behind a proxy write the command that changes the server.|EssentialsX (warp)|/orbit
+kaizer_ramen|Ramen Bar|1|M|Six bowls that fill you and do something good for some minutes.|Vault + economy|/ramen
+kaizer_bank|Iron Bank|1|F|Savings behind a round door: put in, take out, 1 % interest a day up to $1,000.|Vault + economy, EssentialsX (eco give)|/bank
+kaizer_code|Pharaoh\'s Gate|1|F|Gift codes: the player writes a word and the gate opens, each code once for each player. Change the codes in the variables code_1 to code_3 of the page code_home and the rewards in the buttons before you use it.|EssentialsX (eco give)|/code
+kaizer_advent|Snow Calendar|1|F|Twenty-four doors in a snowed-in house, one a day, each with its own gift.|EssentialsX (eco give)|/advent
+kaizer_dojo|Sakura Dojo|1|F|Six belts for the hours a player spends, and a quiet minute every day that heals and brings XP.|EssentialsX (eco give), PlaceholderAPI (Statistic)|/dojo
+kaizer_pocket|Pocket Machine|1|M|Four switches on a hand console: night eyes, always day, no rain, quiet music.|nothing else|/pocket
+kaizer_news|Daily Block|1|M|The paper of your server, printed in black dots. Head line, story, adverts and the button are variables of the page news_home (nw_head, nw_l1, nw_go …).|PlaceholderAPI (Server)|/news
+kaizer_library|Star Library|1|F|Money into levels and levels into money under a window full of stars.|Vault + economy, EssentialsX (eco give), PlaceholderAPI (Player)|/library
+kaizer_mines|Deep Lift|1|F|A cage goes down to five mines, each with its level and its price. The commands are variables of the page lift_home (lift_go_1 = warp mine_1 …).|Vault + economy, EssentialsX (warp), PlaceholderAPI (Player)|/mines
+kaizer_tarot|Madame Luna|1|F|Three cards, one a day, six fortunes that come true for a while.|nothing else|/tarot
+kaizer_voyage|Salt & Sails|1|F|Send your ship away for 2, 6 or 12 hours and unload what it brings.|Vault + economy, EssentialsX (eco give)|/voyage
+kaizer_snacks|Snack-O-Mat|1|M|A vending machine with fifteen boxes.|Vault + economy|/snacks
+kaizer_museum|Grand Museum|1|F|Give one of twelve rare things, get paid, and see it stand behind glass with your name.|Vault + economy|/museum
+kaizer_castle|Crown & Stone|1|F|Build from a tent to a royal castle in six steps and collect the tax every day.|Vault + economy, EssentialsX (eco give)|/castle
+kaizer_clinic|Mint Clinic|1|M|Six ways to get well: heal, soup, cleanse, syrup, a shot and a rest.|Vault + economy, PlaceholderAPI (Player)|/clinic
+kaizer_shout|Town Crier|1|F|Words of a player for the whole server, in three sizes, every 30 minutes.|Vault + economy, EssentialsX (broadcast)|/shout

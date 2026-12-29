@@ -216,6 +216,14 @@
     clone.style.height = `${h}px`;
     clone.style.aspectRatio = 'auto';
     clone.style.setProperty('--dlg-scale', '1');
+    // a copied canvas is empty: a dialogue with its own layout is drawn on one
+    const from = stage.querySelectorAll('canvas');
+    clone.querySelectorAll('canvas').forEach((c, i) => {
+      const img = document.createElement('img');
+      img.src = from[i].toDataURL('image/png');
+      img.setAttribute('style', 'position:absolute;inset:0;width:880px;height:495px;image-rendering:pixelated');
+      c.replaceWith(img);
+    });
     const cssText = collectCssText();
     const varStyle = rootVarStyle();
     const serialized = new XMLSerializer().serializeToString(clone);
@@ -273,6 +281,7 @@
       reply: normText(a.reply),
       sound: String(a.sound || 'ui.button.click;0.6;1.2'),
       actions: normText(a.actions),
+      ...(a.icon ? { icon: String(a.icon) } : {}),
     };
   }
 
@@ -361,7 +370,17 @@
     }
 
     if (method === 'dlg.get_project') {
-      return { _id: S.docPid(), name: S.projectName(), data: S.getProject() };
+      const data = S.getProject();
+      delete data.layoutBuild;   // finished pictures: only the exporter needs them
+      return { _id: S.docPid(), name: S.projectName(), data };
+    }
+
+    if (method === 'dlg.export_data') return { data: await S.exportData() };
+
+    if (method === 'dlg.set_layout') {
+      const r = await S.setLayout({ preset: params.preset, pieces: params.pieces, off: params.off === true, keepColors: params.keepColors === true });
+      notify(r.layout ? `Layout: ${r.layout.preset}` : 'Back to the fixed box');
+      return r;
     }
 
     if (method === 'dlg.list_projects') {

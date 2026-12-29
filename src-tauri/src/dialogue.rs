@@ -11,6 +11,7 @@
 //!     * `KaizerDialogue_<ns>_java_pack.zip` (Java resource pack with negative-space font,
 //!       bitmap overlays, and shifted ASCII line fonts)
 
+use crate::dialogue_layout::{ui_color, wants_layout, LayoutBuild};
 use base64::Engine;
 use image::{ImageBuffer, Rgba, RgbaImage};
 use indexmap::IndexMap;
@@ -51,6 +52,7 @@ pub struct ThemeInfo {
     pub answer_preview: String,
     pub answer_box_preview: String,
     pub hand_preview: String,
+    pub avatar_preview: String,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -85,6 +87,8 @@ struct DlgSkin {
     theme: bool,
     /// own NPC avatar
     avatar: bool,
+    /// arranged freely (dialogue_layout.rs): the slot holds the whole dialogue
+    layout: bool,
 }
 
 impl DlgSkin {
@@ -336,7 +340,7 @@ fn lerp_u8(a: u8, b: u8, t: f32) -> u8 {
         .clamp(0.0, 255.0) as u8
 }
 
-fn encode_png(img: &RgbaImage) -> Result<Vec<u8>, String> {
+pub(crate) fn encode_png(img: &RgbaImage) -> Result<Vec<u8>, String> {
     let mut out = Vec::new();
     let enc = image::codecs::png::PngEncoder::new(&mut out);
     image::ImageEncoder::write_image(
@@ -653,7 +657,7 @@ fn generate_theme_assets(theme_id: &str) -> Result<ThemeAssets, String> {
     })
 }
 
-fn decode_data_url_png(raw: &str) -> Option<Vec<u8>> {
+pub(crate) fn decode_data_url_png(raw: &str) -> Option<Vec<u8>> {
     let s = raw.trim();
     if s.is_empty() {
         return None;
@@ -727,10 +731,15 @@ fn build_java_ascii_sheet() -> Result<Vec<u8>, String> {
 /// Keeps pixel scale 1:1 (height=64 / cell=64) while allowing high ascents (up to +64) above the
 /// ActionBar baseline for the floating above-right Answer Box without violating MC's ascent <= height rule.
 fn build_java_ascii_tall_sheet() -> Result<Vec<u8>, String> {
+    build_java_ascii_cells(64)
+}
+
+/// The letters in cells `cell` px high (6 rows), each at the top of its cell.
+pub(crate) fn build_java_ascii_cells(cell: u32) -> Result<Vec<u8>, String> {
     let atlas = image::load_from_memory(BASE_ATLAS_PNG)
         .map_err(|e| format!("Failed to decode base font atlas: {}", e))?
         .to_rgba8();
-    let mut sheet = ImageBuffer::from_pixel(128, 384, Rgba([0, 0, 0, 0]));
+    let mut sheet = ImageBuffer::from_pixel(128, 6 * cell, Rgba([0, 0, 0, 0]));
     for code in 0x21u32..=0x7Eu32 {
         let src_idx = (code - 0x21) as u32;
         let scol = (src_idx % 16) * 16;
@@ -738,7 +747,7 @@ fn build_java_ascii_tall_sheet() -> Result<Vec<u8>, String> {
 
         let dst_idx = code - 0x20;
         let dcol = (dst_idx % 16) * 8;
-        let drow = (dst_idx / 16) * 64;
+        let drow = (dst_idx / 16) * cell;
         for y in 0..8u32 {
             for x in 0..8u32 {
                 let px = atlas.get_pixel(scol + x * 2, srow + y * 2);
@@ -751,7 +760,7 @@ fn build_java_ascii_tall_sheet() -> Result<Vec<u8>, String> {
     encode_png(&sheet)
 }
 
-fn build_java_space_provider() -> Value {
+pub(crate) fn build_java_space_provider() -> Value {
     // Powers-of-two negative & positive advance spaces in PUA U+E100..U+E11F
     let mut advances = Map::new();
     let offsets: &[(u32, i32)] = &[
@@ -781,7 +790,7 @@ fn build_java_tall_line_font_json(ns: &str, ascent: i32) -> Value {
     build_java_sheet_font_json(ns, "ascii_tall.png", ascent, 64)
 }
 
-fn build_java_sheet_font_json(ns: &str, file_name: &str, ascent: i32, height: i32) -> Value {
+pub(crate) fn build_java_sheet_font_json(ns: &str, file_name: &str, ascent: i32, height: i32) -> Value {
     let mut rows: Vec<String> = Vec::with_capacity(6);
     for r in 0..6u32 {
         let mut s = String::with_capacity(16);
@@ -814,7 +823,7 @@ fn build_java_sheet_font_json(ns: &str, file_name: &str, ascent: i32, height: i3
 }
 
 /// `(not ((#kzdlg_raw - '<tag>') = #kzdlg_raw))` visibility binding of the HUD dialogue box
-fn hud_tag_bindings(tag: &str) -> Value {
+pub(crate) fn hud_tag_bindings(tag: &str) -> Value {
     json!([{
         "binding_type": "view",
         "binding_condition": "always",
@@ -823,7 +832,58 @@ fn hud_tag_bindings(tag: &str) -> Value {
     }])
 }
 
-fn build_bedrock_hud_screen_json(theme_ids: &[String], avatar_ids: &[String], skins: &[DlgSkin]) -> Value {
+/// A dark gradient from the bottom edge up, over the whole screen. A phone keeps its UI away from the rounded corners
+/// (the "safe area"), so it reaches out on both sides and its last row goes on below the UI.
+pub(crate) fn wide_backdrop(texture: &str, size: [u32; 2], height: Value, shown: Option<(Value, Value)>) -> Vec<Value> {
+    let mut main = json!({
+        "type": "image", "texture": texture, "keep_ratio": false, "layer": 1,
+        "anchor_from": "bottom_middle", "anchor_to": "bottom_middle", "size": ["130%", height]
+    });
+    let mut foot = json!({
+        "type": "image", "texture": texture, "keep_ratio": false, "layer": 1,
+        "uv": [0, size[1].saturating_sub(1)], "uv_size": [size[0], 1],
+        "anchor_from": "bottom_middle", "anchor_to": "top_middle", "size": ["130%", 60]
+    });
+    if let Some((bag, bindings)) = shown {
+        for v in [&mut main, &mut foot] {
+            if !bag.is_null() {
+                v["property_bag"] = bag.clone();
+            }
+            v["bindings"] = bindings.clone();
+        }
+    }
+    vec![json!({ "shade": main }), json!({ "foot": foot })]
+}
+
+/// Every dialogue picture named in a piece of JSON UI
+fn dialogue_textures(v: &Value, out: &mut Vec<String>) {
+    match v {
+        Value::Object(m) => {
+            if let Some(t) = m.get("texture").and_then(|t| t.as_str()) {
+                if t.starts_with("textures/kzdlg/") && !out.iter().any(|x| x == t) {
+                    out.push(t.to_string());
+                }
+            }
+            m.values().for_each(|x| dialogue_textures(x, out));
+        }
+        Value::Array(a) => a.iter().for_each(|x| dialogue_textures(x, out)),
+        _ => {}
+    }
+}
+
+/// Keeps pictures loaded: every ActionBar message builds the dialogue anew, and while a text is typed out that is
+/// too often for a phone to load them, so the text stood there without its box. One pixel each, too faint to see.
+fn preload_panel(textures: &[String]) -> Value {
+    if textures.is_empty() {
+        return form_branch_stub();
+    }
+    let c: Vec<Value> = textures.iter().enumerate().map(|(i, t)| json!({
+        format!("t{}", i): { "type": "image", "texture": t, "size": [1, 1], "alpha": 0.004 }
+    })).collect();
+    json!({ "type": "panel", "size": [1, 1], "anchor_from": "top_left", "anchor_to": "top_left", "controls": c })
+}
+
+fn build_bedrock_hud_screen_json(theme_ids: &[String], avatar_ids: &[String], skins: &[DlgSkin], layouts: &[(usize, Value)]) -> Value {
     // Hook inside `hud_actionbar_text` (created ONLY by `hud_actionbar_text_factory` when an ActionBar
     // is active, with `$actionbar_text` bound into each control's `property_bag.#kzdlg_raw`):
     // - When idle (no ActionBar), `hud_actionbar_text` does not exist => dialogue box is 100% invisible!
@@ -903,6 +963,7 @@ fn build_bedrock_hud_screen_json(theme_ids: &[String], avatar_ids: &[String], sk
     }
 
     // skin slots: every slot listed (real in the pack that owns it, a stub elsewhere)
+    let mut free_controls: Vec<Value> = Vec::new();
     let mut slot_elems: Vec<(String, Value)> = Vec::new();
     for s in 0..SKIN_SLOTS {
         let own = skins.iter().find(|k| k.slot == s);
@@ -937,6 +998,10 @@ fn build_bedrock_hud_screen_json(theme_ids: &[String], avatar_ids: &[String], sk
         bg_controls.push(json!({ format!("kzdlg_hud_skin_bg_{s}@hud.kzdlg_hud_skin_bg_{s}", s = s): {} }));
         portrait_frame_controls.push(json!({ format!("kzdlg_hud_skin_pf_{s}@hud.kzdlg_hud_skin_pf_{s}", s = s): {} }));
         portrait_frame_controls.push(json!({ format!("kzdlg_hud_skin_av_{s}@hud.kzdlg_hud_skin_av_{s}", s = s): {} }));
+        // a dialogue arranged freely: everything it shows, on the whole screen
+        let free = layouts.iter().find(|(x, _)| *x == s).map(|(_, v)| v.clone());
+        slot_elems.push((format!("kzdlg_hud_skin_free_{}", s), free.unwrap_or_else(form_branch_stub)));
+        free_controls.push(json!({ format!("kzdlg_hud_skin_free_{s}@hud.kzdlg_hud_skin_free_{s}", s = s): {} }));
     }
 
     let mut nameplate_controls: Vec<Value> = Vec::new();
@@ -1029,6 +1094,14 @@ fn build_bedrock_hud_screen_json(theme_ids: &[String], avatar_ids: &[String], sk
         "offset": [0, -34],
         "size": [236, 74],
         "layer": 2,
+        "property_bag": { "#kzdlg_raw": "$actionbar_text" },
+        // a dialogue with a layout of its own ("L1") draws everything itself
+        "bindings": [{
+            "binding_type": "view",
+            "binding_condition": "always",
+            "source_property_name": "((#kzdlg_raw - 'L1|a') = #kzdlg_raw)",
+            "target_property_name": "#visible"
+        }],
         "controls": [
             {
                 "box_bg": {
@@ -1050,7 +1123,7 @@ fn build_bedrock_hud_screen_json(theme_ids: &[String], avatar_ids: &[String], sk
                         {
                             "binding_type": "view",
                             "binding_condition": "always",
-                            "source_property_name": "((not ((#kzdlg_raw - 'f1') = #kzdlg_raw)) or (not ((#kzdlg_raw - 'f2') = #kzdlg_raw)))",
+                            "source_property_name": "((not ((#kzdlg_raw - 'f1|a') = #kzdlg_raw)) or (not ((#kzdlg_raw - 'f2|a') = #kzdlg_raw)))",
                             "target_property_name": "#visible"
                         }
                     ],
@@ -1094,10 +1167,20 @@ fn build_bedrock_hud_screen_json(theme_ids: &[String], avatar_ids: &[String], sk
         ]
     });
 
+    let fog = wide_backdrop("textures/kzdlg/fog", [64, 64], json!("55%"), Some((
+        json!({ "#kzdlg_raw": "$actionbar_text" }),
+        json!([{
+            "binding_type": "view",
+            "binding_condition": "always",
+            "source_property_name": "((not ((#kzdlg_raw - 'f1|a') = #kzdlg_raw)) or (not ((#kzdlg_raw - 'f3|a') = #kzdlg_raw)))",
+            "target_property_name": "#visible"
+        }]),
+    )));
+    // in front of the HUD: HUD Studio puts its pieces on layer 101 (menus drawn on the HUD go up to 378)
     let kz_dialogue_hud = json!({
         "type": "panel",
         "size": ["100%", "100%"],
-        "layer": 40,
+        "layer": 240,
         "property_bag": { "#kzdlg_raw": "$actionbar_text" },
         "bindings": [
             {
@@ -1108,26 +1191,9 @@ fn build_bedrock_hud_screen_json(theme_ids: &[String], avatar_ids: &[String], sk
             }
         ],
         "controls": [
-            {
-                "fog_vignette": {
-                    "type": "image",
-                    "texture": "textures/kzdlg/fog",
-                    "anchor_from": "bottom_middle",
-                    "anchor_to": "bottom_middle",
-                    "size": ["100%", "55%"],
-                    "layer": 1,
-                    "property_bag": { "#kzdlg_raw": "$actionbar_text" },
-                    "bindings": [
-                        {
-                            "binding_type": "view",
-                            "binding_condition": "always",
-                            "source_property_name": "((not ((#kzdlg_raw - 'f1') = #kzdlg_raw)) or (not ((#kzdlg_raw - 'f3') = #kzdlg_raw)))",
-                            "target_property_name": "#visible"
-                        }
-                    ]
-                }
-            },
-            { "box_root": box_root }
+            { "fog_vignette": { "type": "panel", "size": ["100%", "100%"], "layer": 1, "controls": fog } },
+            { "box_root": box_root },
+            { "free_root": { "type": "panel", "size": ["100%", "100%"], "layer": 3, "controls": free_controls } }
         ]
     });
 
@@ -1150,15 +1216,30 @@ fn build_bedrock_hud_screen_json(theme_ids: &[String], avatar_ids: &[String], sk
         },
         "kz_dialogue_hud": kz_dialogue_hud
     });
+    let mut builtin = Vec::new();
+    dialogue_textures(&out, &mut builtin);
+    let mut preload = vec![json!({ "builtin": preload_panel(&builtin) })];
+    for s in 0..SKIN_SLOTS {
+        let mut own = Vec::new();
+        let end = format!("_{}", s);
+        slot_elems.iter().filter(|(k, _)| k.ends_with(&end)).for_each(|(_, v)| dialogue_textures(v, &mut own));
+        slot_elems.push((format!("kzdlg_hud_skin_pre_{}", s), preload_panel(&own)));
+        preload.push(json!({ format!("kzdlg_hud_skin_pre_{s}@hud.kzdlg_hud_skin_pre_{s}", s = s): {} }));
+    }
     if let Some(m) = out.as_object_mut() {
         for (k, v) in slot_elems {
             m.insert(k, v);
         }
+        m.insert("kzdlg_preload".into(), json!({ "type": "panel", "size": ["100%", "100%"], "layer": 0, "controls": preload }));
+        // added to the list of the other packs (HUD Studio adds its own piece the same way)
+        m.insert("root_panel".into(), json!({ "modifications": [{
+            "array_name": "controls", "operation": "insert_front", "value": [{ "kzdlg_preload@hud.kzdlg_preload": {} }]
+        }] }));
     }
     out
 }
 
-fn build_bedrock_server_form_json(theme_ids: &[String], avatar_ids: &[String], skins: &[DlgSkin]) -> Value {
+fn build_bedrock_server_form_json(theme_ids: &[String], avatar_ids: &[String], skins: &[DlgSkin], layouts: &[(usize, Value, Value)]) -> Value {
     // Hybrid Choice Screen (true full-screen transparent RPG bottom form, matching HUD box 1:1):
     // Triggered when SimpleForm title starts with "kzdlg|" (e.g., "kzdlg|00|a00|The King", 13-byte prefix).
     // Routed through the shared KaizerHUD form router (`kz_form_router.json`): `kz_dlg_forms` holds this
@@ -1260,6 +1341,7 @@ fn build_bedrock_server_form_json(theme_ids: &[String], avatar_ids: &[String], s
     }
 
     // skin slots (same scheme as the HUD box): every slot listed, real only for this pack's skins
+    let mut free_controls: Vec<Value> = Vec::new();
     let mut slot_elems: Vec<(String, Value)> = Vec::new();
     for s in 0..SKIN_SLOTS {
         let own = skins.iter().find(|k| k.slot == s);
@@ -1307,6 +1389,13 @@ fn build_bedrock_server_form_json(theme_ids: &[String], avatar_ids: &[String], s
         np_controls.push(r("kzdlg_sf_skin_np"));
         ans_box_bg.push(r("kzdlg_sf_skin_abox"));
         hand_controls.push(r("kzdlg_sf_skin_hand"));
+        // a dialogue arranged freely; its button has a size of its own, so only the pack that owns it defines one
+        let free = layouts.iter().find(|(x, _, _)| *x == s);
+        slot_elems.push((format!("kzdlg_sf_skin_free_{}", s), free.map(|(_, p, _)| p.clone()).unwrap_or_else(form_branch_stub)));
+        if let Some((_, _, btn)) = free {
+            slot_elems.push((format!("kzdlg_sf_skin_btn_{}", s), btn.clone()));
+        }
+        free_controls.push(r("kzdlg_sf_skin_free"));
     }
 
     np_controls.push(json!({
@@ -1411,6 +1500,12 @@ fn build_bedrock_server_form_json(theme_ids: &[String], avatar_ids: &[String], s
         ]
     });
 
+    // "kzdlg|60|L..": a dialogue with a layout of its own, which draws everything itself
+    let fixed_box = json!([
+        { "binding_name": "#title_text" },
+        { "binding_type": "view", "source_property_name": "((#title_text - '|L') = #title_text)", "target_property_name": "#visible" }
+    ]);
+    let fog = wide_backdrop("textures/kzdlg/fog", [64, 64], json!("55%"), Some((Value::Null, fixed_box.clone())));
     let kz_dialogue_form = json!({
         "type": "panel",
         "size": ["100%", "100%"],
@@ -1426,19 +1521,12 @@ fn build_bedrock_server_form_json(theme_ids: &[String], avatar_ids: &[String], s
             }
         ],
         "controls": [
-            {
-                "fog_vignette": {
-                    "type": "image",
-                    "texture": "textures/kzdlg/fog",
-                    "anchor_from": "bottom_middle",
-                    "anchor_to": "bottom_middle",
-                    "size": ["100%", "55%"],
-                    "layer": 1
-                }
-            },
+            { "fog_vignette": { "type": "panel", "size": ["100%", "100%"], "layer": 1, "controls": fog } },
+            { "free_root": { "type": "panel", "size": ["100%", "100%"], "layer": 3, "controls": free_controls } },
             {
                 "dlg_container": {
                     "type": "panel",
+                    "bindings": fixed_box,
                     "anchor_from": "bottom_middle",
                     "anchor_to": "bottom_middle",
                     "offset": [0, -26],
@@ -1575,7 +1663,7 @@ fn yaml_quote(s: &str) -> String {
     format!("\"{}\"", escaped)
 }
 
-fn dialogue_project_to_yml(project: &Value, ns: &str, skin: Option<&DlgSkin>) -> String {
+fn dialogue_project_to_yml(project: &Value, ns: &str, skin: Option<&DlgSkin>, layout: Option<(&LayoutBuild, &str)>) -> String {
     let id = safe_id(
         project.get("id").and_then(|v| v.as_str()).unwrap_or("dialogue_1"),
         "dialogue_1",
@@ -1678,11 +1766,11 @@ fn dialogue_project_to_yml(project: &Value, ns: &str, skin: Option<&DlgSkin>) ->
     // Bedrock box / avatar picked by index (built-in theme, or 60 + skin slot for the dialogue's own pictures);
     // Java: the dialogue's own pictures are a font of their own, so dialogues never overwrite each other
     let avatar_builtin = BUILTIN_THEMES.iter().position(|&t| t == avatar_id).unwrap_or(theme_index);
-    let bedrock_theme = skin.filter(|k| k.theme).map(|k| k.index()).unwrap_or(theme_index);
+    let bedrock_theme = skin.filter(|k| k.theme || k.layout).map(|k| k.index()).unwrap_or(theme_index);
     let bedrock_avatar = skin.filter(|k| k.avatar).map(|k| k.index()).unwrap_or(avatar_builtin);
     y.push_str(&format!("bedrock-theme-index: {}\n", bedrock_theme));
     y.push_str(&format!("bedrock-avatar-index: {}\n", bedrock_avatar));
-    if let Some(k) = skin {
+    if let Some(k) = skin.filter(|k| !k.layout) {
         y.push_str(&format!("java-skin-font: {}\n", yaml_quote(&format!("{}:skin_{}", ns, k.dlg_id))));
     }
     y.push_str("settings:\n");
@@ -1705,6 +1793,9 @@ fn dialogue_project_to_yml(project: &Value, ns: &str, skin: Option<&DlgSkin>) ->
     y.push_str(&format!("  dialogue: {}\n", yaml_quote(col_dialogue)));
     y.push_str(&format!("  answer: {}\n", yaml_quote(col_answer)));
     y.push_str(&format!("  selected: {}\n", yaml_quote(col_selected)));
+    if let Some((_, section)) = layout {
+        y.push_str(section);
+    }
     y.push_str("pages:\n");
 
     if let Some(pages) = project.get("pages").and_then(|v| v.as_array()) {
@@ -1765,6 +1856,10 @@ fn dialogue_project_to_yml(project: &Value, ns: &str, skin: Option<&DlgSkin>) ->
                         let text = ans.get("text").and_then(|v| v.as_str()).unwrap_or("Continue");
                         y.push_str(&format!("      {}:\n", yaml_quote(&aid)));
                         y.push_str(&format!("        text: {}\n", yaml_quote(text)));
+                        let icon = layout.map(|(l, _)| l.icon_of(ans)).unwrap_or("");
+                        if !icon.is_empty() {
+                            y.push_str(&format!("        icon: {}\n", yaml_quote(icon)));
+                        }
                         let agoto = ans.get("goto").and_then(|v| v.as_str()).unwrap_or("");
                         if !agoto.is_empty() {
                             y.push_str(&format!("        goto: {}\n", yaml_quote(agoto)));
@@ -1880,7 +1975,7 @@ pub fn dialogue_bundle_problems(projects: &[&Value]) -> Vec<String> {
         }
         ids.push(id.clone());
         let pics = CustomPics::of(p);
-        if pics.theme() || pics.avatar.is_some() {
+        if pics.theme() || pics.avatar.is_some() || wants_layout(p) {
             let s = skin_slot_of(p, &id);
             if let Some((_, other)) = slots.iter().find(|(x, _)| *x == s) {
                 out.push(format!(
@@ -1914,18 +2009,22 @@ pub fn build_dialogue_bundle_zip(payload: &DialogueExportPayload) -> Result<Vec<
         theme: String,
         pics: CustomPics,
         skin: Option<DlgSkin>,
+        layout: Option<LayoutBuild>,
     }
     let mut items: Vec<Item> = Vec::new();
     for p in &projects {
         let id = dialogue_id_of(p);
         let theme = safe_id(p.get("theme").and_then(|v| v.as_str()).unwrap_or("royal_kingdom"), "royal_kingdom");
         let pics = CustomPics::of(p);
-        let skin = if pics.theme() || pics.avatar.is_some() {
-            Some(DlgSkin { slot: skin_slot_of(p, &id), dlg_id: id.clone(), theme: pics.theme(), avatar: pics.avatar.is_some() })
+        let layout = LayoutBuild::of(p, &id)?;
+        let skin = if layout.is_some() {
+            Some(DlgSkin { slot: skin_slot_of(p, &id), dlg_id: id.clone(), theme: false, avatar: false, layout: true })
+        } else if pics.theme() || pics.avatar.is_some() {
+            Some(DlgSkin { slot: skin_slot_of(p, &id), dlg_id: id.clone(), theme: pics.theme(), avatar: pics.avatar.is_some(), layout: false })
         } else {
             None
         };
-        items.push(Item { project: p, id, theme, pics, skin });
+        items.push(Item { project: p, id, theme, pics, skin, layout });
     }
     let skins: Vec<DlgSkin> = items.iter().filter_map(|i| i.skin.clone()).collect();
 
@@ -2029,7 +2128,7 @@ pub fn build_dialogue_bundle_zip(payload: &DialogueExportPayload) -> Result<Vec<
 
     // each dialogue's own pictures: the base theme with the custom parts swapped in, in paths of its own
     for it in &items {
-        let Some(skin) = &it.skin else { continue };
+        let Some(skin) = it.skin.as_ref().filter(|k| !k.layout) else { continue };
         let mut a = generate_theme_assets(&it.theme)?;
         if let Some(ref b) = it.pics.dialogue_bg { a.dialogue_bg = b.clone(); }
         if let Some(ref b) = it.pics.portrait_frame { a.portrait_frame = b.clone(); }
@@ -2074,6 +2173,28 @@ pub fn build_dialogue_bundle_zip(payload: &DialogueExportPayload) -> Result<Vec<
         );
     }
 
+    // dialogues arranged freely: their own fonts, pictures and Bedrock elements
+    let mut layout_yml: IndexMap<String, String> = IndexMap::new();
+    let mut hud_layouts: Vec<(usize, Value)> = Vec::new();
+    let mut form_layouts: Vec<(usize, Value, Value)> = Vec::new();
+    for it in &items {
+        let (Some(l), Some(skin)) = (&it.layout, &it.skin) else { continue };
+        layout_yml.insert(it.id.clone(), l.java(&ns, &it.id, &mut java_pack)?);
+        for (path, data) in l.bedrock_files(&it.id)? {
+            bed.insert(path, data);
+        }
+        let pal = palette_for(&it.theme);
+        let color = |key: &str, fallback: &str| {
+            ui_color(it.project.get("colors").and_then(|c| c.get(key)).and_then(|v| v.as_str()).unwrap_or(fallback))
+        };
+        hud_layouts.push((skin.slot, l.bedrock_hud(&it.id, skin.index())));
+        let (panel, btn) = l.bedrock_form(
+            &it.id, skin.index(), &format!("kzdlg_sf_skin_btn_{}", skin.slot),
+            color("answer", pal.text_color), color("selected", pal.accent),
+        );
+        form_layouts.push((skin.slot, panel, btn));
+    }
+
     if let Some(ref fog_png) = shared_fog {
         bed.insert("textures/kzdlg/fog.png".into(), fog_png.clone());
         java_pack.insert(format!("assets/{}/textures/dialogue/fog.png", ns), fog_png.clone());
@@ -2088,12 +2209,12 @@ pub fn build_dialogue_bundle_zip(payload: &DialogueExportPayload) -> Result<Vec<
 
     bed.insert(
         "ui/hud_screen.json".into(),
-        serde_json::to_vec_pretty(&build_bedrock_hud_screen_json(&theme_ids, &avatar_ids, &skins))
+        serde_json::to_vec_pretty(&build_bedrock_hud_screen_json(&theme_ids, &avatar_ids, &skins, &hud_layouts))
             .map_err(|e| e.to_string())?,
     );
     bed.insert(
         "ui/server_form.json".into(),
-        serde_json::to_vec_pretty(&build_bedrock_server_form_json(&theme_ids, &avatar_ids, &skins))
+        serde_json::to_vec_pretty(&build_bedrock_server_form_json(&theme_ids, &avatar_ids, &skins, &form_layouts))
             .map_err(|e| e.to_string())?,
     );
 
@@ -2146,7 +2267,7 @@ pub fn build_dialogue_bundle_zip(payload: &DialogueExportPayload) -> Result<Vec<
     for it in &items {
         bundle.insert(
             format!("plugins/KaizerCore/dialogues/{}.yml", it.id),
-            dialogue_project_to_yml(it.project, &ns, it.skin.as_ref()).into_bytes(),
+            dialogue_project_to_yml(it.project, &ns, it.skin.as_ref(), it.layout.as_ref().zip(layout_yml.get(&it.id).map(|s| s.as_str()))).into_bytes(),
         );
         yml_lines.push_str(&format!("         plugins/KaizerCore/dialogues/{}.yml\r\n", it.id));
         cmd_lines.push_str(&format!("           /kcore dlg start {} [page] [player]\r\n", it.id));
@@ -2459,6 +2580,7 @@ pub fn dialogue_list_themes() -> Result<Vec<ThemeInfo>, String> {
             answer_preview: b64(&assets.answer_bg),
             answer_box_preview: b64(&assets.answer_box),
             hand_preview: b64(&assets.pointer_hand),
+            avatar_preview: b64(&assets.default_avatar),
         });
     }
     Ok(out)
@@ -2820,15 +2942,22 @@ mod tests {
         assert!(shared["kz_form_router"].to_string().contains("kzdlg|") && shared["kz_form_router"].to_string().contains("kz:"));
 
         // HUD + DLG coexistence: DLG's hud_screen.json only touches the actionbar, never the elements
-        // the HUD Studio pack owns (root_panel modifications, hud_title_text, kz_* stores)
+        // the HUD Studio pack owns (hud_title_text, kz_* stores); to root_panel it only adds its preloaded pictures
+        assert_eq!(hud_json["root_panel"].as_object().unwrap().len(), 1);
+        assert_eq!(hud_json["root_panel"]["modifications"][0]["operation"], "insert_front");
+        let kept = hud_json["kzdlg_preload"].to_string();
+        for t in ["textures/kzdlg/fog", "/dialogue_bg", "/nameplate", "textures/kzdlg/avatars/"] {
+            assert!(kept.contains(t), "{} is not kept loaded", t);
+        }
         let hud_keys: Vec<&String> = hud_json.as_object().unwrap().keys().collect();
         for k in &hud_keys {
             assert!(
-                ["namespace", "hud_actionbar_text_area", "hud_actionbar_text", "kz_dialogue_hud"].contains(&k.as_str())
+                ["namespace", "hud_actionbar_text_area", "hud_actionbar_text", "kz_dialogue_hud", "kzdlg_preload", "root_panel"].contains(&k.as_str())
                     || k.starts_with("kzdlg_hud_skin_"),
                 "DLG hud_screen.json defines unexpected element {}", k
             );
         }
+        assert_eq!(hud_json["kzdlg_hud_skin_free_0"], form_branch_stub());
         // no own pictures: every skin slot is only a stub, and no skin font / skin textures are written
         for s in 0..SKIN_SLOTS {
             assert_eq!(hud_json[&format!("kzdlg_hud_skin_bg_{}", s)], form_branch_stub());
@@ -2869,6 +2998,179 @@ mod tests {
             out.insert(f.name().to_string(), b);
         }
         out
+    }
+
+    /// KaizerConverter ships this pack's layout and built-in pictures (`dialogue_base.zip`) and puts the
+    /// LuxDialogues pictures in the skin slots. Slot 0 belongs to the sample skin `kzslot0`, which shows
+    /// the plugin what a filled slot looks like.
+    const CONVERTER_BASE: &str = "../plugins/KaizerConverter/resources/dialogue_base.zip";
+
+    fn converter_base() -> IndexMap<String, Vec<u8>> {
+        let mut sample = dlg("kzslot0", Some(0), false);
+        sample["customTextures"] = json!({ "dialogueBg": png_data_url([1, 2, 3]) });
+        let payload = DialogueExportPayload {
+            namespace: Some("kzdlg".into()),
+            geyser_platform: Some("spigot".into()),
+            file_name: None,
+            pack_host: Some("zip".into()),
+            project: sample,
+            projects: vec![],
+        };
+        let z = unzip(build_dialogue_bundle_zip(&payload).unwrap());
+        let mut mc = unzip(z["plugins/Geyser-Spigot/packs/KaizerDialogue_kzdlg_kzslot0.mcpack"].clone());
+        mc.retain(|k, _| k != "manifest.json" && !k.starts_with("textures/kzdlg/skins/"));
+        mc
+    }
+
+    #[test]
+    #[ignore = "writes plugins/KaizerConverter/resources/dialogue_base.zip; run after changing the dialogue layout"]
+    fn write_converter_dialogue_base() {
+        std::fs::write(CONVERTER_BASE, zip_map(&converter_base()).unwrap()).unwrap();
+    }
+
+    #[test]
+    fn converter_dialogue_base_is_current() {
+        let shipped = unzip(std::fs::read(CONVERTER_BASE).unwrap());
+        let now = converter_base();
+        assert_eq!(shipped.keys().collect::<Vec<_>>(), now.keys().collect::<Vec<_>>());
+        for (k, v) in &now {
+            let same = if k.ends_with(".json") {
+                serde_json::from_slice::<Value>(v).unwrap() == serde_json::from_slice::<Value>(&shipped[k]).unwrap()
+            } else {
+                image::load_from_memory(v).unwrap().to_rgba8() == image::load_from_memory(&shipped[k]).unwrap().to_rgba8()
+            };
+            assert!(same, "{} differs: run write_converter_dialogue_base", k);
+        }
+    }
+
+    /// What dlg_layout.js writes for a dialogue arranged freely (`project.layoutBuild`)
+    fn free_dialogue(id: &str, slot: u64) -> Value {
+        let png = |w: u32, h: u32| {
+            use base64::Engine;
+            let img = image::RgbaImage::from_pixel(w, h, image::Rgba([240, 240, 250, 255]));
+            json!({ "data": format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(encode_png(&img).unwrap())) })
+        };
+        let row = |i: i32| json!({
+            "x": -40, "y": -98 + 15 * i, "text": { "x": -22, "y": -95 + 15 * i, "w": 100, "align": "left", "shadow": true },
+            "idle": null, "sel": { "pic": "sel", "x": -40, "y": -98 + 15 * i }, "hand": null, "icon": { "x": -36, "y": -96 + 15 * i }
+        });
+        let mut p = dlg(id, Some(slot), false);
+        p["pages"][0]["answers"] = json!([{ "id": "1", "text": "Hello", "icon": "data:image/png;base64,HEART" }, { "id": "2", "text": "Bye" }]);
+        p["layout"] = json!({ "preset": "bubble" });
+        p["layoutBuild"] = json!({
+            "pics": { "box": png(190, 48), "sel": png(120, 13), "ic_aa": png(9, 9), "tall": png(60, 40), "shade": png(128, 170), "npc": { "data": png(180, 240)["data"], "s": 3 } },
+            "back": [{ "pic": "box", "x": -48, "y": -152 }, { "pic": "tall", "x": -118, "y": -200 }, { "pic": "npc", "x": -120, "y": -130 }],
+            "name": { "x": -40, "y": -149, "w": 60, "align": "center", "shadow": true },
+            "text": { "x": -40, "y": -136, "w": 174, "rows": 3, "step": 11, "align": "left", "shadow": false },
+            "choices": { "dir": "v", "step": 15, "w": 120, "h": 13, "panel": [], "slots": [row(0), row(1), row(2)] },
+            "icons": { "aa": "ic_aa" }, "iconSrc": { "aa": "data:image/png;base64,HEART" }, "thai": vec![5.25; 91], "shade": { "pic": "shade", "h": 170 }
+        });
+        p
+    }
+
+    #[test]
+    #[ignore = "dev utility: KZDLG_PAYLOAD=<json the page sends to dialogue_export_bundle> KZDLG_OUT=<zip>"]
+    fn export_payload_file() {
+        let text = std::fs::read_to_string(std::env::var("KZDLG_PAYLOAD").unwrap()).unwrap();
+        let payload: DialogueExportPayload = serde_json::from_str(&text).unwrap();
+        std::fs::write(std::env::var("KZDLG_OUT").unwrap(), build_dialogue_bundle_zip(&payload).unwrap()).unwrap();
+    }
+
+    #[test]
+    fn a_dialogue_arranged_freely_exports_for_both_editions() {
+        let payload = |project: Value, projects: Vec<Value>| DialogueExportPayload {
+            namespace: Some("kzdlg".into()), geyser_platform: Some("spigot".into()), file_name: None,
+            pack_host: None, project, projects,
+        };
+        let z = unzip(build_dialogue_bundle_zip(&payload(free_dialogue("aunt", 5), vec![])).unwrap());
+        let ce = "plugins/CraftEngine/resources/kaizer_dialogue_kzdlg/resourcepack/assets/kzdlg/";
+        let mc = unzip(z["plugins/Geyser-Spigot/packs/KaizerDialogue_kzdlg_aunt.mcpack"].clone());
+
+        // yml: the slot's index, glyphs with their place and advance, icons of the choices
+        let yml = String::from_utf8(z["plugins/KaizerCore/dialogues/aunt.yml"].clone()).unwrap();
+        let y: serde_yaml::Value = serde_yaml::from_str(&yml).unwrap();
+        assert_eq!(y["bedrock-theme-index"].as_u64(), Some(65));
+        assert!(y.get("java-skin-font").is_none());
+        let l = &y["layout"];
+        assert_eq!(l["font"].as_str(), Some("kzdlg:dlg_aunt"));
+        // 190 px wide = two pieces: 128 px (advance 129) and 62 px
+        // glyphs are handed out in this order, but the backdrop is drawn first: ten times next to itself
+        assert_eq!(l["back"][1].as_str(), Some("e200 -48 129; e201 80 63"));
+        let shade = l["back"][0].as_str().unwrap();
+        assert!(shade.starts_with("e205 -640 129; e205 -512 129") && shade.ends_with("e205 512 129"), "{}", shade);
+        assert_eq!(l["text"]["fonts"].as_sequence().unwrap().len(), 3);
+        assert_eq!(l["name"]["font"].as_str(), Some("kzdlg:lt_84"));
+        assert_eq!(l["choices"]["slots"].as_mapping().unwrap().len(), 3);
+        assert_eq!(l["thai"].as_sequence().unwrap().len(), 91);
+        assert_eq!(y["pages"]["p1"]["answers"]["1"]["icon"].as_str(), Some("aa"));
+        assert!(y["pages"]["p1"]["answers"]["2"].get("icon").is_none());
+
+        // Java: every font named in the yml exists, no glyph stands higher than it is tall, every picture is there
+        let mut fonts: Vec<String> = yml.split('"').filter(|s| s.starts_with("kzdlg:")).map(|s| s[6..].to_string()).collect();
+        fonts.push("lt_84_up".into());
+        assert!(fonts.len() > 6);
+        for f in &fonts {
+            let j: Value = serde_json::from_slice(&z[&format!("{}font/{}.json", ce, f)]).unwrap();
+            for p in j["providers"].as_array().unwrap() {
+                match p["type"].as_str().unwrap() {
+                    "bitmap" => {
+                        let (a, h) = (p["ascent"].as_i64().unwrap(), p["height"].as_i64().unwrap());
+                        assert!(a <= h && h <= 256, "{}: {}", f, p);
+                        let img = image::load_from_memory(&z[&format!("{}textures/{}", ce, &p["file"].as_str().unwrap()[6..])]).unwrap();
+                        assert_eq!(img.height() as i64 % p["chars"].as_array().unwrap().len() as i64, 0);
+                    }
+                    "ttf" => assert!(z.contains_key(&format!("{}font/{}", ce, &p["file"].as_str().unwrap()[6..]))),
+                    _ => {}
+                }
+            }
+        }
+        // a glyph's top is 65 px above the bottom edge plus its ascent: the 40 px picture at -200 gets empty rows
+        let font: Value = serde_json::from_slice(&z[&format!("{}font/dlg_aunt.json", ce)]).unwrap();
+        let tall = font["providers"].as_array().unwrap().iter().find(|p| p["file"].as_str().map_or(false, |f| f.contains("/tall_"))).unwrap();
+        assert_eq!((tall["ascent"].as_i64(), tall["height"].as_i64()), (Some(135), Some(144)));
+
+        // three pixels per GUI pixel: 60 x 80 px in two pieces of 64 px and the rest, the lower one below the upper
+        assert_eq!(l["back"][3].as_str(), Some("e203 -120 61; e204 -120 61"));
+        let npc: Vec<_> = font["providers"].as_array().unwrap().iter().filter(|p| p["file"].as_str().map_or(false, |f| f.contains("/npc_"))).collect();
+        assert_eq!(npc.iter().map(|p| (p["ascent"].as_i64().unwrap(), p["height"].as_i64().unwrap())).collect::<Vec<_>>(), [(65, 66), (1, 16)]);
+        let cell = image::load_from_memory(&z[&format!("{}textures/{}", ce, &npc[0]["file"].as_str().unwrap()[6..])]).unwrap();
+        assert_eq!((cell.width(), cell.height()), (180, 198));
+
+        // Bedrock: the slot has the whole dialogue, the fixed box hides, every picture named is in the pack
+        let hud: Value = serde_json::from_slice(&mc["ui/hud_screen.json"]).unwrap();
+        let sf: Value = serde_json::from_slice(&mc["ui/server_form.json"]).unwrap();
+        let own = hud["kzdlg_hud_skin_free_5"].to_string();
+        assert!(own.contains("[60,80]"), "{}", own);
+        assert!(own.contains("kzdlg|65L1") && own.contains("c2S~") && own.contains("i0aa~"));
+        // 39 header + 100 name + 3 + 3 x 10 tokens + 3 x 150 choices = where the text starts
+        assert!(own.contains("(#kzdlg_raw - ('%.622s' * #kzdlg_raw))"), "{}", own);
+        assert!(own.contains("(('%.139s' * #kzdlg_raw) - ('%.39s' * #kzdlg_raw) - '`')"), "{}", own);
+        assert!(own.contains("\"keep_ratio\":false") && own.contains("[\"130%\",170]") && own.contains("\"uv\":[0,169]"), "{}", own);
+        // every picture of the slot stays loaded, so the box is there before the text
+        let kept = hud["kzdlg_hud_skin_pre_5"].to_string();
+        let named: Vec<&str> = own.split('"').filter(|s| s.starts_with("textures/kzdlg/")).collect();
+        assert!(named.len() > 5 && named.iter().all(|t| kept.contains(&format!("\"{}\"", t))), "{}", kept);
+        assert_eq!(hud["kzdlg_hud_skin_pre_4"], form_branch_stub());
+        assert_eq!(hud["kzdlg_hud_skin_free_4"], form_branch_stub());
+        assert_eq!(hud["kzdlg_hud_skin_bg_5"], form_branch_stub());
+        assert!(hud["kz_dialogue_hud"].to_string().contains("'L1|a'"));
+        assert!(hud["kz_dialogue_hud"]["layer"].as_i64().unwrap() > 101, "the dialogue is in front of the HUD");
+        assert!(sf["kzdlg_sf_skin_free_5"].to_string().contains("server_form.kzdlg_sf_skin_btn_5"));
+        assert!(sf["kzdlg_sf_skin_btn_5"]["controls"].is_array() && sf.get("kzdlg_sf_skin_btn_4").is_none());
+        let text = format!("{} {}", own, sf["kzdlg_sf_skin_free_5"].to_string() + &sf["kzdlg_sf_skin_btn_5"].to_string());
+        for t in text.split('"').filter(|s| s.starts_with("textures/kzdlg/skins/")) {
+            assert!(mc.contains_key(&format!("{}.png", t)), "{}", t);
+        }
+        assert!(mc.contains_key("textures/kzdlg/skins/aunt/icon_aa.png"));
+
+        // next to other dialogues, and never in a slot that is taken
+        let ok = build_dialogue_bundle_zip(&payload(Value::Null, vec![free_dialogue("aunt", 5), dlg("guard", Some(3), true)]));
+        assert!(ok.is_ok(), "{:?}", ok.err());
+        assert!(build_dialogue_bundle_zip(&payload(Value::Null, vec![free_dialogue("aunt", 3), dlg("guard", Some(3), true)])).unwrap_err().contains("slot 3"));
+        // a layout without its pictures is refused with what to do
+        let mut raw = free_dialogue("aunt", 5);
+        raw.as_object_mut().unwrap().remove("layoutBuild");
+        assert!(build_dialogue_bundle_zip(&payload(raw, vec![])).unwrap_err().contains("save it once"));
     }
 
     #[test]

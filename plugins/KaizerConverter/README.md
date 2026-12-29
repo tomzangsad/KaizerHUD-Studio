@@ -1,4 +1,4 @@
-# KaizerConverter (`KaizerConverter-1.0.8.jar`)
+# KaizerConverter (`KaizerConverter-1.0.9.jar`)
 
 [English](#english) · [ภาษาไทย](#ภาษาไทย)
 
@@ -23,7 +23,7 @@
 ```powershell
 cd plugins/KaizerConverter
 mvn -B clean test package
-# Output: plugins/KaizerConverter/target/KaizerConverter-1.0.8.jar
+# Output: plugins/KaizerConverter/target/KaizerConverter-1.0.9.jar
 ```
 
 ---

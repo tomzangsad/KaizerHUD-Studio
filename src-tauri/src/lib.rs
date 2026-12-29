@@ -1,6 +1,7 @@
 mod codegen;
 mod custom_assets;
 mod dialogue;
+mod dialogue_layout;
 mod export;
 mod guistudio;
 mod j2b;

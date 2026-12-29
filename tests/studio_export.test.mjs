@@ -310,6 +310,183 @@ for (const file of fs.readdirSync(SETS).filter((f) => f.endsWith('.json')).sort(
   if (!(Number.isInteger(s) && s >= 0 && s < X.GUI_FORM_SLOTS) || s !== X.formSlotOf(auto)) fail('formSlotOf must pick a stable slot from the namespace');
 }
 
+// Big font and pages that fill the screen on Bedrock
+{
+  const page = (fit) => {
+    const p = M.newProject(), m = p.menus[0], add = (type, o) => { const e = Object.assign(M.newElement(type, m), o); m.elements.push(e); return e; };
+    p.namespace = 'fitset';
+    p.images = { bg: { name: 'bg', data: 'data:image/png;base64,AA==', w: 4, h: 4 }, b: { name: 'b', data: 'data:image/png;base64,AA==', w: 4, h: 4 } };
+    Object.assign(m, { width: 480, height: 264, bedrockFit: fit });
+    add('image', { image: 'bg', x: 0, y: 0, w: 480, h: 264 });
+    add('button', { image: 'b', x: 120, y: 66, w: 240, h: 132, label: 'GO %player_name%', labelFont: 'big' });
+    add('text', { text: 'Title', x: 0, y: 0, w: 480, h: 20, scale: 2, font: 'big' });
+    add('text', { text: '%player_level%', x: 0, y: 30, w: 480, h: 20 });
+    return M.normalize(p);
+  };
+  const of = (p) => { const r = GS.Export.inspectBedrockUi(p); return { r, doc: JSON.parse(r.files.find((f) => f.path.endsWith('menus/main.json')).text) }; };
+  const fixed = of(page(false)), full = of(page(true));
+  checked++;
+  for (const x of [fixed, full]) if (!x.r.valid) fail('big font page: ' + x.r.errors.map((e) => e.msg).join('; '));
+  checked++;
+  if (JSON.stringify(fixed.doc.menu.size) !== '[480,264]' || fixed.doc.words_0) fail('a page without bedrockFit must keep its size');
+  if (!JSON.stringify(fixed.doc).includes('"font_type":"MinecraftTen"')) fail('big font: Bedrock must use MinecraftTen');
+  checked++;
+  // places and sizes are parts of the page, except the limits of the text sizes
+  if (JSON.stringify(full.doc.menu.size) !== '["100%","55%x"]' || JSON.stringify(full.doc.menu.max_size) !== '["100%","100%"]') fail('fit: page panel ' + JSON.stringify(full.doc.menu.size));
+  const slot = JSON.stringify(full.doc.slot);
+  if (!slot.includes('"offset":["25%","25%"],"size":["50%","50%"]')) fail('fit: the button is not placed in parts of the page: ' + slot.slice(0, 400));
+  if (slot.includes('"type":"label"') || JSON.stringify(full.doc.menu).includes('"type":"label"')) fail('fit: a text outside the text sizes');
+  checked++;
+  // every text once in every size, each size x its step
+  GS.Fit.STEPS.forEach((step, i) => {
+    const t = JSON.stringify(full.doc['words_' + i]), d = JSON.stringify(full.doc['words_' + i + '_slot']);
+    if (!t.includes('"font_scale_factor":' + Math.round(2 * step * 1000) / 1000)) fail('fit: size ' + i + ' of the title');
+    if ((d.match(/"type":"label"/g) || []).length !== 2) fail('fit: size ' + i + ' of the live texts');
+  });
+  if (!full.doc.screen.controls.some((c) => c.cover) || JSON.stringify(full.doc.menu).includes('"bg"')) fail('fit: the background must cover the screen');
+  checked++;
+  // each screen height shows one size: limits follow each other without a gap
+  const text = JSON.stringify(full.doc.menu), limits = [...text.matchAll(/"least":\{"type":"panel","size":\["0px","(\d+)px"\]/g)].map((m) => +m[1]);
+  const want = GS.Fit.STEPS.map((s) => Math.floor(264 * s) - 1).slice(1).flatMap((v) => [v, v]);
+  if (JSON.stringify(limits) !== JSON.stringify(want)) fail('fit: limits ' + limits + ' instead of ' + want);
+  checked++;
+  // a page with a scroll area or a map keeps its size
+  const p2 = page(true); p2.menus[0].elements.push(Object.assign(M.newElement('scroll_area', p2.menus[0]), {}));
+  if (GS.Fit.on(M.normalize(p2).menus[0]) || !GS.Fit.why(p2.menus[0])) fail('fit: a scroll area keeps a fixed size');
+  checked++;
+  const live = GS.Export.buildLive(page(true));
+  if (!/font: big/.test(live.menus[0].yml) || !/label-font: big/.test(live.menus[0].yml)) fail('big font: missing in the menu file');
+  const widths = (live.studio.match(/big-font-widths: "([\d ]+)"/) || [])[1];
+  if (!/big-font: "fitset:big"/.test(live.studio) || !widths || widths.split(' ').length !== 95) fail('big font: missing in studio.yml');
+  const files = GS.BigFont.javaFiles('fitset'), font = JSON.parse(files.find((f) => f.path.endsWith('.json')).text), bmp = font.providers.find((x) => x.type === 'bitmap');
+  const png = Buffer.from(files.find((f) => f.path.endsWith('.png')).base64, 'base64');
+  if (png.readUInt32BE(16) !== 160 || png.readUInt32BE(20) !== bmp.chars.length * bmp.height || bmp.ascent > bmp.height || bmp.chars.some((c) => c.length !== 16)) fail('big font: sheet and rows do not match');
+}
+
+// Smooth pages on Bedrock: only the open page is built, lists with a slider, dropdowns that open by themselves
+{
+  const make = (smooth, fit) => {
+    const p = M.newProject(), m = p.menus[0], add = (type, o) => { const e = Object.assign(M.newElement(type, m), o); m.elements.push(e); return e; };
+    p.namespace = 'smoothset'; p.settings.bedrockSmooth = smooth;
+    p.images = { b: { name: 'b', data: 'data:image/png;base64,AA==', w: 4, h: 4 } };
+    Object.assign(m, { width: 400, height: 200, bedrockFit: fit }); m.motion.open = 'rise';
+    const list = add('scroll_area', { name: 'List', x: 100, y: 50, w: 200, h: 100, scrollMode: 'vertical', contentW: 200, contentH: 300, barSize: 10 });
+    [0, 1, 2].forEach((i) => add('button', { image: 'b', x: 100, y: 50 + i * 100, w: 180, h: 100, label: 'Row ' + i, scrollGroup: list.id }));
+    add('control', Object.assign(M.newElement('control', m), { controlKind: 'dropdown', varName: 'kind', choices: ['A', 'B'], x: 10, y: 10, w: 80, h: 16 }));
+    return M.normalize(p);
+  };
+  const read = (p) => { const r = GS.Export.inspectBedrockUi(p), files = Object.fromEntries(r.files.map((f) => [f.path.split('/').pop(), JSON.parse(f.text)])); return { r, files, form: JSON.parse(r.serverForm) }; };
+  const old = read(make(false, false)), px = read(make(true, false)), full = read(make(true, true));
+  checked++;
+  for (const x of [old, px, full]) if (!x.r.valid) fail('smooth: ' + x.r.errors.map((e) => e.msg).join('; '));
+  checked++;
+  // without the setting nothing changes
+  if (old.files['main_still.json'] || JSON.stringify(old.files['main.json']).includes('"slider"') || JSON.stringify(old.form).includes('collection_panel')) fail('smooth: a set without it must stay as it was');
+  checked++;
+  // the page is there twice (its opening is played once), each built only for its own form text
+  const pages = JSON.stringify(px.form);
+  if (!px.files['main_still.json'] || !pages.includes("= 'kz0')") || !pages.includes("= 'kz1')") || !pages.includes('"@kz_smoothset_m_main_still.screen"')) fail('smooth: opening page and standing page');
+  if (JSON.stringify(px.files['main_still.json'].menu).includes('@kz_smoothset_m_main_still.open')) fail('smooth: the standing page must not move');
+  checked++;
+  for (const [name, x] of [['fixed', px], ['full screen', full]]) {
+    const t = JSON.stringify(x.files['main.json']);
+    if (t.includes('"factory"')) fail(`smooth ${name}: a control is still built by the button list`);
+    if (!t.includes('"collection_index":2') || !t.includes('"type":"slider"') || !t.includes('"type":"slider_box"')) fail(`smooth ${name}: numbered buttons or slider missing`);
+    // the list is 300 high in a window of 100: it moves two windows
+    if (!t.includes('"#travel":2,')) fail(`smooth ${name}: how far the list moves`);
+    // a touch screen gets the game's own scrolling (it can be pulled by the buttons), a mouse the slider
+    if (!t.includes('"ignored":"$touch"') || !/"touch@common\.scrolling_panel":\{[^{]*"ignored":"\(not \$touch\)"/.test(t) || !t.includes('_touch"')) fail(`smooth ${name}: list on a touch screen`);
+    if (!t.includes('"source_property_name":"#toggle_state"') || !t.includes('"type":"toggle"')) fail(`smooth ${name}: dropdown`);
+  }
+  checked++;
+  // the texts stand in the file once, each size only brings its letter sizes (eight copies made pages of 1.6 MB that a phone left empty)
+  const fd = full.files['main.json'], ft = JSON.stringify(fd);
+  const blocks = Object.keys(fd).filter((k) => /^words/.test(k)), one = blocks[0];
+  if (blocks.length !== 1 || !JSON.stringify(fd[one]).includes('"font_scale_factor":"$kz_f0"')) fail('smooth: the texts are written out for every size: ' + blocks);
+  GS.Fit.STEPS.forEach((step, i) => { if (!ft.includes(`"${one}_${i}@kz_smoothset_m_main.${one}":{"size":["100%","100%"],"$kz_f0":`)) fail('smooth: text size ' + i); });
+  checked++;
+  // a phone leaves out the largest sizes; its largest one has no upper limit
+  if ((ft.match(/size_\d":\{"type":"panel","size":\["100%","100%"\],"ignored":"\$touch"/g) || []).length !== 4 || !/size_4_touch":\{"type":"panel","size":\["100%","100%"\],"ignored":"\(not \$touch\)"/.test(ft)) fail('smooth: text sizes on a phone');
+  checked++;
+  // nobody is stuck: the open page reads its title once, and a form without a title closes at a touch
+  const way = full.form.kz_screen.controls[1].kz_way_out;
+  if (!pages.includes('"binding_name_override":"#kz_title","binding_type":"global","binding_condition":"once"') || !JSON.stringify(way).includes('"to_button_id":"button.menu_exit"') || !JSON.stringify(way).includes("(#title_text = '')")) fail('smooth: a way out of an empty screen');
+  checked++;
+  // a clicked row was seen somewhere between these two places
+  const S = GS.Smooth, area = { x: 100, y: 50, w: 200, h: 100, contentW: 200, contentH: 300 }, bar = { wide: false };
+  const at = (y, h) => JSON.stringify(S.placesOf(area, { x: 100, y: 50 + y, w: 10, h }, bar));
+  if (at(0, 20) !== '[0,0]' || at(100, 20) !== '[100,500]' || at(280, 20) !== '[1000,1000]') fail('smooth: places ' + [at(0, 20), at(100, 20), at(280, 20)]);
+  // a list on its side: the bar, and it can be pulled (without "contained": the game then lets it go right only)
+  {
+    const p = make(true, true), a = p.menus[0].elements.find((e) => e.type === 'scroll_area'); Object.assign(a, { scrollMode: 'horizontal', contentW: 500, contentH: 100 });
+    const t = JSON.stringify(read(M.normalize(p)).files['main.json']);
+    checked++;
+    if (!t.includes('"draggable":"horizontal"') || t.includes('"contained"') || !t.includes('"type":"slider"') || t.replace(/size_\d(_touch)?":\{"type":"panel","size":\["100%","100%"\],"ignored":"[^"]*"/g, '').includes('$touch')) fail('smooth: a list on its side');
+  }
+  const yml = GS.Export.buildLive(make(true, true)).menus[0].yml, before = GS.Export.buildLive(make(false, false)).menus[0].yml;
+  if (!/bedrock-smooth: true\nbedrock-bars: 1/.test(yml) || !/bedrock-bar: \[0, 500, 500\]/.test(yml) || !/bedrock-own-list: true/.test(yml)) fail('smooth: menu file');
+  if (/bedrock-(smooth|bars|bar|own-list):/.test(before)) fail('smooth: menu file of a set without it');
+}
+
+// Smooth pages: a free area is pulled with the finger; a field to type in makes the page a fill-in form
+{
+  const make = (inline, fit) => {
+    const p = M.newProject(), m = p.menus[0], add = (type, o) => { const e = Object.assign(M.newElement(type, m), o); m.elements.push(e); return e; };
+    p.namespace = 'typeset'; p.settings.bedrockSmooth = true; p.settings.bedrockFormSlot = 3;
+    p.images = { b: { name: 'b', data: 'data:image/png;base64,AA==', w: 4, h: 4 } };
+    Object.assign(m, { width: 400, height: 200, bedrockFit: fit });
+    const tree = add('scroll_area', { name: 'Tree', x: 0, y: 0, w: 200, h: 100, scrollMode: 'pan2d', contentW: 600, contentH: 400, barSize: 10 });
+    add('button', { image: 'b', x: 200, y: 50, w: 50, h: 50, label: 'Skill', scrollGroup: tree.id });
+    add('button', { image: 'b', x: 220, y: 40, w: 80, h: 20, label: 'Send', actions: ['message:{word}'] });
+    add('input', { x: 220, y: 10, w: 160, h: 20, varName: 'word', inputType: 'text', defaultValue: '', placeholder: 'Write here', bedrockInline: inline });
+    add('input', { x: 220, y: 70, w: 160, h: 20, varName: 'many', inputType: 'slider', bedrockInline: inline });
+    add('control', Object.assign(M.newElement('control', m), { controlKind: 'dropdown', varName: 'kind', choices: ['A', 'B'], x: 220, y: 100, w: 80, h: 16 }));
+    return M.normalize(p);
+  };
+  const read = (p) => { const r = GS.Export.inspectBedrockUi(p); const of = (re) => { const f = r.files.find((x) => re.test(x.path)); return f ? JSON.parse(f.text) : null; }, list = of(/menus\/main\.json$/); return { r, list, page: of(/menus\/main_type\.json$/) || list, form: JSON.parse(r.serverForm), yml: GS.Export.buildLive(p).menus[0].yml }; };
+  for (const fit of [false, true]) {
+    const plain = read(make(false, fit)), fill = read(make(true, fit)), t = JSON.stringify(fill.page), was = JSON.stringify(plain.page), way = fit ? 'full screen' : 'fixed';
+    checked++;
+    for (const x of [plain, fill]) if (!x.r.valid) fail(`typing ${way}: ` + x.r.errors.map((e) => e.msg).join('; '));
+    checked++;
+    // seen: 200 x 100 of 600 x 400, pulled both ways, no bar, and it starts where the form's text says
+    if (!was.includes('"#travel":2,') || !was.includes('"#travel_y":3,') || !was.includes('"draggable":"both"') || was.includes('"contained"')) fail(`typing ${way}: the area must be pulled both ways`);
+    // its two sliders only remember the place: nothing to see, nothing to touch, each with its own name
+    const bars = [...was.matchAll(/"(slider_kz_\w+)":(\{"type":"slider".*?"rail_over":\{[^}]*\}\}\]\})/g)];
+    if (new Set(bars.map((b) => b[1])).size !== 2 || bars.some((b) => !was.includes(`"source_control_name":"${b[1]}"`) || b[2].includes('texture') || !b[2].includes('"button_mappings":[]'))) fail(`typing ${way}: hidden sliders ` + bars.map((b) => b[1]));
+    if (!was.includes("(('%.8s' * #form_text) - ('%.4s' * #form_text))") || !was.includes("(('%.13s' * #form_text) - ('%.9s' * #form_text))")) fail(`typing ${way}: where the area starts`);
+    if (!/bedrock-bars: 2\n/.test(plain.yml) || !/bedrock-bar: \[0, 125, 500, 1, 0, 167\]/.test(plain.yml)) fail(`typing ${way}: places in the menu file ` + (plain.yml.match(/bedrock-bar.*/g) || []).join(' '));
+    checked++;
+    if (was.includes('custom_form') || plain.form.kz_fill_3.controls || /bedrock-(fill|inline)/.test(plain.yml)) fail(`typing ${way}: a page without it must stay a list of buttons`);
+    checked++;
+    if (/form_button|"#form_text","binding_name|form_btn_base/.test(t)) fail(`typing ${way}: something still reads the list of buttons`);
+    if (t.split('box@common.text_edit_box').length !== 2 || !t.includes('"press_0@common.toggle"') || !/"type":"button","default_control":"default"[^\n]*?"to_button_id":"button\.submit_custom_form","mapping_type":"pressed"\}/.test(t) || !/bedrock-submit: 1\n/.test(fill.yml) || /bedrock-submit/.test(plain.yml) || (t.split('@common.toggle').length - 1) * 4 !== t.split('"mapping_type":"global","handle_select":false,"handle_deselect":true,"consume_event":false').length - 1) fail(`typing ${way}: field and buttons`);
+    if (!/bedrock-fill: true/.test(fill.yml) || (fill.yml.match(/bedrock-inline: true/g) || []).length !== 1) fail(`typing ${way}: menu file`);
+    checked++;
+    const s = fill.form, ways = s.kz_screen.controls[0].server_form_factory.control_ids;
+    if (s.third_party_server_screen.$screen_content !== 'server_form.kz_screen' || ways.long_form !== '@server_form.kz_form_router' || ways.custom_form !== '@server_form.kz_fill_router') fail(`typing ${way}: way in`);
+    if (!s.kz_fill_3.controls.length || s.kz_fill_4.controls || !s.kz_fill_15 || s.kz_gui_forms_3.controls.length !== 1) fail(`typing ${way}: branches`);
+    // until the field is touched the page is a list of buttons, with the field as one of them
+    const l = JSON.stringify(fill.list);
+    checked++;
+    if (l.includes('custom_form') || l.includes('text_edit_box') || !l.includes('form_btn_base') || !l.includes('#kz_text')) fail(`typing ${way}: the page before typing`);
+    // texts are read again when they come late; where a list stands is still read once
+    checked++;
+    for (const x of [l, t]) if (/"binding_name":"#(form_button_text|custom_text)","binding_condition":"once"/.test(x) || !x.includes('"#form_text"')) fail(`typing ${way}: texts read only once`);
+    // and worked out again even while the button is still hidden
+    for (const x of [l, t]) if (/"target_property_name":"#kz_text"\}/.test(x) || !/"target_property_name":"#kz_text","binding_condition":"always"/.test(x)) fail(`typing ${way}: a late text stays empty`);
+    if (JSON.stringify(s.main_screen_content) !== JSON.stringify(plain.form.main_screen_content)) fail(`typing ${way}: the shared router must not change`);
+  }
+}
+
+// Smooth pages: a vanilla item without a picture of ours is asked from the plugin (a block has none under textures/items)
+{
+  const make = (smooth) => { const p = M.newProject(), m = p.menus[0]; p.namespace = 'iconset'; p.settings.bedrockSmooth = smooth; m.elements.push(Object.assign(M.newElement('item', m), { item: 'minecraft:stone', x: 10, y: 10, w: 16, h: 16 })); return M.normalize(p); };
+  const yml = (s) => GS.Export.buildLive(make(s)).menus[0].yml;
+  checked++;
+  if (!/item: "minecraft:stone"[\s\S]*?bedrock-slot: 0/.test(yml(true)) || /bedrock-slot:/.test(yml(false))) fail('smooth: item pictures come from the plugin');
+}
+
 if (UPDATE) console.log(`\nwrote ${written} snapshot file(s)`);
 console.log(`\n${checked} checks, ${failures} failure(s)`);
 process.exit(failures ? 1 : 0);

@@ -52,6 +52,14 @@ final class JavaMenus implements Listener {
         if (s != null && s.locked && !s.closed) s.onPacketInput(fwd, back, left, right, jump);
     }
 
+    /** Netty thread: a left click that comes as a packet of its own (HUD hidden) */
+    void onPacketClick(UUID id) {
+        JavaSession s = sessions.get(id);
+        if (s == null || s.closed) return;
+        Player p = org.bukkit.Bukkit.getPlayer(id);
+        if (p != null) Sched.entity(plugin, p, () -> { if (!s.closed) s.click(); });
+    }
+
     /** Must run on the player's thread. */
     void open(Player p, MenuDef menu) {
         if (!plugin.fireOpenEvent(p, menu, false)) return;

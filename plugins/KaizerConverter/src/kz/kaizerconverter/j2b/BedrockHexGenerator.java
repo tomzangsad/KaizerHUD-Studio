@@ -73,30 +73,11 @@ public final class BedrockHexGenerator {
             new PageSpec(0x29, new int[][]{{0x2900, 0x29FF}}),
             new PageSpec(0x2A, new int[][]{{0x2A00, 0x2AFF}}),
             new PageSpec(0xA5, new int[][]{{0xA500, 0xA5FF}}),
-            new PageSpec(0x12, new int[][]{{0x1200, 0x1248}, {0x124A, 0x124D}, {0x1250, 0x1256}, {0x125A, 0x125D},
-                    {0x1260, 0x1288}, {0x128A, 0x128D}, {0x1290, 0x12B0}, {0x12B2, 0x12B5}, {0x12B8, 0x12BE},
-                    {0x12C2, 0x12C5}, {0x12C8, 0x12D6}, {0x12D8, 0x12FF}}),
-            new PageSpec(0x13, new int[][]{{0x1300, 0x1310}, {0x1312, 0x1315}, {0x1318, 0x135A}, {0x1360, 0x137C},
-                    {0x1380, 0x1399}, {0x13A0, 0x13F4}}),
-            new PageSpec(0x1F, new int[][]{{0x1F00, 0x1F15}, {0x1F18, 0x1F1D}, {0x1F20, 0x1F45}, {0x1F48, 0x1F4D},
-                    {0x1F50, 0x1F57}, {0x1F5F, 0x1F7D}, {0x1F80, 0x1FB4}, {0x1FB6, 0x1FBC}, {0x1FC2, 0x1FC4},
-                    {0x1FC6, 0x1FCC}, {0x1FD0, 0x1FD3}, {0x1FD6, 0x1FDB}, {0x1FE0, 0x1FEC}, {0x1FF2, 0x1FF4},
-                    {0x1FF6, 0x1FFC}}),
-            new PageSpec(0x1E, new int[][]{{0x1E00, 0x1EFF}}),
-            new PageSpec(0x22, new int[][]{{0x2200, 0x22FF}}),
-            new PageSpec(0x23, new int[][]{{0x2300, 0x2319}, {0x231C, 0x2328}, {0x232B, 0x23E8}}),
-            new PageSpec(0x24, new int[][]{{0x2400, 0x2426}, {0x2440, 0x244A}, {0x2460, 0x24FF}}),
             new PageSpec(0xA4, new int[][]{{0xA4D0, 0xA4FF}}),
             new PageSpec(0xA6, new int[][]{{0xA600, 0xA62B}, {0xA640, 0xA66E}, {0xA680, 0xA69D}}),
             new PageSpec(0xAB, new int[][]{{0xAB01, 0xAB06}, {0xAB09, 0xAB0E}, {0xAB11, 0xAB16}, {0xAB20, 0xAB26},
                     {0xAB28, 0xAB2E}, {0xAB30, 0xAB5A}, {0xAB5C, 0xAB5F}, {0xAB70, 0xABBF}}),
-            new PageSpec(0x05, new int[][]{{0x0531, 0x0556}, {0x0561, 0x0587}}),
-            new PageSpec(0x10, new int[][]{{0x10A0, 0x10C5}, {0x10D0, 0x10FA}}),
             new PageSpec(0x16, new int[][]{{0x1600, 0x167F}, {0x1681, 0x169A}, {0x16A0, 0x16EA}}),
-            new PageSpec(0x17, new int[][]{{0x1700, 0x1711}, {0x1720, 0x1731}, {0x1740, 0x1751}, {0x1760, 0x176C},
-                    {0x176E, 0x1770}, {0x1780, 0x17B3}, {0x17DC, 0x17DC}, {0x17E0, 0x17E9}}),
-            new PageSpec(0x18, new int[][]{{0x1810, 0x1819}, {0x1820, 0x1842}, {0x1844, 0x1877}, {0x1880, 0x1884},
-                    {0x1887, 0x18A8}, {0x18AA, 0x18AA}, {0x18B0, 0x18F5}}),
             new PageSpec(0x19, new int[][]{{0x1900, 0x191E}, {0x1946, 0x196D}, {0x1970, 0x1974}, {0x1980, 0x19AB},
                     {0x19B0, 0x19C9}, {0x19D0, 0x19D9}}),
             new PageSpec(0x1A, new int[][]{{0x1A00, 0x1A16}, {0x1A20, 0x1A54}, {0x1A80, 0x1A89}, {0x1A90, 0x1A99}}),
@@ -104,7 +85,6 @@ public final class BedrockHexGenerator {
                     {0x1BAE, 0x1BE5}}),
             new PageSpec(0x1C, new int[][]{{0x1C00, 0x1C23}, {0x1C40, 0x1C49}, {0x1C4D, 0x1C77}, {0x1CE9, 0x1CEC},
                     {0x1CEE, 0x1CF1}, {0x1CF5, 0x1CF6}}),
-            new PageSpec(0x2B, new int[][]{{0x2B00, 0x2B1A}, {0x2B1D, 0x2B4C}}),
             new PageSpec(0x2C, new int[][]{{0x2C00, 0x2C2E}, {0x2C30, 0x2C5E}, {0x2C60, 0x2CE4}, {0x2CEB, 0x2CEE},
                     {0x2CF2, 0x2CF3}}),
             new PageSpec(0x2D, new int[][]{{0x2D00, 0x2D25}, {0x2D30, 0x2D67}, {0x2D80, 0x2D96}, {0x2DA0, 0x2DA6},
@@ -117,23 +97,7 @@ public final class BedrockHexGenerator {
             new PageSpec(0xA9, new int[][]{{0xA900, 0xA925}, {0xA930, 0xA946}, {0xA984, 0xA9B2}, {0xA9D0, 0xA9D9}}),
             new PageSpec(0xAA, new int[][]{{0xAA00, 0xAA28}, {0xAA40, 0xAA42}, {0xAA44, 0xAA4B}, {0xAA50, 0xAA59},
                     {0xAA80, 0xAAAF}, {0xAAB1, 0xAAB1}, {0xAAB5, 0xAAB6}, {0xAAB9, 0xAABD}, {0xAAC0, 0xAAC0},
-                    {0xAAC2, 0xAAC2}, {0xAADB, 0xAADC}, {0xAAE0, 0xAAEA}, {0xAAF2, 0xAAF2}}),
-            new PageSpec(0x09, new int[][]{{0x0904, 0x0939}, {0x0958, 0x0961}, {0x0966, 0x096F}, {0x0985, 0x098C},
-                    {0x098F, 0x0990}, {0x0993, 0x09A8}, {0x09AA, 0x09B0}, {0x09B2, 0x09B2}, {0x09B6, 0x09B9},
-                    {0x09DC, 0x09DD}, {0x09DF, 0x09E1}, {0x09E6, 0x09F1}}),
-            new PageSpec(0x0A, new int[][]{{0x0A05, 0x0A0A}, {0x0A0F, 0x0A10}, {0x0A13, 0x0A28}, {0x0A2A, 0x0A30},
-                    {0x0A32, 0x0A33}, {0x0A35, 0x0A36}, {0x0A38, 0x0A39}, {0x0A59, 0x0A5C}, {0x0A66, 0x0A6F},
-                    {0x0A85, 0x0A8D}, {0x0A8F, 0x0A91}, {0x0A93, 0x0AA8}, {0x0AAA, 0x0AB0}, {0x0AB2, 0x0AB3},
-                    {0x0AB5, 0x0AB9}, {0x0AE6, 0x0AEF}}),
-            new PageSpec(0x0B, new int[][]{{0x0B05, 0x0B0C}, {0x0B0F, 0x0B10}, {0x0B13, 0x0B28}, {0x0B2A, 0x0B30},
-                    {0x0B32, 0x0B33}, {0x0B35, 0x0B39}, {0x0B5C, 0x0B5D}, {0x0B5F, 0x0B61}, {0x0B66, 0x0B6F},
-                    {0x0B85, 0x0B8A}, {0x0B8E, 0x0B90}, {0x0B92, 0x0B95}, {0x0B99, 0x0B9A}, {0x0B9C, 0x0B9C},
-                    {0x0B9E, 0x0B9F}, {0x0BA3, 0x0BA4}, {0x0BA8, 0x0BAA}, {0x0BAE, 0x0BB9}, {0x0BE6, 0x0BEF}}),
-            new PageSpec(0x0C, new int[][]{{0x0C05, 0x0C0C}, {0x0C0E, 0x0C10}, {0x0C12, 0x0C28}, {0x0C2A, 0x0C39},
-                    {0x0C66, 0x0C6F}, {0x0C85, 0x0C8C}, {0x0C8E, 0x0C90}, {0x0C92, 0x0CA8}, {0x0CAA, 0x0CB3},
-                    {0x0CB5, 0x0CB9}, {0x0CE6, 0x0CEF}}),
-            new PageSpec(0x0D, new int[][]{{0x0D05, 0x0D0C}, {0x0D0E, 0x0D10}, {0x0D12, 0x0D3A}, {0x0D66, 0x0D6F},
-                    {0x0D85, 0x0D96}, {0x0D9A, 0x0DB1}, {0x0DB3, 0x0DBB}, {0x0DBD, 0x0DBD}, {0x0DC0, 0x0DC6}})
+                    {0xAAC2, 0xAAC2}, {0xAADB, 0xAADC}, {0xAAE0, 0xAAEA}, {0xAAF2, 0xAAF2}})
     };
 
     private BedrockHexGenerator() {}
@@ -220,7 +184,7 @@ public final class BedrockHexGenerator {
         // 5. Optimize maxBases High-Key Bright-Shell base colors in luminance-weighted OKLab
         //    (exact port of KaizerStudio bedrock_hex.rs build_optimal_base_colors — smooth gradients
         //     even on 16-tint item names/lore & holograms, zero sudden color jumps!)
-        OptimalPalette optPal = buildOptimalBaseColors(maxBases);
+        OptimalPalette optPal = baseColors(maxBases);
         List<int[]> baseColors = optPal.colors();
 
         // 6. Extract 8x8 masks (prefer custom pack ascii.png for ASCII if present!)
@@ -381,7 +345,7 @@ public final class BedrockHexGenerator {
 
         if (report != null) {
             report.info("BedrockHex V2 generated: " + sheetsAdded + " font sheet(s), "
-                    + baseColors.size() + " bright-shell base colors, " + totalMapped + " chars.");
+                    + baseColors.size() + " base colors, " + totalMapped + " chars.");
         }
         return new HexResult(sheetsAdded, baseColors.size(), totalMapped, writtenManifest);
     }
@@ -398,7 +362,6 @@ public final class BedrockHexGenerator {
     };
 
     private record OptimalPalette(List<int[]> colors, int uniqueShades) {}
-    private static final Map<Integer, OptimalPalette> PALETTE_CACHE = new java.util.concurrent.ConcurrentHashMap<>();
 
     private static int[] computeTierBudgets(int availSlots, int coreLen, int scLen, int symLen) {
         int targetTotal = TARGET_CORE_BASES * coreLen + TARGET_SMALLCAPS_BASES * scLen + TARGET_SYMBOLS_BASES * symLen;
@@ -431,190 +394,34 @@ public final class BedrockHexGenerator {
     }
 
     /**
-     * Exact port of KaizerStudio {@code bedrock_hex.rs} {@code build_optimal_base_colors}:
-     * greedy farthest-gain optimizer in luminance-weighted OKLab over all 721 outer bright-shell RGB candidates
-     * ({@code max(R,G,B) == 255}, step 17) × 26 calibrated Bedrock {@code §} tints.
+     * Letter-sheet colours, best first: a pack with fewer free pages takes fewer from the start. Chosen offline so that
+     * they, multiplied by Bedrock's 26 colour codes, come closest to gradients between popular colours.
+     * Same list as {@code BASE_COLORS} in bedrock_hex.rs.
      */
-    private static OptimalPalette buildOptimalBaseColors(int targetCount) {
-        return PALETTE_CACHE.computeIfAbsent(targetCount, BedrockHexGenerator::computeOptimalBaseColors);
-    }
+    private static final int[] BASE_COLORS = {
+            0xFFFFFF, 0xDDBBDD, 0xFFDDAA, 0x9999DD, 0xBBEEEE, 0xFF77BB, 0xDD77EE, 0xBBFF99,
+            0xEECCFF, 0xCCBBAA, 0x9955EE, 0xFF99CC, 0x88CCDD, 0xDDDD88, 0xFF8888, 0xCCFFCC,
+            0xAA99FF, 0xEEFF77, 0xAADDBB, 0xFF66EE, 0xBB77FF, 0xFFAAEE, 0xFF33AA, 0xFFCC77,
+            0x8888EE, 0x77DDFF, 0x99EEAA, 0xFF6677, 0xEEEECC, 0xAABBFF, 0xEE88DD, 0x7722FF,
+            0xEEAA88, 0x99BB77, 0x99BBCC, 0xDD99AA, 0x33FFDD, 0xDDEEFF, 0xFFFFAA, 0xEE66CC,
+            0x99DD77, 0xFFBBFF, 0x99CCEE, 0xCC88FF, 0x88FFBB, 0xAA44DD, 0xEE77AA, 0xFF88EE,
+            0xAAFFEE, 0xFFEE66, 0xCC22BB, 0xEEBB99, 0xFFAABB, 0x7799CC, 0xBBAAEE, 0x7766EE,
+            0xCCDDCC, 0xEE9977, 0xAA77DD, 0x88EE66, 0x44FFFF, 0xDDBB77, 0xBBBB88, 0xEE77EE,
+            0xEEDD66, 0xAA88EE, 0xEE7788, 0xEECCDD, 0xEE88BB, 0x77DD99, 0xDDFF99, 0x77FF88,
+    };
 
-    private static OptimalPalette computeOptimalBaseColors(int targetCount) {
-        final float wL = (float) LUMINANCE_WEIGHT;
-
-        // 1. Weighted OKLab reference targets (1,331 samples: 8x8x8 cube + bright/pastel 11x11x11 outer shell)
-        float[] sL = new float[1400];
-        float[] sA = new float[1400];
-        float[] sB = new float[1400];
-        float[] sW = new float[1400];
-        int sCount = 0;
-
-        for (int r = 0; r <= 7; r++) {
-            for (int g = 0; g <= 7; g++) {
-                for (int b = 0; b <= 7; b++) {
-                    float[] lab = rgbToOklab((r * 255) / 7, (g * 255) / 7, (b * 255) / 7);
-                    sL[sCount] = lab[0] * wL;
-                    sA[sCount] = lab[1];
-                    sB[sCount] = lab[2];
-                    sW[sCount] = 0.4f;
-                    sCount++;
-                }
-            }
-        }
-        for (int r = 0; r <= 10; r++) {
-            for (int g = 0; g <= 10; g++) {
-                for (int b = 0; b <= 10; b++) {
-                    int rv = (r * 255) / 10;
-                    int gv = (g * 255) / 10;
-                    int bv = (b * 255) / 10;
-                    int mx = Math.max(rv, Math.max(gv, bv));
-                    int mn = Math.min(rv, Math.min(gv, bv));
-                    if (mx >= 204) {
-                        float[] lab = rgbToOklab(rv, gv, bv);
-                        sL[sCount] = lab[0] * wL;
-                        sA[sCount] = lab[1];
-                        sB[sCount] = lab[2];
-                        sW[sCount] = mn >= 55 ? 3.5f : 2.0f;
-                        sCount++;
-                    }
-                }
-            }
-        }
-
-        // 2. 721 bright-shell candidates: max(R,G,B) == 255 (16-level grid, step 17)
-        int[][] cands = new int[721][3];
-        int cCount = 0;
-        int whiteIdx = -1;
-        for (int r = 0; r <= 15; r++) {
-            for (int g = 0; g <= 15; g++) {
-                for (int b = 0; b <= 15; b++) {
-                    if (r == 15 || g == 15 || b == 15) {
-                        if (r == 15 && g == 15 && b == 15) whiteIdx = cCount;
-                        cands[cCount][0] = r * 17;
-                        cands[cCount][1] = g * 17;
-                        cands[cCount][2] = b * 17;
-                        cCount++;
-                    }
-                }
-            }
-        }
-
-        // Precompute flat candidate OKLab tables [cand * 26 + tint] for cache-friendly inner loop
-        int tintN = BEDROCK_TINTS_26.length;
-        float[] cL = new float[cCount * tintN];
-        float[] cA = new float[cCount * tintN];
-        float[] cB = new float[cCount * tintN];
-        for (int ci = 0; ci < cCount; ci++) {
-            int br = cands[ci][0], bg = cands[ci][1], bb = cands[ci][2];
-            int baseOff = ci * tintN;
-            for (int ti = 0; ti < tintN; ti++) {
-                int[] t = BEDROCK_TINTS_26[ti];
-                float[] lab = rgbToOklab((br * t[0]) / 255, (bg * t[1]) / 255, (bb * t[2]) / 255);
-                cL[baseOff + ti] = lab[0] * wL;
-                cA[baseOff + ti] = lab[1];
-                cB[baseOff + ti] = lab[2];
-            }
-        }
-
-        float[] bestDistSq = new float[sCount];
-        java.util.Arrays.fill(bestDistSq, Float.MAX_VALUE);
-        boolean[] used = new boolean[cCount];
-        List<int[]> chosen = new ArrayList<>(targetCount);
-
-        // Always seed index 0 with pure white (#FFFFFF)
-        if (whiteIdx >= 0) {
-            used[whiteIdx] = true;
-            chosen.add(cands[whiteIdx]);
-            updateBestDist(bestDistSq, sL, sA, sB, sCount, cL, cA, cB, whiteIdx * tintN, tintN);
-        }
-
-        final int samplesN = sCount;
-        final int candsN = cCount;
-        final float[] candGains = new float[candsN];
-        while (chosen.size() < targetCount) {
-            java.util.stream.IntStream.range(0, candsN).parallel().forEach(ci -> {
-                if (used[ci]) {
-                    candGains[ci] = -1.0f;
-                    return;
-                }
-                int off = ci * tintN;
-                float gain = 0.0f;
-                for (int si = 0; si < samplesN; si++) {
-                    float cur = bestDistSq[si];
-                    float m = cur;
-                    float sl = sL[si], sa = sA[si], sb = sB[si];
-                    for (int ti = 0; ti < tintN; ti++) {
-                        float dl = sl - cL[off + ti];
-                        float da = sa - cA[off + ti];
-                        float db = sb - cB[off + ti];
-                        float d = dl * dl + da * da + db * db;
-                        if (d < m) m = d;
-                    }
-                    gain += (cur - m) * sW[si];
-                }
-                candGains[ci] = gain;
-            });
-            int bestIdx = -1;
-            float bestGain = -1.0f;
-            for (int ci = 0; ci < candsN; ci++) {
-                if (!used[ci] && candGains[ci] > bestGain) {
-                    bestGain = candGains[ci];
-                    bestIdx = ci;
-                }
-            }
-            if (bestIdx < 0) break;
-            used[bestIdx] = true;
-            chosen.add(cands[bestIdx]);
-            updateBestDist(bestDistSq, sL, sA, sB, samplesN, cL, cA, cB, bestIdx * tintN, tintN);
-        }
-
+    private static OptimalPalette baseColors(int count) {
+        List<int[]> chosen = new ArrayList<>(count);
         java.util.Set<Integer> unique = new java.util.HashSet<>();
-        for (int[] rgb : chosen) {
+        for (int i = 0; i < Math.min(count, BASE_COLORS.length); i++) {
+            int c = BASE_COLORS[i];
+            int[] rgb = {c >> 16, c >> 8 & 0xFF, c & 0xFF};
+            chosen.add(rgb);
             for (int[] t : BEDROCK_TINTS_26) {
-                int pr = (rgb[0] * t[0]) / 255;
-                int pg = (rgb[1] * t[1]) / 255;
-                int pb = (rgb[2] * t[2]) / 255;
-                unique.add((pr << 16) | (pg << 8) | pb);
+                unique.add(rgb[0] * t[0] / 255 << 16 | rgb[1] * t[1] / 255 << 8 | rgb[2] * t[2] / 255);
             }
         }
-        return new OptimalPalette(List.copyOf(chosen), unique.size());
-    }
-
-    private static void updateBestDist(
-            float[] bestDistSq, float[] sL, float[] sA, float[] sB, int samplesN,
-            float[] cL, float[] cA, float[] cB, int off, int tintN
-    ) {
-        for (int si = 0; si < samplesN; si++) {
-            float m = bestDistSq[si];
-            float sl = sL[si], sa = sA[si], sb = sB[si];
-            for (int ti = 0; ti < tintN; ti++) {
-                float dl = sl - cL[off + ti];
-                float da = sa - cA[off + ti];
-                float db = sb - cB[off + ti];
-                float d = dl * dl + da * da + db * db;
-                if (d < m) m = d;
-            }
-            bestDistSq[si] = m;
-        }
-    }
-
-    /** Exact sRGB (0..255) to perceptual OKLab (Björn Ottosson 2020), matching KaizerStudio bedrock_hex.rs. */
-    private static float[] rgbToOklab(int r8, int g8, int b8) {
-        double r = pivotSrgb(r8 / 255.0);
-        double g = pivotSrgb(g8 / 255.0);
-        double b = pivotSrgb(b8 / 255.0);
-        double l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
-        double m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
-        double s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
-        return new float[]{
-                (float) (0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s),
-                (float) (1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s),
-                (float) (0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s)
-        };
-    }
-
-    private static double pivotSrgb(double n) {
-        return n > 0.04045 ? Math.pow((n + 0.055) / 1.055, 2.4) : (n / 12.92);
+        return new OptimalPalette(chosen, unique.size());
     }
 
     private static JsonArray compressRanges(List<Integer> cps) {

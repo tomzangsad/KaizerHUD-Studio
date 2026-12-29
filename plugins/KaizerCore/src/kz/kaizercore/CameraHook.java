@@ -56,6 +56,13 @@ final class CameraHook {
     }
 
     @FunctionalInterface
+    /** A left click of a player whose HUD is hidden (see setHideVanillaHud) */
+    interface ClickCallback {
+        void onClick(UUID playerId);
+    }
+
+    static volatile ClickCallback clicks;
+
     interface InputCallback {
         void onInput(UUID playerId, boolean forward, boolean backward, boolean left, boolean right, boolean jump);
     }
@@ -257,6 +264,17 @@ final class CameraHook {
                 @Override
                 public void onPacketReceive(PacketReceiveEvent e) {
                     if (e.getUser() == null || e.getUser().getUUID() == null) return;
+                    if (e.getPacketType() == PacketType.Play.Client.SPECTATE_ENTITY) {
+                        // with the HUD hidden the client believes it is a spectator, and since 26.1 a spectator's left
+                        // click is a packet of its own instead of an arm swing: without this most clicks were lost
+                        HudState hs = HUD.get(e.getUser().getUUID());
+                        if (hs != null && hs.fakeSpectator) {
+                            e.setCancelled(true);
+                            ClickCallback ccb = clicks;
+                            if (ccb != null) ccb.onClick(e.getUser().getUUID());
+                        }
+                        return;
+                    }
                     if (e.getPacketType() == PacketType.Play.Client.INTERACT_ENTITY
                             || e.getPacketType() == PacketType.Play.Client.ATTACK) {
                         // the camera is away from the player during a menu, so their own body can be under the

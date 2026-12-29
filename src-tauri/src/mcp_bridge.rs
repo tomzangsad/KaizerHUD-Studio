@@ -40,6 +40,9 @@ const BUNDLED_MCP_FILES: &[(&str, &[u8])] = &[
     ("studio_js/gs_model.js", include_bytes!("../../ui/js/guistudio/gs_model.js")),
     ("studio_js/gs_mouse.js", include_bytes!("../../ui/js/guistudio/gs_mouse.js")),
     ("studio_js/gs_controls.js", include_bytes!("../../ui/js/guistudio/gs_controls.js")),
+    ("studio_js/gs_bigfont.js", include_bytes!("../../ui/js/guistudio/gs_bigfont.js")),
+    ("studio_js/gs_fit.js", include_bytes!("../../ui/js/guistudio/gs_fit.js")),
+    ("studio_js/gs_smooth.js", include_bytes!("../../ui/js/guistudio/gs_smooth.js")),
     ("studio_js/gs_export.js", include_bytes!("../../ui/js/guistudio/gs_export.js")),
 ];
 

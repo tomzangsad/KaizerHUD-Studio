@@ -31,6 +31,8 @@ final class DialogueDef {
     int bedrockThemeIndex, bedrockAvatarIndex;
     /** Java font of the dialogue's own pictures ("ns:skin_&lt;id&gt;", glyphs from U+E200), or "" for the theme */
     String javaSkinFont = "";
+    /** Where everything is drawn when the dialogue was arranged freely, or null for the fixed box */
+    DialogueLayout layout;
     final int typingSpeed;
     final double range;
     final String effect;          // slowness | freeze | none
@@ -82,6 +84,8 @@ final class DialogueDef {
         final List<String> reply;
         final String sound;
         final List<String> actions;
+        /** Key of its picture in the dialogue's layout, or "" */
+        String icon = "";
 
         Answer(String id, String text, String gotoPage, String condition,
                List<String> reply, String sound, List<String> actions) {
@@ -189,6 +193,7 @@ final class DialogueDef {
         int builtinAvatar = BUILTIN_THEMES.indexOf(avatar);
         def.bedrockAvatarIndex = y.getInt("bedrock-avatar-index", builtinAvatar >= 0 ? builtinAvatar : themeIdx);
         def.javaSkinFont = y.getString("java-skin-font", "").trim().toLowerCase(Locale.ROOT);
+        def.layout = DialogueLayout.read(y.getConfigurationSection("layout"));
 
         ConfigurationSection pagesSec = sec(y, "pages", "Pages");
         if (pagesSec != null) {
@@ -213,7 +218,9 @@ final class DialogueDef {
                         List<String> reply = as.getStringList("reply");
                         String asound = readSound(as, "sound", "");
                         List<String> aacts = normalizeActions(as.getStringList("actions"));
-                        answers.add(new Answer(aid, text, agoto, cond, reply, asound, aacts));
+                        Answer answer = new Answer(aid, text, agoto, cond, reply, asound, aacts);
+                        answer.icon = as.getString("icon", "");
+                        answers.add(answer);
                     }
                 }
                 def.pages.put(pid, new Page(pid, pSpeaker, lines, gotoPage, pre, post, exit, answers));

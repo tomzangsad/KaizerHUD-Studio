@@ -22,7 +22,7 @@ final class FovLockPack {
             "{\"pack\":{\"pack_format\":46,\"min_format\":34,\"max_format\":96,\"description\":\"KaizerCore FOV-Lock UI Core Shaders\"}}\n";
 
     // Minecraft 26.2+ (resource pack format 88+)
-    private static final String TEXT_VSH_262 = """
+    static final String TEXT_VSH_262 = """
             #version 330
 
             #if !defined(IS_GUI) && !defined(IS_SEE_THROUGH)
@@ -248,7 +248,7 @@ final class FovLockPack {
             """;
 
     // Minecraft 1.21.6 - 26.1
-    private static final String RENDERTYPE_TEXT_VSH = """
+    static final String RENDERTYPE_TEXT_VSH = """
             #version 330
 
             #moj_import <minecraft:fog.glsl>

@@ -185,6 +185,12 @@ README_KaizerCore.txt
 - บรรทัดที่ไม่มี prefix = คำสั่งของผู้เล่น
 - PAPI ใช้ได้ทุกตัว
 
+### เพิ่มใน KaizerCore 1.2.1
+- `save:<key>=<value>`, `save:<key>+=<n>`, `save:<key>-=<n>` เก็บค่าไว้กับผู้เล่น · อ่านด้วย `{saved:<key>|<ค่าเริ่มต้น>}` หรือ `%kaizercore_saved_<key>%`
+- `sell:<item>:all:<ราคาต่อชิ้น>` ขายไอเทมนั้นทั้งหมดในตัว
+- `auth:login:pw > หน้าถัดไป`, `auth:register:pw:pw2`, `auth:change:old:new:new2`, `auth:logout` ใช้กับ AuthMe · `pw` คือชื่อตัวแปรของช่องพิมพ์ชนิด password · `{account:state}` = new / out / in / none, ข้อความผิดพลาดอยู่ใน `{auth_msg}` · เปิดหน้าให้ตอนเข้าเกมด้วย `authme:` ใน config
+- **พิมพ์ในเมนูบน Java:** `java.typing-in-menu` คลิกช่อง กด `/` แล้วพิมพ์ · `java.typing-shaders` คลิกแล้วพิมพ์ได้เลย (1.21–26.3) ต้องรวม `plugins/KaizerCore/typing-pack` เข้ากับ resource pack ก่อน และปิดไว้ถ้าใช้ BetterHud · ปิดทั้งสองอย่าง = หน้าต่างของเกม (`java.typing-window`)
+
 ## 5. ปลั๊กอิน KaizerUI (`plugins/KaizerUI`)
 - Paper / Purpur / Folia 1.21+ (Java 21) · softdepend: PacketEvents, PlaceholderAPI, floodgate, Geyser-Spigot
 - **source อยู่ที่ `src/kz/kaizerui/`** (ไม่ใช่ `src/main/java/...`) เพราะเครื่องมือ sync ไฟล์ของแชทเข้าโฟลเดอร์ลึกเกิน 7 ชั้นไม่ได้ → pom ตั้ง `sourceDirectory=src`, resources = `resources/`

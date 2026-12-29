@@ -141,12 +141,12 @@ elements:
     w: 138
     h: 24
     tiles:
-      - { x: 0, y: 0, w: 70, h: 24, glyph: "\uE073", ascent: 7 }
-      - { x: 69, y: 0, w: 69, h: 24, glyph: "\uE074", ascent: 7 }
+      - { x: 0, y: 0, w: 70, h: 24, glyph: "\uE07F", ascent: 7 }
+      - { x: 69, y: 0, w: 69, h: 24, glyph: "\uE080", ascent: 7 }
     motion: {"intro":{"length":0.16,"delay":0.186,"loop":false,"pivot":[0.5,0.5],"tracks":{"y":[[0,12,"out"],[0.16,0,"linear"]],"alpha":[[0,0,"out"],[0.114,100,"linear"]]}}}
     hover-tiles:
-      - { x: 0, y: 0, w: 70, h: 24, glyph: "\uE075", ascent: 7 }
-      - { x: 69, y: 0, w: 69, h: 24, glyph: "\uE076", ascent: 7 }
+      - { x: 0, y: 0, w: 70, h: 24, glyph: "\uE081", ascent: 7 }
+      - { x: 69, y: 0, w: 69, h: 24, glyph: "\uE082", ascent: 7 }
     label: "CS:GO TEASE"
     label-color: "#ffffff"
     label-scale: 0.82
@@ -166,12 +166,12 @@ elements:
     w: 138
     h: 24
     tiles:
-      - { x: 0, y: 0, w: 70, h: 24, glyph: "\uE073", ascent: 7 }
-      - { x: 69, y: 0, w: 69, h: 24, glyph: "\uE074", ascent: 7 }
+      - { x: 0, y: 0, w: 70, h: 24, glyph: "\uE07F", ascent: 7 }
+      - { x: 69, y: 0, w: 69, h: 24, glyph: "\uE080", ascent: 7 }
     motion: {"intro":{"length":0.16,"delay":0.2,"loop":false,"pivot":[0.5,0.5],"tracks":{"y":[[0,12,"out"],[0.16,0,"linear"]],"alpha":[[0,0,"out"],[0.114,100,"linear"]]}}}
     hover-tiles:
-      - { x: 0, y: 0, w: 70, h: 24, glyph: "\uE075", ascent: 7 }
-      - { x: 69, y: 0, w: 69, h: 24, glyph: "\uE076", ascent: 7 }
+      - { x: 0, y: 0, w: 70, h: 24, glyph: "\uE081", ascent: 7 }
+      - { x: 69, y: 0, w: 69, h: 24, glyph: "\uE082", ascent: 7 }
     label: "3-REEL SLOT"
     label-color: "#ffffff"
     label-scale: 0.82
@@ -191,12 +191,12 @@ elements:
     w: 138
     h: 24
     tiles:
-      - { x: 0, y: 0, w: 70, h: 24, glyph: "\uE073", ascent: 7 }
-      - { x: 69, y: 0, w: 69, h: 24, glyph: "\uE074", ascent: 7 }
+      - { x: 0, y: 0, w: 70, h: 24, glyph: "\uE07F", ascent: 7 }
+      - { x: 69, y: 0, w: 69, h: 24, glyph: "\uE080", ascent: 7 }
     motion: {"intro":{"length":0.16,"delay":0.214,"loop":false,"pivot":[0.5,0.5],"tracks":{"y":[[0,12,"out"],[0.16,0,"linear"]],"alpha":[[0,0,"out"],[0.114,100,"linear"]]}}}
     hover-tiles:
-      - { x: 0, y: 0, w: 70, h: 24, glyph: "\uE075", ascent: 7 }
-      - { x: 69, y: 0, w: 69, h: 24, glyph: "\uE076", ascent: 7 }
+      - { x: 0, y: 0, w: 70, h: 24, glyph: "\uE081", ascent: 7 }
+      - { x: 69, y: 0, w: 69, h: 24, glyph: "\uE082", ascent: 7 }
     label: "MYSTERY FLIP"
     label-color: "#ffffff"
     label-scale: 0.82
@@ -216,12 +216,12 @@ elements:
     w: 138
     h: 24
     tiles:
-      - { x: 0, y: 0, w: 70, h: 24, glyph: "\uE06F", ascent: 7 }
-      - { x: 69, y: 0, w: 69, h: 24, glyph: "\uE070", ascent: 7 }
+      - { x: 0, y: 0, w: 70, h: 24, glyph: "\uE07B", ascent: 7 }
+      - { x: 69, y: 0, w: 69, h: 24, glyph: "\uE07C", ascent: 7 }
     motion: {"intro":{"length":0.16,"delay":0.228,"loop":false,"pivot":[0.5,0.5],"tracks":{"y":[[0,12,"out"],[0.16,0,"linear"]],"alpha":[[0,0,"out"],[0.114,100,"linear"]]}}}
     hover-tiles:
-      - { x: 0, y: 0, w: 70, h: 24, glyph: "\uE071", ascent: 7 }
-      - { x: 69, y: 0, w: 69, h: 24, glyph: "\uE072", ascent: 7 }
+      - { x: 0, y: 0, w: 70, h: 24, glyph: "\uE07D", ascent: 7 }
+      - { x: 69, y: 0, w: 69, h: 24, glyph: "\uE07E", ascent: 7 }
     label: "SPOTLIGHT"
     label-color: "#ffffff"
     label-scale: 0.82
@@ -254,12 +254,12 @@ elements:
     w: 216
     h: 32
     tiles:
-      - { x: 0, y: 0, w: 109, h: 32, glyph: "\uE07B", ascent: 7 }
-      - { x: 108, y: 0, w: 108, h: 32, glyph: "\uE07C", ascent: 7 }
+      - { x: 0, y: 0, w: 109, h: 32, glyph: "\uE087", ascent: 7 }
+      - { x: 108, y: 0, w: 108, h: 32, glyph: "\uE088", ascent: 7 }
     motion: {"intro":{"length":0.16,"delay":0.256,"loop":false,"pivot":[0.5,0.5],"tracks":{"y":[[0,12,"out"],[0.16,0,"linear"]],"alpha":[[0,0,"out"],[0.114,100,"linear"]]}},"hover":{"length":0.12,"state":{"y":-2,"scale":103}}}
     hover-tiles:
-      - { x: 0, y: 0, w: 109, h: 32, glyph: "\uE07D", ascent: 7 }
-      - { x: 108, y: 0, w: 108, h: 32, glyph: "\uE07E", ascent: 7 }
+      - { x: 0, y: 0, w: 109, h: 32, glyph: "\uE089", ascent: 7 }
+      - { x: 108, y: 0, w: 108, h: 32, glyph: "\uE08A", ascent: 7 }
     label: "START SPOTLIGHT ($500)"
     label-color: "#ffffff"
     label-scale: 0.9

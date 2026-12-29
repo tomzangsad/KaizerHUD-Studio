@@ -30,13 +30,16 @@ Visual **HUD Studio**, **GUI Studio**, **Dialogue Studio (DLG)**, **Tooltip Stud
 
 ### 2. GUI Studio
 - **Real Mouse Java Menus (1.21.6+) & Bedrock Dynamic HUD** — Design pixel-exact menus with real native mouse cursor (Java Dialog API), zero-flicker Bedrock Dynamic HUD overlays (Windows & Mobile touch), inline controls (slider, stepper, segmented, dropdown, switch, checkbox), UI Presets (Ore UI style), and automatic Hologram fallback for older clients.
-- **Ready-to-Use Templates** — Includes **Kaizer Market (`/market`)** with live **zAuctionHouse v4** integration & 3D purchase confirmation (`market_confirm`), plus **Kaizer Shop (`/kshop`)** with Vault Buy/Sell and Settings (`/ksettings`).
+- **Type Inside the Menu & Sign-In Pages** — Text boxes take what the player types right in the page on Java and Bedrock; ready pages and actions for **AuthMe** (`auth:login`, `auth:register`).
+- **Smooth, Full-Screen Bedrock Pages** — Pages that grow with every screen, lists and skill trees pulled with a finger, large game letters with live values.
+- **Ready-to-Use Templates** — 18 menu sets for what servers need (shop, warps, ranks, quests, crates, jobs, wardrobe, friends and more), plus **Kaizer Market (`/market`)** with live **zAuctionHouse v4** integration & 3D purchase confirmation (`market_confirm`) and **Kaizer Shop (`/kshop`)** with Vault Buy/Sell and Settings (`/ksettings`).
 - **3D Custom & Vanilla Icons (`CustomIconIndex`)** — Auto-builds crisp `18×18` / `38×38` Java icon fonts for **CraftEngine, ItemsAdder, Nexo, and Oraxen** items plus 3D vanilla blocks/items, alongside 3D player doll / mannequin previews, live **Map / World Map**, and animation timelines.
 - **Groups, Repeat, Smart Logic & Live Sync** — Shared PAPI visibility conditions, cooldowns (`cooldown:24h`), usage limits (`limit:3/day`), progress bars (`{bar:…}`), countdowns, crate roulettes, and **KaizerLive Sync** (`/kcore link`).
 
 ### 3. Dialogue Studio (DLG)
 - **RPG NPC Dialogues for Java + Bedrock** — Dialogue box with portrait, name plate, typewriter text and clickable choices; Java ActionBar HUD and Bedrock HUD + bottom choice form via **KaizerCore** (`/kcore dlg start <id>`).
 - **Colored Text Without Codes** — Text fields show colors; select text for colors, gradients, bold / italic; paste `&#RRGGBB` / `<#RRGGBB>` / Birdflop codes; click any text in the preview to edit it. Real RGB on Java, BedrockHex on Bedrock.
+- **Free Layout** — Put every part of the dialogue where you want it, or start from five ready-made layouts; players can walk while they talk.
 - **Page Flow** — See every page and link as a map; drag to link, click a line to unlink; rename-safe page IDs; PAPI conditions and actions per choice.
 - **Fits the Box** — Preview wraps exactly like the game (4 lines); KaizerCore splits longer text into parts automatically (click to continue).
 - **One Export Window** — Geyser server + Java pack for **ItemsAdder**, **Nexo**, **Oraxen**, **CraftEngine** or a standalone zip; Templates and LuxDialogues `.yml` import.

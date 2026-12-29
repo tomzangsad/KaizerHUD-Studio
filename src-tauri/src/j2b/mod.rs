@@ -11,6 +11,7 @@
 //! 5. `j2b_inspect_item`: Return generated mapping/geometry/attachable JSON for any item.
 //! 6. `j2b_export_zip`: Package the final `.mcpack` + `custom_mappings/` into a ready-to-drop Geyser server `.zip`.
 
+pub mod armor3d;
 pub mod assets;
 pub mod atlas;
 pub mod attachable;
@@ -30,6 +31,7 @@ pub mod tooltip;
 pub mod types;
 pub mod vfs;
 
+use crate::j2b::armor3d::Armor3dIndex;
 use crate::j2b::assets::{
     collect_lang_overrides, compile_glyph_sheets, convert_blocks, convert_sounds,
     extract_font_glyphs, ExtractedGlyph,
@@ -51,7 +53,7 @@ use crate::j2b::chest_gui::{
     GlyphSheetPreview, GlyphUiEntry, GuiConfigHint,
 };
 use crate::j2b::geometry::{
-    build_2d_flat_geometry_sized, build_3d_elytra_geometry, build_3d_geometry,
+    build_2d_flat_geometry_sized, build_3d_elytra_geometry, build_3d_geometry, build_armor3d_geometry,
 };
 use crate::j2b::mappings::{build_item_mappings, build_report_text, MappingEntryInput};
 use crate::j2b::model::{parse_animation_meta, resolve_item_model};
@@ -239,6 +241,7 @@ fn run_scan(
 ) -> (ActiveSession, ScanResult) {
     emit_progress(app, 25, format!("Discovering items & plugins across {} files…", vfs.len()));
     let mut discovery = discover_all(&mut vfs);
+    let armor3d = Armor3dIndex::build(&vfs);
     let total_raw = discovery.items.len();
     emit_progress(app, 55, format!("Resolving {} item models & parent chains…", total_raw));
 
@@ -314,7 +317,10 @@ fn run_scan(
             None
         };
 
-        let has_armor_layer = matches!(item.kind, ItemKind::Armor(_) | ItemKind::Elytra)
+        let worn_3d = is_3d
+            && matches!(item.kind, ItemKind::Armor(_))
+            && armor3d.matches(item.equipment_asset.as_deref(), &item.model_ref);
+        let has_armor_layer = worn_3d || matches!(item.kind, ItemKind::Armor(_) | ItemKind::Elytra)
             && find_armor_layer(
                 item.equipment_asset.as_deref(),
                 &item.key,
@@ -576,6 +582,8 @@ fn run_conversion(
     let mut copied_armor_tex: HashMap<String, String> = HashMap::new();
     let mut copied_elytra_wings: HashMap<String, (Vec<String>, u32)> = HashMap::new();
     let mut compiled_3d_elytra_geos: HashMap<String, String> = HashMap::new();
+    let armor3d = Armor3dIndex::build(&session.vfs);
+    let mut compiled_worn_geos: HashMap<String, String> = HashMap::new();
     let mut compiled_flat_geos: HashMap<(u32, u32), String> = HashMap::new();
     let mut baked_2d_anims: HashMap<String, Option<(Vec<String>, u32, u32, u32)>> = HashMap::new();
     let mut elytra_entries: Vec<ElytraOverrideEntry> = Vec::new();
@@ -665,6 +673,7 @@ fn run_conversion(
 
         // Armor & Elytra attachables
         let mut has_armor_layer = false;
+        let mut worn_3d = false;
         let mut att_path_opt: Option<String> = None;
         let geo_path_opt: Option<String> = if is_3d {
             geo_path_by_ref.get(&item.model_ref).cloned()
@@ -1128,6 +1137,33 @@ fn run_conversion(
                                 || low.ends_with("_chest"))
                     };
 
+                // 3D armor: the same cubes on the player's bones, shown while the piece is worn
+                let worn_geo = match item.kind {
+                    ItemKind::Armor(slot)
+                        if is_3d && opts.convert_armor && armor3d.matches(item.equipment_asset.as_deref(), &item.model_ref) =>
+                    {
+                        if let Some(id) = compiled_worn_geos.get(&m.model_ref) {
+                            Some(id.clone())
+                        } else {
+                            let parts = armor3d.parts(&session.vfs, &session.discovery.sprite_aliases, &m.model_ref, slot, &m.elements);
+                            let key = format!("worn_{}", types::stable_short_id(&m.model_ref));
+                            let built = build_armor3d_geometry(&ns, &key, &parts, atlases.model_sheets.get(&m.model_ref));
+                            rp_entries.insert(
+                                format!("models/entity/{}.geo.json", key),
+                                serde_json::to_vec(&built.json).map_err(|e| e.to_string())?,
+                            );
+                            geometries_generated += 1;
+                            compiled_worn_geos.insert(m.model_ref.clone(), built.identifier.clone());
+                            Some(built.identifier)
+                        }
+                    }
+                    _ => None,
+                };
+                if worn_geo.is_some() {
+                    armor_attachables += 1;
+                    worn_3d = true;
+                }
+
                 let effective_display = if !is_3d && m.display.thirdperson_righthand.is_none() {
                     let mut d = m.display.clone();
                     if is_handheld {
@@ -1193,6 +1229,7 @@ fn run_conversion(
                         model_span,
                         model_center,
                         normalize_firstperson: opts.normalize_firstperson,
+                        worn_geometry: worn_geo.as_deref(),
                         state_variants,
                     },
                     &mut anim_reg,
@@ -1277,7 +1314,7 @@ fn run_conversion(
             hide_fp,
             excluded,
             has_animation,
-            has_armor_layer,
+            has_armor_layer: has_armor_layer || worn_3d,
             is_entity_bone,
             needs_webgl_icon: is_3d
                 && !is_entity_bone
@@ -5980,6 +6017,9 @@ equipments:
             std::fs::write(std::path::Path::new(&out).join("j2b.mcpack"), &mcpack).unwrap();
             let maps = serde_json::to_vec_pretty(&built.item_mappings).unwrap();
             std::fs::write(std::path::Path::new(&out).join("geyser_item_mappings.json"), maps).unwrap();
+            if let Some(hex) = &built.bedrock_hex_manifest {
+                std::fs::write(std::path::Path::new(&out).join("bedrockhex.json"), hex.to_string()).unwrap();
+            }
         }
     }
 

@@ -4,6 +4,7 @@ import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import kz.kaizerconverter.util.PackVersion;
 import kz.kaizerconverter.util.ReportWriter;
 import org.bukkit.configuration.ConfigurationSection;
@@ -13,22 +14,29 @@ import javax.imageio.ImageIO;
 import java.awt.Color;
 import java.awt.GradientPaint;
 import java.awt.Graphics2D;
+import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
 import java.util.UUID;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
+import java.util.zip.ZipInputStream;
 import java.util.zip.ZipOutputStream;
 
 /**
@@ -36,10 +44,10 @@ import java.util.zip.ZipOutputStream;
  * <ol>
  *   <li>Scans {@code plugins/LuxDialogues/Dialogues/*.yml} and converts every dialogue into
  *       KaizerCore-native {@code plugins/KaizerCore/dialogues/<id>.yml}.</li>
- *   <li>Extracts custom LuxDialogues textures from {@code plugins/LuxDialogues/Output/assets/luxdialogues/textures/}
- *       (falling back to Pure Java synthesized RPG panels) and builds a complete Bedrock
- *       {@code KaizerDialogue_kzdlg.mcpack} supporting {@code kzdlg|} Hybrid ActionBar + Choice Form
- *       with exact {@code property_bag: { "#kzdlg_raw": "$actionbar_text" }} visibility gating!</li>
+ *   <li>Builds {@code KaizerDialogue_kzdlg.mcpack} from the layout Dialogue Studio exports
+ *       ({@code dialogue_base.zip}, dumped by the app's {@code write_converter_dialogue_base}): it always holds
+ *       the built-in Studio themes, and each LuxDialogues look gets a skin slot (index 60 + slot), so
+ *       dialogues made in the Studio keep their pictures next to the converted ones.</li>
  * </ol>
  */
 public final class LuxDialogueConverter {
@@ -48,6 +56,16 @@ public final class LuxDialogueConverter {
 
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create();
     private static final Pattern BARE_HEX = Pattern.compile("(?<!&)#([0-9a-fA-F]{6})");
+
+    /** Skin slots of the shared dialogue layout, as in the app's dialogue.rs (SKIN_SLOTS, SKIN_INDEX_BASE). */
+    private static final int SKIN_SLOTS = 32;
+    private static final int SKIN_INDEX_BASE = 60;
+    private static final int BUILTIN_THEMES = 6;
+    private static final String SKIN_ROOT = "textures/kzdlg/skins/";
+    /** Skins written here live in a folder of their own, so a later run knows which ones to replace. */
+    private static final String LUX_SKINS = SKIN_ROOT + "luxdialogues/";
+    private static final String[] HUD_PARTS = {"bg", "pf", "np", "av", "free", "pre"};
+    private static final String[] FORM_PARTS = {"bg", "pf", "np", "abox", "av", "hand", "free", "btn"};
 
     private LuxDialogueConverter() {}
 
@@ -58,6 +76,22 @@ public final class LuxDialogueConverter {
             int patchVersion,
             ReportWriter report
     ) throws IOException {
+        return convert(luxDir, kaizerCoreDialoguesDir, outputDir, patchVersion, null, List.of(), report);
+    }
+
+    /**
+     * @param liveDialogues  the server's KaizerCore dialogues folder (may be null): its Studio dialogues keep their skin slots
+     * @param existingPacks  dialogue packs already installed: pictures of Studio dialogues in them are kept
+     */
+    public static ConvertSummary convert(
+            Path luxDir,
+            Path kaizerCoreDialoguesDir,
+            Path outputDir,
+            int patchVersion,
+            Path liveDialogues,
+            List<Path> existingPacks,
+            ReportWriter report
+    ) throws IOException {
         Path dlgFolder = resolveCaseInsensitiveDir(luxDir, "Dialogues");
         if (dlgFolder == null || !Files.isDirectory(dlgFolder)) {
             return new ConvertSummary(0, 0, 0, null, List.of());
@@ -65,7 +99,6 @@ public final class LuxDialogueConverter {
         Files.createDirectories(kaizerCoreDialoguesDir);
         Files.createDirectories(outputDir);
 
-        Path texRoot = resolveLuxTexturesRoot(luxDir);
         List<Path> ymlSources;
         try (Stream<Path> s = Files.list(dlgFolder)) {
             ymlSources = s.filter(p -> Files.isRegularFile(p)
@@ -73,6 +106,16 @@ public final class LuxDialogueConverter {
                     .sorted()
                     .toList();
         }
+
+        LuxImages images = LuxImages.of(luxDir);
+        Set<String> luxIds = new HashSet<>();
+        for (Path p : ymlSources) {
+            String n = p.getFileName().toString();
+            luxIds.add(sanitizeId(n.substring(0, n.length() - 4)));
+        }
+        TreeMap<Integer, StudioSkin> studioSkins = readStudioSkins(existingPacks);
+        Set<Integer> taken = new HashSet<>(studioSkins.keySet());
+        taken.addAll(slotsInUse(liveDialogues, luxIds));
 
         List<Path> writtenYamls = new ArrayList<>();
         Map<String, ThemeImages> themes = new LinkedHashMap<>();
@@ -90,15 +133,18 @@ public final class LuxDialogueConverter {
 
             String themeName = sanitizeId(in.getString("Images.dialogue-background", id));
             if (themeName.isEmpty()) themeName = id;
-            int themeIdx = indexOfOrAdd(themes, themeName, new ThemeImages(
-                    themeName,
-                    in.getString("Images.dialogue-background", ""),
-                    in.getString("Images.answer-background", ""),
-                    in.getString("Images.character-background", ""),
-                    in.getString("Images.arrow", ""),
-                    in.getString("Colors.dialogue-background", "#1b2436"),
-                    in.getString("Colors.name", "#f5c542")
-            ));
+            ThemeImages look = themes.get(themeName);
+            if (look == null) {
+                int slot = freeSlot(themeName, taken);
+                if (slot < 0) {
+                    report.warn("LuxDialogues: no free Bedrock picture slot for \"" + themeName
+                            + "\" (" + SKIN_SLOTS + " in use), " + id + " uses a built-in look");
+                }
+                look = ThemeImages.of(themeName, slot, in);
+                themes.put(themeName, look);
+            }
+            // the look on Java, and the avatar on both, is one of the built-in Studio themes
+            int themeIdx = new ArrayList<>(themes.keySet()).indexOf(themeName) % BUILTIN_THEMES;
 
             YamlConfiguration out = new YamlConfiguration();
             out.set("id", id);
@@ -107,7 +153,7 @@ public final class LuxDialogueConverter {
             out.set("theme-index", themeIdx);
             out.set("speaker", in.getString("Character.name", prettify(id)));
             out.set("avatar", themeName);
-            out.set("bedrock-theme-index", themeIdx);
+            out.set("bedrock-theme-index", look.slot() < 0 ? themeIdx : SKIN_INDEX_BASE + look.slot());
             out.set("bedrock-avatar-index", themeIdx);
 
             // Settings
@@ -187,405 +233,269 @@ public final class LuxDialogueConverter {
         }
 
         Path mcpack = outputDir.resolve("KaizerDialogue_kzdlg.mcpack");
-        buildBedrockDialoguePack(mcpack, themes, texRoot, patchVersion);
+        buildBedrockDialoguePack(mcpack, themes.values(), images, studioSkins, patchVersion);
 
         report.info("LuxDialogues converted: " + writtenYamls.size() + " dialogue(s), " + totalPages
-                + " page(s), " + themes.size() + " theme(s) -> " + mcpack.getFileName());
+                + " page(s), " + themes.size() + " theme(s)"
+                + (studioSkins.isEmpty() ? "" : ", " + studioSkins.size() + " Dialogue Studio skin(s) kept")
+                + " -> " + mcpack.getFileName());
         return new ConvertSummary(writtenYamls.size(), totalPages, themes.size(), mcpack, writtenYamls);
     }
 
+    /** One LuxDialogues look: its picture names and tints, and the Bedrock skin slot it got (-1 = none free). */
     private record ThemeImages(
-            String name, String dlgBg, String ansBg, String charBg, String arrow, String bgHex, String accentHex
-    ) {}
+            String name, int slot, Map<String, String> images, Map<String, Integer> tints
+    ) {
+        static ThemeImages of(String name, int slot, YamlConfiguration in) {
+            Map<String, String> images = new LinkedHashMap<>();
+            Map<String, Integer> tints = new LinkedHashMap<>();
+            for (String k : List.of("dialogue-background", "answer-background", "character-background", "arrow",
+                    "name-start", "name-mid", "name-end")) {
+                images.put(k, in.getString("Images." + k, ""));
+                String color = k.startsWith("name-") ? "name-background" : k;
+                tints.put(k, parseColor(in.getString("Colors." + color), 0xFFFFFF));
+            }
+            tints.put("accent", parseColor(in.getString("Colors.name"), 0xF5C542));
+            tints.put("panel", parseColor(in.getString("Colors.dialogue-background"), 0x1B2436));
+            return new ThemeImages(name, slot, images, tints);
+        }
+
+        String tex(String part) {
+            return LUX_SKINS + name + "/" + part;
+        }
+    }
+
+    /** A dialogue made in Dialogue Studio with its own pictures, found in an installed dialogue pack. */
+    private record StudioSkin(Map<String, JsonObject> hud, Map<String, JsonObject> form, Map<String, byte[]> pictures) {}
+
+    /** The pictures of LuxDialogues by the names its dialogues use. */
+    private record LuxImages(Path packImages, YamlConfiguration names, Path output) {
+        static LuxImages of(Path luxDir) {
+            Path dir = resolveCaseInsensitiveDir(resolveCaseInsensitiveDir(luxDir, "Pack"), "Images");
+            YamlConfiguration names = new YamlConfiguration();
+            if (dir != null && Files.isRegularFile(dir.resolve("images.yml"))) {
+                names = YamlConfiguration.loadConfiguration(dir.resolve("images.yml").toFile());
+            }
+            Path out = resolveCaseInsensitiveDir(luxDir, "Output");
+            Path tex = out == null ? null : out.resolve("assets").resolve("luxdialogues").resolve("textures");
+            return new LuxImages(dir, names, tex != null && Files.isDirectory(tex) ? tex : null);
+        }
+
+        BufferedImage find(String name) {
+            if (name == null || name.isBlank()) return null;
+            // images.yml says which file a name stands for ("kingdom-dialogue" -> kingdom_dialogue.png)
+            String file = names.getString("Images." + name.trim() + ".file", "");
+            if (packImages != null && file != null && !file.isBlank()) {
+                Path p = packImages.resolve(file.trim()).normalize();
+                if (p.startsWith(packImages.normalize()) && Files.isRegularFile(p)) return read(p);
+            }
+            String clean = sanitizeId(name.trim().replaceAll("(?i)\\.png$", ""));
+            for (Path root : new Path[]{packImages, output}) {
+                if (root == null) continue;
+                try (Stream<Path> s = Files.walk(root)) {
+                    for (Path p : s.filter(Files::isRegularFile).sorted().toList()) {
+                        String fn = p.getFileName().toString().toLowerCase(Locale.ROOT);
+                        if (fn.endsWith(".png") && sanitizeId(fn.substring(0, fn.length() - 4)).equals(clean)) return read(p);
+                    }
+                } catch (IOException ignored) {}
+            }
+            return null;
+        }
+
+        private static BufferedImage read(Path p) {
+            try {
+                return ImageIO.read(p.toFile());
+            } catch (IOException e) {
+                return null;
+            }
+        }
+    }
+
+    /** The slot the app would pick from the name, else the next free one; -1 when all are used. */
+    private static int freeSlot(String name, Set<Integer> taken) {
+        int start = Math.floorMod(name.hashCode(), SKIN_SLOTS);
+        for (int i = 0; i < SKIN_SLOTS; i++) {
+            int s = (start + i) % SKIN_SLOTS;
+            if (taken.add(s)) return s;
+        }
+        return -1;
+    }
+
+    /** Slots of the server's own dialogues; those converted from LuxDialogues are written again anyway. */
+    private static Set<Integer> slotsInUse(Path dialogues, Set<String> luxIds) {
+        Set<Integer> used = new HashSet<>();
+        if (dialogues == null || !Files.isDirectory(dialogues)) return used;
+        try (Stream<Path> s = Files.list(dialogues)) {
+            for (Path p : s.filter(Files::isRegularFile).toList()) {
+                String n = p.getFileName().toString();
+                if (!n.toLowerCase(Locale.ROOT).endsWith(".yml") || luxIds.contains(sanitizeId(n.substring(0, n.length() - 4)))) continue;
+                YamlConfiguration y = YamlConfiguration.loadConfiguration(p.toFile());
+                for (String k : List.of("bedrock-theme-index", "bedrock-avatar-index")) {
+                    int slot = y.getInt(k, 0) - SKIN_INDEX_BASE;
+                    if (slot >= 0 && slot < SKIN_SLOTS) used.add(slot);
+                }
+            }
+        } catch (IOException ignored) {}
+        return used;
+    }
+
+    /** Skins of Dialogue Studio in the installed packs, by slot: a Studio export has the same file name as ours. */
+    private static TreeMap<Integer, StudioSkin> readStudioSkins(List<Path> packs) {
+        TreeMap<Integer, StudioSkin> out = new TreeMap<>();
+        for (Path pack : packs) {
+            if (!Files.isRegularFile(pack)) continue;
+            try (ZipFile zf = new ZipFile(pack.toFile())) {
+                ZipEntry he = zf.getEntry("ui/hud_screen.json"), fe = zf.getEntry("ui/server_form.json");
+                if (he == null || fe == null) continue;
+                JsonObject hud = parse(zf.getInputStream(he).readAllBytes()), form = parse(zf.getInputStream(fe).readAllBytes());
+                for (int s = 0; s < SKIN_SLOTS; s++) {
+                    if (out.containsKey(s)) continue;
+                    Map<String, JsonObject> h = filled(hud, "kzdlg_hud_skin_", HUD_PARTS, s);
+                    Map<String, JsonObject> f = filled(form, "kzdlg_sf_skin_", FORM_PARTS, s);
+                    String text = h.values() + " " + f.values();
+                    int at = text.indexOf(SKIN_ROOT);
+                    if (at < 0 || text.contains(LUX_SKINS)) continue;
+                    String dir = text.substring(at, text.indexOf('/', at + SKIN_ROOT.length()) + 1);
+                    Map<String, byte[]> pics = new LinkedHashMap<>();
+                    for (ZipEntry e : zf.stream().toList()) {
+                        if (!e.isDirectory() && e.getName().startsWith(dir)) pics.put(e.getName(), zf.getInputStream(e).readAllBytes());
+                    }
+                    out.put(s, new StudioSkin(h, f, pics));
+                }
+            } catch (IOException | RuntimeException ignored) {
+                // not a dialogue pack we can read: nothing to keep
+            }
+        }
+        return out;
+    }
+
+    private static Map<String, JsonObject> filled(JsonObject ui, String prefix, String[] parts, int slot) {
+        Map<String, JsonObject> out = new LinkedHashMap<>();
+        for (String part : parts) {
+            String key = prefix + part + "_" + slot;
+            if (ui.has(key) && ui.getAsJsonObject(key).has("controls")) out.put(key, ui.getAsJsonObject(key));
+        }
+        return out;
+    }
+
+    private static JsonObject parse(byte[] json) {
+        return JsonParser.parseString(new String(json, StandardCharsets.UTF_8)).getAsJsonObject();
+    }
 
     private static void buildBedrockDialoguePack(
             Path outMcpack,
-            Map<String, ThemeImages> themes,
-            Path texRoot,
+            Iterable<ThemeImages> themes,
+            LuxImages images,
+            Map<Integer, StudioSkin> studioSkins,
             int patchVersion
     ) throws IOException {
+        Map<String, byte[]> files = new LinkedHashMap<>();
+        files.put("manifest.json", buildManifest(patchVersion).getBytes(StandardCharsets.UTF_8));
+        try (InputStream in = LuxDialogueConverter.class.getResourceAsStream("/dialogue_base.zip")) {
+            if (in == null) throw new IOException("dialogue_base.zip is missing from the plugin jar");
+            ZipInputStream zis = new ZipInputStream(in);
+            for (ZipEntry e = zis.getNextEntry(); e != null; e = zis.getNextEntry()) files.put(e.getName(), zis.readAllBytes());
+        }
+        JsonObject hud = parse(files.get("ui/hud_screen.json"));
+        JsonObject form = parse(files.get("ui/server_form.json"));
+        SlotSample hudSample = SlotSample.take(hud, "kzdlg_hud_skin_", HUD_PARTS);
+        SlotSample formSample = SlotSample.take(form, "kzdlg_sf_skin_", FORM_PARTS);
+
+        for (StudioSkin s : studioSkins.values()) {
+            s.hud().forEach(hud::add);
+            s.form().forEach(form::add);
+            files.putAll(s.pictures());
+        }
+        for (ThemeImages t : themes) {
+            if (t.slot() < 0) continue;
+            hudSample.fill(hud, t);
+            formSample.fill(form, t);
+            addPictures(files, t, images);
+        }
+        files.put("ui/hud_screen.json", GSON.toJson(hud).getBytes(StandardCharsets.UTF_8));
+        files.put("ui/server_form.json", GSON.toJson(form).getBytes(StandardCharsets.UTF_8));
+
         Path tmp = outMcpack.resolveSibling(outMcpack.getFileName() + ".tmp");
-        List<ThemeImages> themeList = new ArrayList<>(themes.values());
-
         try (ZipOutputStream zos = new ZipOutputStream(Files.newOutputStream(tmp))) {
-            writeUtf8(zos, "manifest.json", buildManifest(patchVersion));
-            writeUtf8(zos, "ui/hud_screen.json", buildHudScreenJson(themeList));
-            writeUtf8(zos, "ui/server_form.json", buildServerFormJson(themeList));
-            writeBytes(zos, "textures/kzdlg/fog.png", synthFogPng(32, 64));
-
-            for (ThemeImages ti : themeList) {
-                int bgColor = parseColor(ti.bgHex(), 0x161D2B);
-                int accentColor = parseColor(ti.accentHex(), 0xF5C542);
-
-                byte[] dlgPng = findLuxPng(texRoot, ti.dlgBg());
-                if (dlgPng == null) dlgPng = synthPanelPng(240, 68, bgColor, accentColor);
-                writeBytes(zos, "textures/kzdlg/" + ti.name() + "/dialogue_bg.png", dlgPng);
-
-                byte[] ansPng = findLuxPng(texRoot, ti.ansBg());
-                if (ansPng == null) ansPng = synthPanelPng(180, 22, 0x1E293B, accentColor);
-                writeBytes(zos, "textures/kzdlg/" + ti.name() + "/answer_bg.png", ansPng);
-
-                byte[] hovPng = synthPanelPng(180, 22, 0x2B3B55, 0xFDE047);
-                writeBytes(zos, "textures/kzdlg/" + ti.name() + "/answer_hover.png", hovPng);
-
-                byte[] namePng = synthPanelPng(100, 16, 0x0F172A, accentColor);
-                writeBytes(zos, "textures/kzdlg/" + ti.name() + "/nameplate.png", namePng);
-
-                byte[] charPng = findLuxPng(texRoot, ti.charBg());
-                if (charPng == null) charPng = synthPanelPng(48, 48, 0x1E293B, accentColor);
-                writeBytes(zos, "textures/kzdlg/avatars/" + ti.name() + ".png", charPng);
+            for (Map.Entry<String, byte[]> e : files.entrySet()) {
+                zos.putNextEntry(new ZipEntry(e.getKey()));
+                zos.write(e.getValue());
+                zos.closeEntry();
             }
         }
         Files.move(tmp, outMcpack, StandardCopyOption.REPLACE_EXISTING);
     }
 
-    /**
-     * Generates Bedrock ActionBar HUD overlay for {@code kzdlg|TTfX|aAA|<speaker20>|<body>}
-     * using {@code property_bag: { "#kzdlg_raw": "$actionbar_text" }} so it is 100% hidden when idle!
-     */
-    private static String buildHudScreenJson(List<ThemeImages> themes) {
-        JsonObject root = new JsonObject();
-        root.addProperty("namespace", "hud");
-
-        JsonObject area = new JsonObject();
-        area.add("size", strArr("100%", "100%"));
-        root.add("hud_actionbar_text_area", area);
-
-        JsonObject ab = new JsonObject();
-        ab.addProperty("type", "panel");
-        ab.add("size", strArr("100%", "100%"));
-        ab.add("offset", numArr(0, 0));
-        ab.addProperty("anchor_from", "center");
-        ab.addProperty("anchor_to", "center");
-        ab.addProperty("alpha", 1.0);
-
-        JsonArray controls = new JsonArray();
-
-        // Standard vanilla actionbar (hidden whenever $actionbar_text contains kzdlg|)
-        JsonObject vanWrap = new JsonObject();
-        JsonObject van = new JsonObject();
-        van.addProperty("type", "image");
-        van.add("size", strArr("100%c + 12px", "100%c + 5px"));
-        van.addProperty("anchor_from", "bottom_middle");
-        van.addProperty("anchor_to", "bottom_middle");
-        van.add("offset", numArr(0, -68));
-        van.addProperty("texture", "textures/ui/hud_tip_text_background");
-        van.addProperty("alpha", "@hud.anim_actionbar_text_background_alpha_out");
-        van.add("property_bag", actionbarBag());
-        JsonArray vanBind = new JsonArray();
-        vanBind.add(alwaysViewBind("((#kzdlg_raw - 'kzdlg|') = #kzdlg_raw)", "#visible"));
-        van.add("bindings", vanBind);
-
-        JsonArray vanKids = new JsonArray();
-        JsonObject vanLblWrap = new JsonObject();
-        JsonObject vanLbl = new JsonObject();
-        vanLbl.addProperty("type", "label");
-        vanLbl.addProperty("anchor_from", "center");
-        vanLbl.addProperty("anchor_to", "center");
-        vanLbl.addProperty("color", "$tool_tip_text");
-        vanLbl.addProperty("layer", 31);
-        vanLbl.addProperty("text", "$actionbar_text");
-        vanLbl.addProperty("localize", false);
-        vanLbl.addProperty("alpha", "@hud.anim_actionbar_text_alpha_out");
-        vanLblWrap.add("actionbar_message", vanLbl);
-        vanKids.add(vanLblWrap);
-        van.add("controls", vanKids);
-        vanWrap.add("vanilla_actionbar", van);
-        controls.add(vanWrap);
-
-        // Reference to kz_dialogue_hud
-        JsonObject dlgRef = new JsonObject();
-        dlgRef.add("kz_dialogue_hud@hud.kz_dialogue_hud", new JsonObject());
-        controls.add(dlgRef);
-
-        ab.add("controls", controls);
-        root.add("hud_actionbar_text", ab);
-
-        // Kaizer RPG Dialogue overlay (visible ONLY when $actionbar_text contains kzdlg|)
-        JsonObject dlgHud = new JsonObject();
-        dlgHud.addProperty("type", "panel");
-        dlgHud.add("size", strArr("100%", "100%"));
-        dlgHud.addProperty("layer", 40);
-        dlgHud.add("property_bag", actionbarBag());
-        JsonArray dlgBind = new JsonArray();
-        dlgBind.add(alwaysViewBind("(not ((#kzdlg_raw - 'kzdlg|') = #kzdlg_raw))", "#visible"));
-        dlgHud.add("bindings", dlgBind);
-
-        JsonArray hudKids = new JsonArray();
-
-        // Optional subtle bottom fog vignette (when f1 or f3 flag is present)
-        JsonObject fogW = new JsonObject();
-        JsonObject fog = new JsonObject();
-        fog.addProperty("type", "image");
-        fog.addProperty("texture", "textures/kzdlg/fog");
-        fog.addProperty("anchor_from", "bottom_middle");
-        fog.addProperty("anchor_to", "bottom_middle");
-        fog.add("size", strArr("100%", "55%"));
-        fog.addProperty("layer", 1);
-        fog.add("property_bag", actionbarBag());
-        JsonArray fogB = new JsonArray();
-        fogB.add(alwaysViewBind("((not ((#kzdlg_raw - 'f1') = #kzdlg_raw)) or (not ((#kzdlg_raw - 'f3') = #kzdlg_raw)))", "#visible"));
-        fog.add("bindings", fogB);
-        fogW.add("fog_vignette", fog);
-        hudKids.add(fogW);
-
-        // Dialogue box container
-        JsonObject boxW = new JsonObject();
-        JsonObject box = new JsonObject();
-        box.addProperty("type", "panel");
-        box.add("size", numArr(280, 74));
-        box.addProperty("anchor_from", "bottom_middle");
-        box.addProperty("anchor_to", "bottom_middle");
-        box.add("offset", numArr(0, -34));
-        box.addProperty("layer", 2);
-
-        JsonArray boxKids = new JsonArray();
-        for (int i = 0; i < themes.size(); i++) {
-            ThemeImages ti = themes.get(i);
-            String code = String.format("kzdlg|%02d", i);
-            JsonObject bgW = new JsonObject();
-            JsonObject bg = new JsonObject();
-            bg.addProperty("type", "image");
-            bg.add("size", strArr("100%", "100%"));
-            bg.addProperty("layer", 2);
-            bg.addProperty("texture", "textures/kzdlg/" + ti.name() + "/dialogue_bg");
-            bg.add("property_bag", actionbarBag());
-            JsonArray b = new JsonArray();
-            b.add(alwaysViewBind("(not ((#kzdlg_raw - '" + code + "') = #kzdlg_raw))", "#visible"));
-            bg.add("bindings", b);
-            bgW.add("bg_" + i, bg);
-            boxKids.add(bgW);
-
-            JsonObject avW = new JsonObject();
-            JsonObject av = new JsonObject();
-            av.addProperty("type", "image");
-            av.add("size", numArr(46, 46));
-            av.addProperty("anchor_from", "left_middle");
-            av.addProperty("anchor_to", "left_middle");
-            av.add("offset", numArr(10, 0));
-            av.addProperty("layer", 4);
-            av.addProperty("texture", "textures/kzdlg/avatars/" + ti.name());
-            av.add("property_bag", actionbarBag());
-            JsonArray abind = new JsonArray();
-            abind.add(alwaysViewBind("(not ((#kzdlg_raw - '|a" + String.format("%02d", i) + "|') = #kzdlg_raw))", "#visible"));
-            av.add("bindings", abind);
-            avW.add("av_" + i, av);
-            boxKids.add(avW);
-        }
-
-        // Body text label (slices after the 39-byte header using proper Bedrock '*' slicing!)
-        JsonObject bodyW = new JsonObject();
-        JsonObject body = new JsonObject();
-        body.addProperty("type", "label");
-        body.add("size", numArr(204, 54));
-        body.addProperty("anchor_from", "top_left");
-        body.addProperty("anchor_to", "top_left");
-        body.add("offset", numArr(64, 12));
-        body.addProperty("layer", 6);
-        body.addProperty("localize", false);
-        body.addProperty("shadow", true);
-        body.addProperty("text", "#kz_body");
-        body.add("property_bag", actionbarBag());
-        JsonArray bodyB = new JsonArray();
-        bodyB.add(alwaysViewBind("(#kzdlg_raw - ('%.39s' * #kzdlg_raw))", "#kz_body"));
-        body.add("bindings", bodyB);
-        bodyW.add("dlg_body", body);
-        boxKids.add(bodyW);
-
-        box.add("controls", boxKids);
-        boxW.add("box_root", box);
-        hudKids.add(boxW);
-
-        dlgHud.add("controls", hudKids);
-        root.add("kz_dialogue_hud", dlgHud);
-
-        return GSON.toJson(root);
-    }
-
-    /**
-     * Generates {@code ui/server_form.json} wired cleanly into KaizerStudio's shared
-     * {@code kz_form_router} + {@code kz_dlg_forms} slot so it coexists with all {@code KaizerUI_*.mcpack} packs.
-     */
-    private static String buildServerFormJson(List<ThemeImages> themes) {
-        ThemeImages first = themes.isEmpty() ? new ThemeImages("default", "", "", "", "", "#161D2B", "#F5C542") : themes.get(0);
-        JsonObject root = new JsonObject();
-        root.addProperty("namespace", "server_form");
-
-        // Shared router compatible with KaizerUI packs
-        JsonObject mainContent = new JsonObject();
-        mainContent.addProperty("type", "panel");
-        mainContent.add("size", strArr("100%", "100%"));
-        JsonArray mainKids = new JsonArray();
-        JsonObject facW = new JsonObject();
-        JsonObject fac = new JsonObject();
-        fac.addProperty("type", "factory");
-        JsonObject cids = new JsonObject();
-        cids.addProperty("long_form", "@server_form.kz_form_router");
-        cids.addProperty("custom_form", "@server_form.custom_form");
-        fac.add("control_ids", cids);
-        facW.add("server_form_factory", fac);
-        mainKids.add(facW);
-        mainContent.add("controls", mainKids);
-        root.add("main_screen_content", mainContent);
-
-        JsonObject router = new JsonObject();
-        router.addProperty("type", "panel");
-        router.add("size", strArr("100%", "100%"));
-        JsonArray rKids = new JsonArray();
-
-        JsonObject vanW = new JsonObject();
-        JsonObject van = new JsonObject();
-        van.addProperty("type", "panel");
-        van.add("size", strArr("100%", "100%"));
-        van.addProperty("visible", false);
-        JsonArray vb = new JsonArray();
-        vb.add(onceBindingName("#title_text"));
-        vb.add(onceViewBind("(((#title_text - 'kz:') = #title_text) and ((#title_text - 'kzdlg|') = #title_text))", "#visible"));
-        van.add("bindings", vb);
-        JsonArray vKids = new JsonArray();
-        JsonObject lf = new JsonObject();
-        lf.add("long_form@server_form.long_form", new JsonObject());
-        vKids.add(lf);
-        van.add("controls", vKids);
-        vanW.add("kz_form_vanilla", van);
-        rKids.add(vanW);
-
-        // Preserve GUI form slots for coexistence with KaizerUI_*.mcpack
-        JsonObject g0 = new JsonObject();
-        g0.add("kz_gui_forms@server_form.kz_gui_forms", new JsonObject());
-        rKids.add(g0);
-        for (int s = 1; s <= 15; s++) {
-            JsonObject gs = new JsonObject();
-            gs.add("kz_gui_forms_" + s + "@server_form.kz_gui_forms_" + s, new JsonObject());
-            rKids.add(gs);
-        }
-        JsonObject dSlot = new JsonObject();
-        dSlot.add("kz_dlg_forms@server_form.kz_dlg_forms", new JsonObject());
-        rKids.add(dSlot);
-        router.add("controls", rKids);
-        root.add("kz_form_router", router);
-
-        // Stub panels for kz_gui_forms..15 (overridden by KaizerUI packs when loaded)
-        root.add("kz_gui_forms", emptyPanel());
-        for (int s = 1; s <= 15; s++) {
-            root.add("kz_gui_forms_" + s, emptyPanel());
-        }
-
-        // Dialogue form wrapper
-        JsonObject dlgSlot = new JsonObject();
-        dlgSlot.addProperty("type", "panel");
-        dlgSlot.add("size", strArr("100%", "100%"));
-        JsonArray dsKids = new JsonArray();
-        JsonObject dfRef = new JsonObject();
-        dfRef.add("kz_dialogue_form@server_form.kz_dialogue_form", new JsonObject());
-        dsKids.add(dfRef);
-        dlgSlot.add("controls", dsKids);
-        root.add("kz_dlg_forms", dlgSlot);
-
-        // Actual dialogue choice form (visible ONLY when #title_text contains kzdlg|)
-        JsonObject dlgForm = new JsonObject();
-        dlgForm.addProperty("type", "panel");
-        dlgForm.add("size", strArr("100%", "100%"));
-        dlgForm.addProperty("layer", 30);
-        dlgForm.addProperty("visible", false);
-        JsonArray dfBinds = new JsonArray();
-        dfBinds.add(onceBindingName("#title_text"));
-        dfBinds.add(onceViewBind("(not ((#title_text - 'kzdlg|') = #title_text))", "#visible"));
-        dlgForm.add("bindings", dfBinds);
-
-        JsonArray dfKids = new JsonArray();
-
-        JsonObject boxW = new JsonObject();
-        JsonObject box = new JsonObject();
-        box.addProperty("type", "panel");
-        box.add("size", numArr(300, 140));
-        box.addProperty("anchor_from", "bottom_middle");
-        box.addProperty("anchor_to", "bottom_middle");
-        box.add("offset", numArr(0, -18));
-        box.addProperty("layer", 2);
-
-        JsonArray kids = new JsonArray();
-        JsonObject bgW = new JsonObject();
-        JsonObject bg = new JsonObject();
-        bg.addProperty("type", "image");
-        bg.add("size", strArr("100%", "100%"));
-        bg.addProperty("layer", 1);
-        bg.addProperty("texture", "textures/kzdlg/" + first.name() + "/dialogue_bg");
-        bgW.add("bg", bg);
-        kids.add(bgW);
-
-        JsonObject txtW = new JsonObject();
-        JsonObject txt = new JsonObject();
-        txt.addProperty("type", "label");
-        txt.add("size", numArr(276, 48));
-        txt.addProperty("anchor_from", "top_left");
-        txt.addProperty("anchor_to", "top_left");
-        txt.add("offset", numArr(12, 10));
-        txt.addProperty("layer", 4);
-        txt.addProperty("text", "#form_text");
-        txt.addProperty("localize", false);
-        txt.addProperty("shadow", true);
-        JsonArray tb = new JsonArray();
-        tb.add(bindingName("#form_text"));
-        txt.add("bindings", tb);
-        txtW.add("body", txt);
-        kids.add(txtW);
-
-        JsonObject btnsW = new JsonObject();
-        JsonObject btns = new JsonObject();
-        btns.addProperty("type", "stack_panel");
-        btns.addProperty("orientation", "vertical");
-        btns.add("size", numArr(276, 74));
-        btns.addProperty("anchor_from", "bottom_middle");
-        btns.addProperty("anchor_to", "bottom_middle");
-        btns.add("offset", numArr(0, -8));
-        btns.addProperty("layer", 5);
-        btns.addProperty("collection_name", "form_buttons");
-        JsonObject bfac = new JsonObject();
-        bfac.addProperty("name", "buttons");
-        bfac.addProperty("control_name", "server_form.dynamic_button");
-        btns.add("factory", bfac);
-        JsonArray bb = new JsonArray();
-        bb.add(bindingName("#form_button_length"));
-        btns.add("bindings", bb);
-        btnsW.add("choices", btns);
-        kids.add(btnsW);
-
-        box.add("controls", kids);
-        boxW.add("dlg_container", box);
-        dfKids.add(boxW);
-
-        dlgForm.add("controls", dfKids);
-        root.add("kz_dialogue_form", dlgForm);
-        return GSON.toJson(root);
-    }
-
-    private static JsonObject actionbarBag() {
-        JsonObject bag = new JsonObject();
-        bag.addProperty("#kzdlg_raw", "$actionbar_text");
-        return bag;
-    }
-
-    private static JsonObject emptyPanel() {
-        JsonObject p = new JsonObject();
-        p.addProperty("type", "panel");
-        p.add("size", strArr("100%", "100%"));
-        return p;
-    }
-
-    private static byte[] findLuxPng(Path texRoot, String imageName) {
-        if (texRoot == null || imageName == null || imageName.isBlank()) return null;
-        String clean = imageName.trim().toLowerCase(Locale.ROOT);
-        if (clean.endsWith(".png")) clean = clean.substring(0, clean.length() - 4);
-        try (Stream<Path> s = Files.walk(texRoot)) {
-            for (Path p : s.filter(Files::isRegularFile).toList()) {
-                String fn = p.getFileName().toString().toLowerCase(Locale.ROOT);
-                if (fn.equals(clean + ".png") || (fn.contains(clean) && fn.endsWith(".png"))) {
-                    return Files.readAllBytes(p);
-                }
+    /** How a filled skin slot looks: slot 0 of the base layout holds the app's sample skin {@code kzslot0}. */
+    private record SlotSample(String prefix, Map<String, String> parts) {
+        static SlotSample take(JsonObject ui, String prefix, String[] names) {
+            Map<String, String> parts = new LinkedHashMap<>();
+            for (String n : names) {
+                String key = prefix + n + "_0";
+                if (!ui.has(key) || !ui.getAsJsonObject(key).has("controls")) continue;
+                parts.put(n, GSON.toJson(ui.get(key)));
+                ui.add(key, ui.get(prefix + n + "_1").deepCopy());
             }
-        } catch (IOException ignored) {}
-        return null;
+            return new SlotSample(prefix, parts);
+        }
+
+        void fill(JsonObject ui, ThemeImages t) {
+            parts.forEach((n, json) -> ui.add(prefix + n + "_" + t.slot(), JsonParser.parseString(json
+                    .replace(SKIN_ROOT + "kzslot0/", LUX_SKINS + t.name() + "/")
+                    .replace("kzdlg|" + SKIN_INDEX_BASE, "kzdlg|" + (SKIN_INDEX_BASE + t.slot())))));
+        }
+    }
+
+    /** The look's pictures, tinted as LuxDialogues tints them; a missing one is drawn from the look's colours. */
+    private static void addPictures(Map<String, byte[]> files, ThemeImages t, LuxImages images) throws IOException {
+        int accent = t.tints().get("accent"), panel = t.tints().get("panel");
+        BufferedImage bg = tinted(t, images, "dialogue-background");
+        files.put(t.tex("dialogue_bg") + ".png", bg != null ? png(bg) : synthPanelPng(224, 68, panel, accent));
+        BufferedImage frame = tinted(t, images, "character-background");
+        files.put(t.tex("portrait_frame") + ".png", frame != null ? png(frame) : synthPanelPng(36, 36, panel, accent));
+        BufferedImage answers = tinted(t, images, "answer-background");
+        files.put(t.tex("answer_box") + ".png", answers != null ? png(answers) : synthPanelPng(166, 54, panel, accent));
+        BufferedImage name = nameplate(tinted(t, images, "name-start"), tinted(t, images, "name-mid"), tinted(t, images, "name-end"));
+        files.put(t.tex("nameplate") + ".png", name != null ? png(name) : synthPanelPng(92, 16, panel, accent));
+        BufferedImage hand = tinted(t, images, "arrow");
+        files.put(t.tex("pointer_hand") + ".png", hand != null ? png(hand) : files.get("textures/kzdlg/royal_kingdom/pointer_hand.png"));
+    }
+
+    /** LuxDialogues repeats the middle piece as wide as the name; the Bedrock nameplate has one width. */
+    private static BufferedImage nameplate(BufferedImage start, BufferedImage mid, BufferedImage end) {
+        if (start == null || mid == null || end == null) return null;
+        int w = Math.max(92, start.getWidth() + end.getWidth() + 1);
+        BufferedImage img = new BufferedImage(w, mid.getHeight(), BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g = img.createGraphics();
+        g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
+        g.drawImage(start, 0, 0, null);
+        g.drawImage(mid, start.getWidth(), 0, w - start.getWidth() - end.getWidth(), mid.getHeight(), null);
+        g.drawImage(end, w - end.getWidth(), 0, null);
+        g.dispose();
+        return img;
+    }
+
+    private static BufferedImage tinted(ThemeImages t, LuxImages images, String key) {
+        BufferedImage src = images.find(t.images().get(key));
+        if (src == null) return null;
+        int c = t.tints().get(key);
+        BufferedImage out = new BufferedImage(src.getWidth(), src.getHeight(), BufferedImage.TYPE_INT_ARGB);
+        for (int y = 0; y < src.getHeight(); y++) {
+            for (int x = 0; x < src.getWidth(); x++) {
+                int p = src.getRGB(x, y);
+                out.setRGB(x, y, (p & 0xFF000000)
+                        | ((p >> 16 & 255) * (c >> 16 & 255) / 255) << 16
+                        | ((p >> 8 & 255) * (c >> 8 & 255) / 255) << 8
+                        | (p & 255) * (c & 255) / 255);
+            }
+        }
+        return out;
+    }
+
+    private static byte[] png(BufferedImage img) throws IOException {
+        ByteArrayOutputStream bos = new ByteArrayOutputStream();
+        ImageIO.write(img, "PNG", bos);
+        return bos.toByteArray();
     }
 
     private static byte[] synthPanelPng(int w, int h, int bgRgb, int borderRgb) throws IOException {
@@ -597,17 +507,6 @@ public final class LuxDialogueConverter {
         g.fillRoundRect(1, 1, w - 2, h - 2, 8, 8);
         g.setColor(new Color((borderRgb >> 16) & 255, (borderRgb >> 8) & 255, borderRgb & 255, 220));
         g.drawRoundRect(1, 1, w - 3, h - 3, 8, 8);
-        g.dispose();
-        ByteArrayOutputStream bos = new ByteArrayOutputStream();
-        ImageIO.write(img, "PNG", bos);
-        return bos.toByteArray();
-    }
-
-    private static byte[] synthFogPng(int w, int h) throws IOException {
-        BufferedImage img = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
-        Graphics2D g = img.createGraphics();
-        g.setPaint(new GradientPaint(0, 0, new Color(0, 0, 0, 0), 0, h, new Color(0, 0, 0, 150)));
-        g.fillRect(0, 0, w, h);
         g.dispose();
         ByteArrayOutputStream bos = new ByteArrayOutputStream();
         ImageIO.write(img, "PNG", bos);
@@ -668,13 +567,6 @@ public final class LuxDialogueConverter {
         return BARE_HEX.matcher(s).replaceAll("&#$1");
     }
 
-    private static Path resolveLuxTexturesRoot(Path luxDir) {
-        Path out = resolveCaseInsensitiveDir(luxDir, "Output");
-        if (out == null) return null;
-        Path t = out.resolve("assets").resolve("luxdialogues").resolve("textures");
-        return Files.isDirectory(t) ? t : null;
-    }
-
     private static Path resolveCaseInsensitiveDir(Path parent, String name) {
         if (parent == null || !Files.isDirectory(parent)) return null;
         Path direct = parent.resolve(name);
@@ -686,16 +578,6 @@ public final class LuxDialogueConverter {
         } catch (IOException e) {
             return null;
         }
-    }
-
-    private static int indexOfOrAdd(Map<String, ThemeImages> map, String key, ThemeImages val) {
-        int i = 0;
-        for (String k : map.keySet()) {
-            if (k.equals(key)) return i;
-            i++;
-        }
-        map.put(key, val);
-        return i;
     }
 
     private static int parseColor(String hex, int fallback) {
@@ -721,56 +603,9 @@ public final class LuxDialogueConverter {
         return sb.isEmpty() ? "NPC" : sb.toString();
     }
 
-    private static JsonObject bindingName(String name) {
-        JsonObject o = new JsonObject();
-        o.addProperty("binding_name", name);
-        return o;
-    }
-
-    private static JsonObject onceBindingName(String name) {
-        JsonObject o = new JsonObject();
-        o.addProperty("binding_name", name);
-        o.addProperty("binding_condition", "once");
-        return o;
-    }
-
-    private static JsonObject alwaysViewBind(String src, String dst) {
-        JsonObject o = new JsonObject();
-        o.addProperty("binding_type", "view");
-        o.addProperty("binding_condition", "always");
-        o.addProperty("source_property_name", src);
-        o.addProperty("target_property_name", dst);
-        return o;
-    }
-
-    private static JsonObject onceViewBind(String src, String dst) {
-        JsonObject o = new JsonObject();
-        o.addProperty("binding_type", "view");
-        o.addProperty("source_property_name", src);
-        o.addProperty("target_property_name", dst);
-        o.addProperty("binding_condition", "once");
-        return o;
-    }
-
-    private static JsonArray strArr(String... vals) {
-        JsonArray a = new JsonArray();
-        for (String v : vals) a.add(v);
-        return a;
-    }
-
     private static JsonArray numArr(int... vals) {
         JsonArray a = new JsonArray();
         for (int v : vals) a.add(v);
         return a;
-    }
-
-    private static void writeUtf8(ZipOutputStream zos, String name, String s) throws IOException {
-        writeBytes(zos, name, s.getBytes(StandardCharsets.UTF_8));
-    }
-
-    private static void writeBytes(ZipOutputStream zos, String name, byte[] b) throws IOException {
-        zos.putNextEntry(new ZipEntry(name));
-        zos.write(b);
-        zos.closeEntry();
     }
 }

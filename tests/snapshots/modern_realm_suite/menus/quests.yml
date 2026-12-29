@@ -249,10 +249,10 @@ elements:
     h: 58
     scroll-group: "quest_list"
     tiles:
-      - { x: 0, y: 0, w: 119, h: 58, glyph: "\uE05B", ascent: 7 }
-      - { x: 118, y: 0, w: 119, h: 58, glyph: "\uE05C", ascent: 7 }
-      - { x: 236, y: 0, w: 119, h: 58, glyph: "\uE05D", ascent: 7 }
-      - { x: 354, y: 0, w: 118, h: 58, glyph: "\uE05E", ascent: 7 }
+      - { x: 0, y: 0, w: 119, h: 58, glyph: "\uE067", ascent: 7 }
+      - { x: 118, y: 0, w: 119, h: 58, glyph: "\uE068", ascent: 7 }
+      - { x: 236, y: 0, w: 119, h: 58, glyph: "\uE069", ascent: 7 }
+      - { x: 354, y: 0, w: 118, h: 58, glyph: "\uE06A", ascent: 7 }
     motion: {"intro":{"length":0.15,"delay":0.232,"loop":false,"pivot":[0.5,0.5],"tracks":{"y":[[0,12,"out"],[0.15,0,"linear"]],"alpha":[[0,0,"out"],[0.107,100,"linear"]]}}}
   - id: "q1_sl"
     type: image
@@ -262,7 +262,7 @@ elements:
     w: 40
     h: 40
     scroll-group: "quest_list"
-    glyph: "\uE05F"
+    glyph: "\uE06B"
     glyph-ascent: 7
     motion: {"intro":{"length":0.15,"delay":0.244,"loop":false,"pivot":[0.5,0.5],"tracks":{"y":[[0,12,"out"],[0.15,0,"linear"]],"alpha":[[0,0,"out"],[0.107,100,"linear"]]}}}
   - id: "q1_ic"
@@ -315,10 +315,10 @@ elements:
     w: 88
     h: 28
     scroll-group: "quest_list"
-    glyph: "\uE060"
+    glyph: "\uE06C"
     glyph-ascent: 7
     motion: {"intro":{"length":0.15,"delay":0.292,"loop":false,"pivot":[0.5,0.5],"tracks":{"y":[[0,12,"out"],[0.15,0,"linear"]],"alpha":[[0,0,"out"],[0.107,100,"linear"]]}},"hover":{"length":0.12,"state":{"scale":106}},"press":{"length":0.18,"delay":0,"loop":false,"pivot":[0.5,0.5],"tracks":{"scale":[[0,100,"out"],[0.06,90,"inout"],[0.18,100,"linear"]]}}}
-    hover-glyph: "\uE061"
+    hover-glyph: "\uE06D"
     hover-glyph-ascent: 7
     label: "CLAIM"
     label-color: "#ffffff"
@@ -342,10 +342,10 @@ elements:
     h: 58
     scroll-group: "quest_list"
     tiles:
-      - { x: 0, y: 0, w: 119, h: 58, glyph: "\uE062", ascent: 7 }
-      - { x: 118, y: 0, w: 119, h: 58, glyph: "\uE063", ascent: 7 }
-      - { x: 236, y: 0, w: 119, h: 58, glyph: "\uE064", ascent: 7 }
-      - { x: 354, y: 0, w: 118, h: 58, glyph: "\uE065", ascent: 7 }
+      - { x: 0, y: 0, w: 119, h: 58, glyph: "\uE06E", ascent: 7 }
+      - { x: 118, y: 0, w: 119, h: 58, glyph: "\uE06F", ascent: 7 }
+      - { x: 236, y: 0, w: 119, h: 58, glyph: "\uE070", ascent: 7 }
+      - { x: 354, y: 0, w: 118, h: 58, glyph: "\uE071", ascent: 7 }
     motion: {"intro":{"length":0.15,"delay":0.304,"loop":false,"pivot":[0.5,0.5],"tracks":{"y":[[0,12,"out"],[0.15,0,"linear"]],"alpha":[[0,0,"out"],[0.107,100,"linear"]]}}}
   - id: "q2_sl"
     type: image
@@ -355,7 +355,7 @@ elements:
     w: 40
     h: 40
     scroll-group: "quest_list"
-    glyph: "\uE066"
+    glyph: "\uE072"
     glyph-ascent: 7
     motion: {"intro":{"length":0.15,"delay":0.316,"loop":false,"pivot":[0.5,0.5],"tracks":{"y":[[0,12,"out"],[0.15,0,"linear"]],"alpha":[[0,0,"out"],[0.107,100,"linear"]]}}}
   - id: "q2_ic"
@@ -408,10 +408,10 @@ elements:
     w: 88
     h: 28
     scroll-group: "quest_list"
-    glyph: "\uE060"
+    glyph: "\uE06C"
     glyph-ascent: 7
     motion: {"intro":{"length":0.15,"delay":0.364,"loop":false,"pivot":[0.5,0.5],"tracks":{"y":[[0,12,"out"],[0.15,0,"linear"]],"alpha":[[0,0,"out"],[0.107,100,"linear"]]}},"hover":{"length":0.12,"state":{"scale":106}},"press":{"length":0.18,"delay":0,"loop":false,"pivot":[0.5,0.5],"tracks":{"scale":[[0,100,"out"],[0.06,90,"inout"],[0.18,100,"linear"]]}}}
-    hover-glyph: "\uE061"
+    hover-glyph: "\uE06D"
     hover-glyph-ascent: 7
     label: "CLAIM"
     label-color: "#ffffff"
@@ -435,10 +435,10 @@ elements:
     h: 58
     scroll-group: "quest_list"
     tiles:
-      - { x: 0, y: 0, w: 119, h: 58, glyph: "\uE062", ascent: 7 }
-      - { x: 118, y: 0, w: 119, h: 58, glyph: "\uE063", ascent: 7 }
-      - { x: 236, y: 0, w: 119, h: 58, glyph: "\uE064", ascent: 7 }
-      - { x: 354, y: 0, w: 118, h: 58, glyph: "\uE065", ascent: 7 }
+      - { x: 0, y: 0, w: 119, h: 58, glyph: "\uE06E", ascent: 7 }
+      - { x: 118, y: 0, w: 119, h: 58, glyph: "\uE06F", ascent: 7 }
+      - { x: 236, y: 0, w: 119, h: 58, glyph: "\uE070", ascent: 7 }
+      - { x: 354, y: 0, w: 118, h: 58, glyph: "\uE071", ascent: 7 }
     motion: {"intro":{"length":0.15,"delay":0.376,"loop":false,"pivot":[0.5,0.5],"tracks":{"y":[[0,12,"out"],[0.15,0,"linear"]],"alpha":[[0,0,"out"],[0.107,100,"linear"]]}}}
   - id: "q3_sl"
     type: image
@@ -448,7 +448,7 @@ elements:
     w: 40
     h: 40
     scroll-group: "quest_list"
-    glyph: "\uE066"
+    glyph: "\uE072"
     glyph-ascent: 7
     motion: {"intro":{"length":0.15,"delay":0.388,"loop":false,"pivot":[0.5,0.5],"tracks":{"y":[[0,12,"out"],[0.15,0,"linear"]],"alpha":[[0,0,"out"],[0.107,100,"linear"]]}}}
   - id: "q3_ic"
@@ -501,10 +501,10 @@ elements:
     w: 88
     h: 28
     scroll-group: "quest_list"
-    glyph: "\uE067"
+    glyph: "\uE073"
     glyph-ascent: 7
     motion: {"intro":{"length":0.15,"delay":0.436,"loop":false,"pivot":[0.5,0.5],"tracks":{"y":[[0,12,"out"],[0.15,0,"linear"]],"alpha":[[0,0,"out"],[0.107,100,"linear"]]}},"hover":{"length":0.12,"state":{"scale":106}},"press":{"length":0.18,"delay":0,"loop":false,"pivot":[0.5,0.5],"tracks":{"scale":[[0,100,"out"],[0.06,90,"inout"],[0.18,100,"linear"]]}}}
-    hover-glyph: "\uE068"
+    hover-glyph: "\uE074"
     hover-glyph-ascent: 7
     label: "START"
     label-color: "#ffffff"
@@ -527,10 +527,10 @@ elements:
     h: 58
     scroll-group: "quest_list"
     tiles:
-      - { x: 0, y: 0, w: 119, h: 58, glyph: "\uE062", ascent: 7 }
-      - { x: 118, y: 0, w: 119, h: 58, glyph: "\uE063", ascent: 7 }
-      - { x: 236, y: 0, w: 119, h: 58, glyph: "\uE064", ascent: 7 }
-      - { x: 354, y: 0, w: 118, h: 58, glyph: "\uE065", ascent: 7 }
+      - { x: 0, y: 0, w: 119, h: 58, glyph: "\uE06E", ascent: 7 }
+      - { x: 118, y: 0, w: 119, h: 58, glyph: "\uE06F", ascent: 7 }
+      - { x: 236, y: 0, w: 119, h: 58, glyph: "\uE070", ascent: 7 }
+      - { x: 354, y: 0, w: 118, h: 58, glyph: "\uE071", ascent: 7 }
     motion: {"intro":{"length":0.15,"delay":0.448,"loop":false,"pivot":[0.5,0.5],"tracks":{"y":[[0,12,"out"],[0.15,0,"linear"]],"alpha":[[0,0,"out"],[0.107,100,"linear"]]}}}
   - id: "q4_sl"
     type: image
@@ -540,7 +540,7 @@ elements:
     w: 40
     h: 40
     scroll-group: "quest_list"
-    glyph: "\uE066"
+    glyph: "\uE072"
     glyph-ascent: 7
     motion: {"intro":{"length":0.15,"delay":0.46,"loop":false,"pivot":[0.5,0.5],"tracks":{"y":[[0,12,"out"],[0.15,0,"linear"]],"alpha":[[0,0,"out"],[0.107,100,"linear"]]}}}
   - id: "q4_ic"
@@ -593,10 +593,10 @@ elements:
     w: 88
     h: 28
     scroll-group: "quest_list"
-    glyph: "\uE067"
+    glyph: "\uE073"
     glyph-ascent: 7
     motion: {"intro":{"length":0.15,"delay":0.508,"loop":false,"pivot":[0.5,0.5],"tracks":{"y":[[0,12,"out"],[0.15,0,"linear"]],"alpha":[[0,0,"out"],[0.107,100,"linear"]]}},"hover":{"length":0.12,"state":{"scale":106}},"press":{"length":0.18,"delay":0,"loop":false,"pivot":[0.5,0.5],"tracks":{"scale":[[0,100,"out"],[0.06,90,"inout"],[0.18,100,"linear"]]}}}
-    hover-glyph: "\uE068"
+    hover-glyph: "\uE074"
     hover-glyph-ascent: 7
     label: "START"
     label-color: "#ffffff"
@@ -619,10 +619,10 @@ elements:
     h: 58
     scroll-group: "quest_list"
     tiles:
-      - { x: 0, y: 0, w: 119, h: 58, glyph: "\uE062", ascent: 7 }
-      - { x: 118, y: 0, w: 119, h: 58, glyph: "\uE063", ascent: 7 }
-      - { x: 236, y: 0, w: 119, h: 58, glyph: "\uE064", ascent: 7 }
-      - { x: 354, y: 0, w: 118, h: 58, glyph: "\uE065", ascent: 7 }
+      - { x: 0, y: 0, w: 119, h: 58, glyph: "\uE06E", ascent: 7 }
+      - { x: 118, y: 0, w: 119, h: 58, glyph: "\uE06F", ascent: 7 }
+      - { x: 236, y: 0, w: 119, h: 58, glyph: "\uE070", ascent: 7 }
+      - { x: 354, y: 0, w: 118, h: 58, glyph: "\uE071", ascent: 7 }
     motion: {"intro":{"length":0.15,"delay":0.52,"loop":false,"pivot":[0.5,0.5],"tracks":{"y":[[0,12,"out"],[0.15,0,"linear"]],"alpha":[[0,0,"out"],[0.107,100,"linear"]]}}}
   - id: "q5_sl"
     type: image
@@ -632,7 +632,7 @@ elements:
     w: 40
     h: 40
     scroll-group: "quest_list"
-    glyph: "\uE066"
+    glyph: "\uE072"
     glyph-ascent: 7
     motion: {"intro":{"length":0.15,"delay":0.532,"loop":false,"pivot":[0.5,0.5],"tracks":{"y":[[0,12,"out"],[0.15,0,"linear"]],"alpha":[[0,0,"out"],[0.107,100,"linear"]]}}}
   - id: "q5_ic"
@@ -685,10 +685,10 @@ elements:
     w: 88
     h: 28
     scroll-group: "quest_list"
-    glyph: "\uE067"
+    glyph: "\uE073"
     glyph-ascent: 7
     motion: {"intro":{"length":0.15,"delay":0.58,"loop":false,"pivot":[0.5,0.5],"tracks":{"y":[[0,12,"out"],[0.15,0,"linear"]],"alpha":[[0,0,"out"],[0.107,100,"linear"]]}},"hover":{"length":0.12,"state":{"scale":106}},"press":{"length":0.18,"delay":0,"loop":false,"pivot":[0.5,0.5],"tracks":{"scale":[[0,100,"out"],[0.06,90,"inout"],[0.18,100,"linear"]]}}}
-    hover-glyph: "\uE068"
+    hover-glyph: "\uE074"
     hover-glyph-ascent: 7
     label: "START"
     label-color: "#ffffff"
@@ -711,10 +711,10 @@ elements:
     h: 58
     scroll-group: "quest_list"
     tiles:
-      - { x: 0, y: 0, w: 119, h: 58, glyph: "\uE062", ascent: 7 }
-      - { x: 118, y: 0, w: 119, h: 58, glyph: "\uE063", ascent: 7 }
-      - { x: 236, y: 0, w: 119, h: 58, glyph: "\uE064", ascent: 7 }
-      - { x: 354, y: 0, w: 118, h: 58, glyph: "\uE065", ascent: 7 }
+      - { x: 0, y: 0, w: 119, h: 58, glyph: "\uE06E", ascent: 7 }
+      - { x: 118, y: 0, w: 119, h: 58, glyph: "\uE06F", ascent: 7 }
+      - { x: 236, y: 0, w: 119, h: 58, glyph: "\uE070", ascent: 7 }
+      - { x: 354, y: 0, w: 118, h: 58, glyph: "\uE071", ascent: 7 }
     motion: {"intro":{"length":0.15,"delay":0.592,"loop":false,"pivot":[0.5,0.5],"tracks":{"y":[[0,12,"out"],[0.15,0,"linear"]],"alpha":[[0,0,"out"],[0.107,100,"linear"]]}}}
   - id: "q6_sl"
     type: image
@@ -724,7 +724,7 @@ elements:
     w: 40
     h: 40
     scroll-group: "quest_list"
-    glyph: "\uE066"
+    glyph: "\uE072"
     glyph-ascent: 7
     motion: {"intro":{"length":0.15,"delay":0.604,"loop":false,"pivot":[0.5,0.5],"tracks":{"y":[[0,12,"out"],[0.15,0,"linear"]],"alpha":[[0,0,"out"],[0.107,100,"linear"]]}}}
   - id: "q6_ic"
@@ -777,10 +777,10 @@ elements:
     w: 88
     h: 28
     scroll-group: "quest_list"
-    glyph: "\uE067"
+    glyph: "\uE073"
     glyph-ascent: 7
     motion: {"intro":{"length":0.15,"delay":0.652,"loop":false,"pivot":[0.5,0.5],"tracks":{"y":[[0,12,"out"],[0.15,0,"linear"]],"alpha":[[0,0,"out"],[0.107,100,"linear"]]}},"hover":{"length":0.12,"state":{"scale":106}},"press":{"length":0.18,"delay":0,"loop":false,"pivot":[0.5,0.5],"tracks":{"scale":[[0,100,"out"],[0.06,90,"inout"],[0.18,100,"linear"]]}}}
-    hover-glyph: "\uE068"
+    hover-glyph: "\uE074"
     hover-glyph-ascent: 7
     label: "START"
     label-color: "#ffffff"
@@ -803,10 +803,10 @@ elements:
     h: 58
     scroll-group: "quest_list"
     tiles:
-      - { x: 0, y: 0, w: 119, h: 58, glyph: "\uE062", ascent: 7 }
-      - { x: 118, y: 0, w: 119, h: 58, glyph: "\uE063", ascent: 7 }
-      - { x: 236, y: 0, w: 119, h: 58, glyph: "\uE064", ascent: 7 }
-      - { x: 354, y: 0, w: 118, h: 58, glyph: "\uE065", ascent: 7 }
+      - { x: 0, y: 0, w: 119, h: 58, glyph: "\uE06E", ascent: 7 }
+      - { x: 118, y: 0, w: 119, h: 58, glyph: "\uE06F", ascent: 7 }
+      - { x: 236, y: 0, w: 119, h: 58, glyph: "\uE070", ascent: 7 }
+      - { x: 354, y: 0, w: 118, h: 58, glyph: "\uE071", ascent: 7 }
     motion: {"intro":{"length":0.15,"delay":0.664,"loop":false,"pivot":[0.5,0.5],"tracks":{"y":[[0,12,"out"],[0.15,0,"linear"]],"alpha":[[0,0,"out"],[0.107,100,"linear"]]}}}
   - id: "q7_sl"
     type: image
@@ -816,7 +816,7 @@ elements:
     w: 40
     h: 40
     scroll-group: "quest_list"
-    glyph: "\uE066"
+    glyph: "\uE072"
     glyph-ascent: 7
     motion: {"intro":{"length":0.15,"delay":0.676,"loop":false,"pivot":[0.5,0.5],"tracks":{"y":[[0,12,"out"],[0.15,0,"linear"]],"alpha":[[0,0,"out"],[0.107,100,"linear"]]}}}
   - id: "q7_ic"
@@ -869,10 +869,10 @@ elements:
     w: 88
     h: 28
     scroll-group: "quest_list"
-    glyph: "\uE067"
+    glyph: "\uE073"
     glyph-ascent: 7
     motion: {"intro":{"length":0.15,"delay":0.724,"loop":false,"pivot":[0.5,0.5],"tracks":{"y":[[0,12,"out"],[0.15,0,"linear"]],"alpha":[[0,0,"out"],[0.107,100,"linear"]]}},"hover":{"length":0.12,"state":{"scale":106}},"press":{"length":0.18,"delay":0,"loop":false,"pivot":[0.5,0.5],"tracks":{"scale":[[0,100,"out"],[0.06,90,"inout"],[0.18,100,"linear"]]}}}
-    hover-glyph: "\uE068"
+    hover-glyph: "\uE074"
     hover-glyph-ascent: 7
     label: "START"
     label-color: "#ffffff"
@@ -895,10 +895,10 @@ elements:
     h: 58
     scroll-group: "quest_list"
     tiles:
-      - { x: 0, y: 0, w: 119, h: 58, glyph: "\uE05B", ascent: 7 }
-      - { x: 118, y: 0, w: 119, h: 58, glyph: "\uE05C", ascent: 7 }
-      - { x: 236, y: 0, w: 119, h: 58, glyph: "\uE05D", ascent: 7 }
-      - { x: 354, y: 0, w: 118, h: 58, glyph: "\uE05E", ascent: 7 }
+      - { x: 0, y: 0, w: 119, h: 58, glyph: "\uE067", ascent: 7 }
+      - { x: 118, y: 0, w: 119, h: 58, glyph: "\uE068", ascent: 7 }
+      - { x: 236, y: 0, w: 119, h: 58, glyph: "\uE069", ascent: 7 }
+      - { x: 354, y: 0, w: 118, h: 58, glyph: "\uE06A", ascent: 7 }
     motion: {"intro":{"length":0.15,"delay":0.736,"loop":false,"pivot":[0.5,0.5],"tracks":{"y":[[0,12,"out"],[0.15,0,"linear"]],"alpha":[[0,0,"out"],[0.107,100,"linear"]]}}}
   - id: "q8_sl"
     type: image
@@ -908,7 +908,7 @@ elements:
     w: 40
     h: 40
     scroll-group: "quest_list"
-    glyph: "\uE05F"
+    glyph: "\uE06B"
     glyph-ascent: 7
     motion: {"intro":{"length":0.15,"delay":0.748,"loop":false,"pivot":[0.5,0.5],"tracks":{"y":[[0,12,"out"],[0.15,0,"linear"]],"alpha":[[0,0,"out"],[0.107,100,"linear"]]}}}
   - id: "q8_ic"
@@ -961,10 +961,10 @@ elements:
     w: 88
     h: 28
     scroll-group: "quest_list"
-    glyph: "\uE069"
+    glyph: "\uE075"
     glyph-ascent: 7
     motion: {"intro":{"length":0.15,"delay":0.796,"loop":false,"pivot":[0.5,0.5],"tracks":{"y":[[0,12,"out"],[0.15,0,"linear"]],"alpha":[[0,0,"out"],[0.107,100,"linear"]]}},"hover":{"length":0.12,"state":{"scale":106}},"press":{"length":0.18,"delay":0,"loop":false,"pivot":[0.5,0.5],"tracks":{"scale":[[0,100,"out"],[0.06,90,"inout"],[0.18,100,"linear"]]}}}
-    hover-glyph: "\uE06A"
+    hover-glyph: "\uE076"
     hover-glyph-ascent: 7
     label: "START"
     label-color: "#ffffff"
@@ -998,10 +998,10 @@ elements:
     y: 114
     w: 46
     h: 26
-    glyph: "\uE06B"
+    glyph: "\uE077"
     glyph-ascent: 7
     motion: {"intro":{"length":0.15,"delay":0.82,"loop":false,"pivot":[0.5,0.5],"tracks":{"y":[[0,12,"out"],[0.15,0,"linear"]],"alpha":[[0,0,"out"],[0.107,100,"linear"]]}},"hover":{"length":0.12,"state":{"scale":106}},"press":{"length":0.18,"delay":0,"loop":false,"pivot":[0.5,0.5],"tracks":{"scale":[[0,100,"out"],[0.06,90,"inout"],[0.18,100,"linear"]]}}}
-    hover-glyph: "\uE06C"
+    hover-glyph: "\uE078"
     hover-glyph-ascent: 7
     label: "↑"
     label-color: "#ffffff"
@@ -1021,10 +1021,10 @@ elements:
     y: 148
     w: 46
     h: 26
-    glyph: "\uE06B"
+    glyph: "\uE077"
     glyph-ascent: 7
     motion: {"intro":{"length":0.15,"delay":0.832,"loop":false,"pivot":[0.5,0.5],"tracks":{"y":[[0,12,"out"],[0.15,0,"linear"]],"alpha":[[0,0,"out"],[0.107,100,"linear"]]}},"hover":{"length":0.12,"state":{"scale":106}},"press":{"length":0.18,"delay":0,"loop":false,"pivot":[0.5,0.5],"tracks":{"scale":[[0,100,"out"],[0.06,90,"inout"],[0.18,100,"linear"]]}}}
-    hover-glyph: "\uE06C"
+    hover-glyph: "\uE078"
     hover-glyph-ascent: 7
     label: "↓"
     label-color: "#ffffff"
@@ -1044,10 +1044,10 @@ elements:
     y: 184
     w: 46
     h: 26
-    glyph: "\uE06D"
+    glyph: "\uE079"
     glyph-ascent: 7
     motion: {"intro":{"length":0.15,"delay":0.844,"loop":false,"pivot":[0.5,0.5],"tracks":{"y":[[0,12,"out"],[0.15,0,"linear"]],"alpha":[[0,0,"out"],[0.107,100,"linear"]]}},"hover":{"length":0.12,"state":{"scale":106}},"press":{"length":0.18,"delay":0,"loop":false,"pivot":[0.5,0.5],"tracks":{"scale":[[0,100,"out"],[0.06,90,"inout"],[0.18,100,"linear"]]}}}
-    hover-glyph: "\uE06E"
+    hover-glyph: "\uE07A"
     hover-glyph-ascent: 7
     label: "TOP"
     label-color: "#ffffff"

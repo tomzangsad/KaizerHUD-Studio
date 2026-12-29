@@ -6,6 +6,7 @@
 //! - Real bounding-box computation (`visible_bounds_width/height/offset`)
 //! - Per-face animated sub-geometry extraction (`.anim_<idx>`) and 2D flat quad geometry
 
+use crate::j2b::armor3d::{WornBone, WornPart};
 use crate::j2b::atlas::{AnimatedStrip, AtlasRect, ModelTextureSheet};
 use crate::j2b::types::{DisplayTransform, ModelElement, ResolvedModel};
 use serde_json::{json, Map, Value};
@@ -251,6 +252,56 @@ pub fn build_3d_elytra_geometry(
         identifier,
         json: geo_json,
     }
+}
+
+/// Compile worn 3D armor: the cubes hang from the bones of Bedrock's own player armor, so they move with the player.
+///
+/// The parts have their front at +Z, Bedrock's player at -Z: every part gets a bone of its own that turns it around.
+pub fn build_armor3d_geometry(namespace: &str, geo_key: &str, parts: &[WornPart], sheet: Option<&ModelTextureSheet>) -> BuiltGeometry {
+    let identifier = format!("geometry.{}.{}", namespace, geo_key);
+    let (tex_w, tex_h) = sheet.map(|s| (s.width, s.height)).unwrap_or((16, 16));
+    let mut bones = vec![json!({ "name": "waist", "pivot": [0.0, 12.0, 0.0] })];
+    for b in [WornBone::Body, WornBone::Head, WornBone::RightArm, WornBone::LeftArm, WornBone::RightLeg, WornBone::LeftLeg] {
+        let (name, pivot) = b.bedrock();
+        bones.push(json!({ "name": name, "parent": if b == WornBone::Body { "waist" } else { "body" }, "pivot": pivot }));
+    }
+    for (i, part) in parts.iter().enumerate() {
+        let mut cubes = compile_cubes(
+            &part.elements,
+            |tex_ref, face_uv| map_uv_to_sheet(face_uv, sheet.and_then(|s| s.sprites.get(tex_ref))),
+            |_| true,
+        )
+        .base_cubes;
+        if cubes.is_empty() {
+            continue;
+        }
+        let at = [part.anchor[0] as f64, part.anchor[1] as f64, -part.anchor[2] as f64];
+        transform_compiled_cubes(&mut cubes, [1.0; 3], [at[0], at[1] - 8.0, at[2]]);
+        let pivot = [round4(at[0] as f32), round4(at[1] as f32), round4(at[2] as f32)];
+        let mut parent = part.bone.bedrock().0.to_string();
+        if part.rotation.iter().any(|r| r.abs() > 1e-4) {
+            let name = format!("kz_a{}_r", i);
+            let [x, y, z] = part.rotation;
+            bones.push(json!({ "name": name, "parent": parent, "pivot": pivot, "rotation": [round4(x), round4(-y), round4(-z)] }));
+            parent = name;
+        }
+        bones.push(json!({ "name": format!("kz_a{}", i), "parent": parent, "pivot": pivot, "rotation": [0.0, 180.0, 0.0], "cubes": cubes }));
+    }
+    let json = json!({
+        "format_version": "1.21.0",
+        "minecraft:geometry": [{
+            "description": {
+                "identifier": identifier,
+                "texture_width": tex_w,
+                "texture_height": tex_h,
+                "visible_bounds_width": 4.0,
+                "visible_bounds_height": 4.0,
+                "visible_bounds_offset": [0.0, 1.0, 0.0]
+            },
+            "bones": bones
+        }]
+    });
+    BuiltGeometry { identifier, json }
 }
 
 /// Compile a flat 2D item (used when a 2D item needs an attachable, e.g. animated 2D items or custom bows/shields).

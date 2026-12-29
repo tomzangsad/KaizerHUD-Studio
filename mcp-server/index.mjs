@@ -63,7 +63,7 @@ import { TT_TOOLS, TT_PICTURES, createTtTools, resolveTtProjectsDir } from './tt
 
 import { briefQuestions, missingQuestions, elicitationSchema, chatQuestions, buildDesignSpec } from './design_brief.mjs';
 
-const SERVER_INFO = { name: 'kaizer-studio-mcp', version: '2.4.0' };
+const SERVER_INFO = { name: 'kaizer-studio-mcp', version: '2.5.0' };
 const SUPPORTED_PROTOCOLS = ['2025-06-18', '2025-03-26', '2024-11-05'];
 
 // What the connected client said it can do (initialize), e.g. { elicitation: {} }
@@ -504,7 +504,7 @@ Pixel-art tips: few colours per object (a ramp from pixel_palette), 1 px dark or
         name: { type: 'string' },
         element_id: { description: 'hud_element / gui_element' },
         menu_id: { type: 'string', description: 'gui_image / gui_element' },
-        slot: { type: 'string', enum: ['dialogueBg', 'portraitFrame', 'avatar', 'nameplate', 'answerBg'] },
+        slot: { type: 'string', enum: ['dialogueBg', 'portraitFrame', 'avatar', 'nameplate', 'answerBg', 'choiceRow', 'choiceSel', 'choiceHand'] },
         offset: { type: 'array', items: { type: 'number' }, description: 'HUD [x, y] from the anchor' },
         anchor_from: { type: 'string', description: 'HUD anchor (default top_left)' },
         group: { type: 'string', description: 'HUD group' },
@@ -1110,11 +1110,27 @@ Pixel-art tips: few colours per object (a ramp from pixel_palette), 1 px dark or
         project_id: { type: 'string', description: 'Optional when Dialogue Studio is open live' },
         theme: { type: 'string', enum: ['royal_kingdom', 'warm_parchment', 'emerald_grove', 'cyber_neon', 'void_arcane', 'frost_citadel'] },
         colors: { type: 'object', description: '{ name, dialogue, answer, selected } hex colors like #ffea9f' },
-        settings: { type: 'object', description: '{ typingSpeed, range, effect: freeze|none, answerNumbers, preventExit, preventSkip, showName, showPortrait, backgroundFog, bedrockMode: hybrid|hud|form }' },
+        settings: { type: 'object', description: '{ typingSpeed, range, effect: none (can walk) | slowness | freeze, answerNumbers, preventExit, preventSkip, showName, showPortrait, backgroundFog, bedrockMode: hybrid (choices as buttons, player stands still while choosing) | hud (everything on the HUD, pick with the hotbar, can walk; touch screens still get buttons) | form }' },
         sounds: { type: 'object', description: '{ typing, selection, confirm } as "sound.key;volume;pitch"' },
         speaker: { type: 'string' },
         namespace: { type: 'string' },
         dialogue_id: { type: 'string' },
+      },
+    },
+  },
+  {
+    name: 'dlg_set_layout',
+    description: 'Arrange a dialogue freely instead of the fixed box (needs Dialogue Studio open live). Start from a ready-made layout with preset: classic (RPG box), bubble (speech bubble with the NPC in 3D), novel (visual novel bar), subtitle (text only, choices side by side), card (panel right of the crosshair). Then move or resize pieces. Units are GUI pixels from the MIDDLE of the BOTTOM edge of the screen: x to the right, y up is negative (hotbar ends at -22, hearts at -39, keep pieces above -50). Returns the full layout; look at it with studio_capture_preview.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        preset: { type: 'string', enum: ['classic', 'bubble', 'novel', 'subtitle', 'card'], description: 'Replaces the layout and its pictures' },
+        pieces: {
+          type: 'object',
+          description: 'Only what changes: { box|frame|avatar|plate: {on,x,y,w,h}, avatar also {d3,yaw,pitch,headYaw,headPitch,full}, name: {on,x,y,w,align,shadow}, text: {x,y,w,rows,step,align,shadow}, choices: {x,y,w,h,dir: v|h,step,max (1-8),align,textX,textY, panel:{on,x,y,w,h}, row:{on}, sel:{on}, hand:{on,x,y}, icon:{on,x,y,size}} }. Pictures: pixel_place target dlg_texture with slot dialogueBg, nameplate, avatar, choiceRow, choiceSel, choiceHand, answerBg.',
+        },
+        keep_colors: { type: 'boolean', description: 'With preset: keep the text colors of the dialogue' },
+        off: { type: 'boolean', description: 'true = back to the fixed box' },
       },
     },
   },
@@ -1150,7 +1166,7 @@ Pixel-art tips: few colours per object (a ramp from pixel_palette), 1 px dark or
         answer_index: { type: 'number', description: '0-based position alternative to answer_id' },
         answer: {
           type: 'object',
-          description: '{ id, text, goto, condition, reply: string[], sound, actions: string[] }',
+          description: '{ id, text, goto, condition, reply: string[], sound, actions: string[], icon } - icon only shows in a free layout: chat, heart, gift, coin, sword, book, star, question, door, quest, yes, no, or a PNG data URL',
         },
       },
       required: ['action', 'page_id'],
@@ -1358,11 +1374,13 @@ const SCHEMA_DOC = `# KaizerHUD Studio Unified MCP v2.0 Schema
 - \`button.actions\` / \`input.actions\`:
   - Navigation & Vars: \`open:<menu_id>?k1=v1&k2=v2\`, \`back\`, \`next\`, \`prev\`, \`close\`, \`set:<var>=<val>\`, \`add:<var>=<delta>\`, \`mul:<var>=<factor>\`, \`input:<var>\`, \`spin:<roulette_id>\`, \`scroll:<area_id>:<dx>:<dy>\`.
   - Built-in Vault Economy (Optional): \`buy:<item_id>:<qty>:<total_price>\`, \`sell:<item_id>:<qty>:<total_price>\`, \`sellhand:<unit_price>\`, \`pay:<amount>\`, \`trade:<mode>:<item_id>:<qty>:<total_price>\`.
+    - Values kept on the player: \`save:<key>=<value>\`, \`save:<key>+=<n>\`; read with {saved:key|0}, {toggle:key}. Sums in any text: {calc:floor({saved:xp|0}/100)+1}.
+    - AuthMe pages: \`auth:login:<pwVar> > <page>\`, \`auth:register:<pwVar>:<pwVar2> > <page>\`, \`auth:change:<old>:<new>:<new2>\`, \`auth:logout\`; {account:state} is new|out|in|none, {auth_msg} says what went wrong.
   - External Plugins / Commands: \`player:<cmd>\`, \`console:<cmd>\`, \`message:<text>\`, \`sound:<key>\`, \`server:<proxy>\`, \`event:<key>\`.
 - Dynamic Session Variables & Inline Math: set params via \`open:confirm?item_id=ia:ns:sword&item_name=Fire Sword&unit_price=500\` or let players edit values with an \`input\` element (\`varName: "qty"\`). Use \`{qty}\`, \`{item_id}\`, and arithmetic like \`{qty*unit_price}\` in Text, Button labels, Item IDs, and Console/Player commands!
 - \`item.item\`: \`minecraft:diamond_sword\`, \`itemsadder:ns:id\` / \`ia:ns:id\`, \`nexo:id\`, \`oraxen:id\`, \`custom:<mat>:<cmd>\`, \`model:<mat>:<ns>:<key>\`, \`slot:head|chest|legs|feet|hand|offhand\`, or \`{item_id}\`.
 - \`custom_model\`: \`{ modelId: "meg:dragon" | "bm:boss", animation: "idle", scale3d: 1, angle: 20, spin: false, spinSpeed: 45, hitboxW: 1, hitboxH: 2 }\`.
-- \`input\`: \`{ varName: "qty", inputType: "number"|"slider"|"text", defaultValue: "1", min: 1, max: 64, step: 1, prefix: "Qty: ", suffix: "", promptTitle, placeholder, textColor, bgColor, borderColor, scale, shadow, align, actions }\`.
+- \`input\`: \`{ varName: "qty", inputType: "number"|"slider"|"text"|"password" (only for auth: actions), defaultValue: "1", min: 1, max: 64, step: 1, prefix: "Qty: ", suffix: "", promptTitle, placeholder, bedrockInline: true|false (Bedrock: type inside the page; needs settings.bedrockSmooth, sent with the next pressed button), textColor, bgColor, borderColor, scale, shadow, align, actions }\`.
 - \`roulette\`: Crate roulette (\`{ slotSize, slotGap, durationSec, spinStyle: "csgo"|"tease"|"slot_v"|"flash"|"flip", reels, cardCount, tickSound, winSound, pointerColor, bgColor, rewards: [{ id, name, color, item, weight, actions }] }\`; \`reels\`: 1..5 columns for \`slot_v\`; \`cardCount\`: 3..9 cards for \`flash\`/\`flip\`). Trigger via \`spin:<roulette_id>\` on a button.
 - \`scroll_area\`: In-page scrollable/pannable viewport (\`{ scrollMode: "vertical"|"horizontal"|"pan2d"|"both", contentW, contentH, stepPx, showScrollbar, bgColor, borderColor }\`). Attach children by setting child element \`scrollGroup\` to the \`scroll_area\` element's \`id\`, or trigger \`scroll:<area_id>:<dx>:<dy>\`.
 - \`player_model\`: \`{ java3d, outfit, pose, turn, angle, spinSpeed }\`.
@@ -1397,6 +1415,8 @@ Start every multi-page GUI project with \`art_generate_ui_kit\` (\`attach_to_pro
   - Never overlap interactive controls (\`button\`, \`input\`) — verify with \`studio_capture_preview(overlay: "hitboxes")\`.
 - **Typography Hierarchy & Contrast (WCAG >= 4.5:1):**
   - Page Title: \`scale: 1.5-1.8\`, high-contrast \`#f8fafc\` or theme accent (\`#f5d27a\`, \`#22d3ee\`) with \`shadow: true\`.
+  - Big letters: \`font: 'big'\` on a text (\`labelFont: 'big'\` on a button) = large capital letters on both editions, placeholders work (a capital is 7 px high at scale 1).
+  - Full screen on Bedrock: \`bedrockFit: true\` on the menu makes the whole page grow and shrink with the player's screen (pages with only pictures, buttons, texts, items and players).
   - Section / Card Title: \`scale: 1.0-1.2\`, crisp white \`#ffffff\`.
   - Price / Stat / Caption: \`scale: 0.85-0.95\`, muted tint (\`#cbd5e1\` / \`#a99ec2\`, still >= 4.5:1 over dark surface).
   - Never place dark gray (\`#555\` / \`&8\`) text on dark obsidian panels — unreadable in 3D world lighting.
@@ -1688,7 +1708,7 @@ async function attachArtwork(art, attach, extra = {}) {
 
 /* ───────── Pixel Studio for AI (pixel_*, pixel_engine.mjs) ───────── */
 
-const DLG_SLOTS = ['dialogueBg', 'portraitFrame', 'avatar', 'nameplate', 'answerBg'];
+const DLG_SLOTS = ['dialogueBg', 'portraitFrame', 'avatar', 'nameplate', 'answerBg', 'choiceRow', 'choiceSel', 'choiceHand'];
 
 function pixelInfo(c) {
   return {
@@ -3147,6 +3167,12 @@ async function handleToolCall(name, args = {}) {
       return { applied: examples[idx].name, projectId: rec._id, pages: data.pages.length, note: 'Created as a new project on disk (Studio not open on a dialogue).' };
     }
 
+    case 'dlg_set_layout': {
+      if (!(await resolveDlgLiveContext({}))) throw new Error('dlg_set_layout needs the dialogue open in Dialogue Studio (dlg_open_project opens a saved one): the pictures of a layout are drawn there');
+      markMutated('dlg');
+      return await callLive('dlg.set_layout', { preset: args.preset, pieces: args.pieces, keepColors: args.keep_colors, off: args.off });
+    }
+
     case 'dlg_set_style': {
       markMutated('dlg');
       const liveCtx = await resolveDlgLiveContext(args);
@@ -3348,7 +3374,7 @@ async function handleToolCall(name, args = {}) {
       if (!st.live) throw new Error('dlg_export requires the running desktop app (Rust codegen) — open KaizerHUD Studio first');
       const liveCtx = await resolveDlgLiveContext(args);
       const data = liveCtx
-        ? normalizeDlgProject((await callLive('dlg.get_project', {})).data)
+        ? normalizeDlgProject((await callLive('dlg.export_data', {}, 60000)).data)
         : loadDlgNormalized(args.project_id).data;
       const report = validateDlgProject(data);
       if (report.errors.length) {

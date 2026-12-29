@@ -1206,7 +1206,25 @@
         .replace(/%ajlb_lb_[a-z_]+?_(\d+)_[a-z]+_name%/g, (m, n) => ['Notch', 'Alex', 'Kaizer', 'Mochi', 'Boba', 'Taro', 'Kiwi'][(n - 1) % 7])
         .replace(/%ajlb_lb_[a-z_]+?_(\d+)_[a-z]+_value%/g, (m, n) => String(Math.max(40, 980 - n * 115))).replace(/%ajlb_position_[a-z_]+%/g, '24')
         .replace(/%player_health_rounded%/g, '20').replace(/%player_food_level%/g, '18').replace(/%vault_rank%/g, 'VIP').replace(/%player_ping%/g, '32')
-        .replace(/%statistic_hours_played%/g, '48');
+        .replace(/%statistic_hours_played%/g, '48').replace(/%statistic_time_played%/g, '4h 20m').replace(/%statistic_mine_block%/g, '512').replace(/%statistic_[a-z_]+%/g, '7')
+        .replace(/%server_online%/g, '8').replace(/%server_max_players%/g, '100');
+
+    /** A text of a page as a player would first see it: its starting variables, nothing saved yet */
+    function sampleText(page, text) {
+        const vars = page.vars || {};
+        let s = SAMPLE(text);
+        for (let i = 0; i < 2 && s.includes('{'); i++) {
+            s = s.replace(/\{(saved|toggle|ready|cooldown|uses):([\w.-]+)(?:\|([^{}]*))?\}/g, (full, what, key, def) => ({ saved: def || '', toggle: def || 'false', ready: 'true', cooldown: '', uses: '1' }[what]))
+                .replace(/\{account:state\}/g, 'out').replace(/\{account:min\}/g, '5')
+                .replace(/\{([\w.-]+)\}/g, (full, key) => (key in vars ? String(vars[key]) : full))
+                .replace(/\{([\w.]+)([*+/-])([\w.]+)\}/g, (full, a, op, b) => {
+                    const x = Number(vars[a] != null ? vars[a] : a), y = Number(vars[b] != null ? vars[b] : b);
+                    if (!Number.isFinite(x) || !Number.isFinite(y)) return full;
+                    return String(Math.round((op === '*' ? x * y : op === '+' ? x + y : op === '-' ? x - y : y ? x / y : 0) * 100) / 100);
+                });
+        }
+        return GS.Model.applyTextTokens(s);
+    }
 
     function runs(text, base) {
         const out = [];
@@ -1238,16 +1256,20 @@
         const imgOf = (id) => (id && imgs[id] && imgs[id].data) || null;
         const byId = Object.create(null);
         for (const el of (page.elements || [])) if (el && el.id) byId[el.id] = el;
+        const say = (t) => sampleText(page, t);
+        if ((page.elements || []).some(e => e.font === 'big' || e.labelFont === 'big')) { try { await document.fonts.load('16px KzTen'); } catch (err) { /* the other font does */ } }
         let bi = -1;
         for (const e of (page.elements || [])) {
-            if (e.hidden) continue;
+            if (e.hidden || !GS.Model.evalConditions(e.visibility, say, () => true)) continue;
+            const area = e.scrollGroup && byId[e.scrollGroup];
             const par = e.parent && byId[e.parent] ? byId[e.parent] : null;
             const pRot = par && Number(par.rotation) ? Number(par.rotation) : 0;
             const eRot = Number(e.rotation) ? Number(e.rotation) : 0;
             const alpha = (e.opacity != null && Number.isFinite(Number(e.opacity))) ? Math.max(0, Math.min(1, Number(e.opacity))) : 1;
-            const needSave = !!(pRot || eRot || alpha < 1);
+            const needSave = !!(pRot || eRot || alpha < 1 || area);
             if (needSave) {
                 g.save();
+                if (area) { g.beginPath(); g.rect(area.x * scale, area.y * scale, area.w * scale, area.h * scale); g.clip(); }
                 if (alpha < 1) g.globalAlpha = alpha;
                 if (pRot) {
                     const pcx = (par.x + par.w / 2) * scale, pcy = (par.y + par.h / 2) * scale;
@@ -1295,11 +1317,11 @@
                     g.strokeStyle = 'rgba(255,255,255,.25)';
                     g.strokeRect(e.x * scale + 0.5, e.y * scale + 0.5, e.w * scale - 1, e.h * scale - 1);
                 }
-                if (e.type === 'button' && e.label) drawText(g, e.label, e.labelColor, e.x, e.y, e.w, e.h, 'center', scale, e.labelScale || 1);
+                if (e.type === 'button' && e.label) drawText(g, say(e.label), e.labelColor, e.x, e.y, e.w, e.h, 'center', scale, e.labelScale || 1, e.labelFont === 'big');
             } else if (e.type === 'item') {
                 if (String(e.item || '').trim().toLowerCase() === 'air') { /* empty slot */ }
                 else {
-                    const src = GS.Items && GS.Items.url(e.item);
+                    const src = GS.Items && GS.Items.url(say(e.item));
                     if (src) {
                         const img = await new Promise(res => { const im = new Image(); im.onload = () => res(im); im.onerror = () => res(null); im.src = src; });
                         if (img) g.drawImage(img, e.x * scale, e.y * scale, e.w * scale, e.h * scale);
@@ -1329,6 +1351,8 @@
                 }
                 g.strokeStyle = e.mapBorderColor || '#d9d9d9';
                 g.strokeRect(e.x * scale + 0.5, e.y * scale + 0.5, n * cs * scale - 1, n * cs * scale - 1);
+            } else if (e.type === 'scroll_area' && e.bgAlpha === 0) {
+                /* nothing behind the list */
             } else if (e.type === 'scroll_area') {
                 g.fillStyle = e.bgColor || 'rgba(12,17,27,0.85)';
                 g.fillRect(e.x * scale, e.y * scale, e.w * scale, e.h * scale);
@@ -1365,24 +1389,42 @@
                 g.fillRect(e.x * scale, e.y * scale, e.w * scale, e.h * scale);
                 g.strokeStyle = e.borderColor || '#52a0f0';
                 g.strokeRect(e.x * scale + 0.5, e.y * scale + 0.5, e.w * scale - 1, e.h * scale - 1);
-                const disp = `${e.prefix || ''}${e.defaultValue == null ? '1' : e.defaultValue}${e.suffix || ''}`;
-                drawText(g, disp, e.textColor || '#ffffff', e.x, e.y, e.w, e.h, e.align || 'center', scale, e.scale || 1);
+                const disp = e.inputType === 'password' || e.defaultValue === '' ? '&7' + (e.placeholder || '') : `${e.prefix || ''}${e.defaultValue == null ? '1' : e.defaultValue}${e.suffix || ''}`;
+                drawText(g, disp, e.textColor || '#ffffff', e.x + (e.align === 'left' ? 5 : 0), e.y, e.w, e.h, e.align || 'center', scale, e.scale || 1);
+            } else if (e.type === 'control' && GS.Controls) {
+                await GS.Controls.loadFonts();
+                g.save(); g.translate(e.x * scale, e.y * scale); g.scale(scale, scale);
+                GS.Controls.drawControl(g, e, GS.Controls.resolveValue(e), e.w, e.h);
+                g.restore();
             } else if (e.type === 'player_head' || e.type === 'player_model') {
                 // the same stand-in pictures GUI Studio shows on the canvas
                 const src = (GS.Items && GS.Items.skinArt(e.type, e.angle)) || (e.type === 'player_head' ? 'img/player_head.png' : 'img/player_model.png');
                 const img = await new Promise(res => { const im = new Image(); im.onload = () => res(im); im.onerror = () => res(null); im.src = src; });
                 if (img) g.drawImage(img, e.x * scale, e.y * scale, e.w * scale, e.h * scale);
             } else if (e.type === 'text') {
-                drawText(g, e.text, e.color, e.x, e.y, e.w, e.h, e.align, scale, e.scale || 1);
+                drawText(g, say(e.text), e.color, e.x, e.y, e.w, e.h, e.align, scale, e.scale || 1, e.font === 'big', e.shadow === false);
             }
             if (needSave) g.restore();
         }
         return c;
     }
 
-    function drawText(g, text, color, x, y, w, h, align, scale, textScale) {
+    function drawText(g, text, color, x, y, w, h, align, scale, textScale, big, flat) {
         const ts = (textScale || 1) * scale;
-        const parts = runs(text, color || '#ffffff');
+        const parts = runs(big ? String(text).toUpperCase().replace(/&([0-9A-FK-OR])/g, (m) => m.toLowerCase()) : text, color || '#ffffff');
+        if (big) {
+            // GS.BigFont: capitals 7 px high, in the middle of the box
+            g.font = `${GS.BigFont.cssSize * ts}px KzTen, Minecraftia, monospace`; g.textBaseline = 'alphabetic';
+            const total = parts.reduce((n, p) => n + g.measureText(p.t).width, 0);
+            let cx = align === 'left' ? x * scale : align === 'right' ? (x + w) * scale - total : (x + w / 2) * scale - total / 2;
+            const cy = (y + h / 2) * scale + 3.5 * ts;
+            for (const p of parts) {
+                if (!flat) { g.fillStyle = 'rgba(0,0,0,.6)'; g.fillText(p.t, cx + ts, cy + ts); }
+                g.fillStyle = p.col; g.fillText(p.t, cx, cy);
+                cx += g.measureText(p.t).width;
+            }
+            return;
+        }
         g.font = `${8 * ts}px Minecraftia, monospace`;
         g.textBaseline = 'alphabetic';
         const widthOf = (p) => { g.font = `${p.bold ? 'bold ' : ''}${8 * ts}px Minecraftia, monospace`; return g.measureText(p.t).width; };
@@ -1394,8 +1436,7 @@
         const cy = (y + h / 2) * scale - 4 * ts + capTop;
         for (const p of parts) {
             g.font = `${p.bold ? 'bold ' : ''}${8 * ts}px Minecraftia, monospace`;
-            g.fillStyle = 'rgba(0,0,0,.6)';
-            g.fillText(p.t, cx + scale, cy + scale);
+            if (!flat) { g.fillStyle = 'rgba(0,0,0,.6)'; g.fillText(p.t, cx + scale, cy + scale); }
             g.fillStyle = p.col;
             g.fillText(p.t, cx, cy);
             cx += g.measureText(p.t).width;

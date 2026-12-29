@@ -19,12 +19,40 @@ final class BedrockMenus {
         boolean isBedrock(UUID id);
         boolean send(UUID id, Object form);
         default boolean canSendForms() { return true; }
+        /** Device and input as they were at the login: {"GOOGLE", "TOUCH"}, or null */
+        default String[] input(UUID id) { return null; }
         String name();
     }
 
     private final KaizerCorePlugin plugin;
     private final Bridge bridge;
     private final java.util.Map<UUID, String> openDropdown = new java.util.concurrent.ConcurrentHashMap<>();
+    /** Smooth pages: where the sliders of the pages stood, while the player goes from page to page */
+    private final java.util.Map<UUID, java.util.Map<String, int[]>> places = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /**
+     * What the pack reads from the form's text: whether the page comes after another page of the set (its opening is
+     * not played again), then the start of every slider, 1000 to 2000.
+     */
+    private String smoothText(Player p, MenuDef menu, boolean again) {
+        if (!menu.bedrockSmooth) return "";
+        if (!again) places.remove(p.getUniqueId());
+        int[] at = places.getOrDefault(p.getUniqueId(), java.util.Map.of()).get(menu.bedrockTitle);
+        StringBuilder sb = new StringBuilder(again ? "kz1|" : "kz0|");
+        for (int i = 0; i < menu.bedrockBars; i++) sb.append(1000 + (at != null && i < at.length ? at[i] : 0)).append('|');
+        return sb.toString();
+    }
+
+    /** A click does not say where the list stood, only that this element was seen: the last known place, moved as little as needed */
+    private void remember(Player p, MenuDef menu, MenuDef.Element e) {
+        if (!menu.bedrockSmooth || e == null || e.bedrockBar == null) return;
+        int[] at = places.computeIfAbsent(p.getUniqueId(), k -> new java.util.concurrent.ConcurrentHashMap<>())
+                .computeIfAbsent(menu.bedrockTitle, k -> new int[menu.bedrockBars]);
+        for (int k = 0; k + 2 < e.bedrockBar.length; k += 3) {
+            int i = e.bedrockBar[k];
+            if (i >= 0 && i < at.length) at[i] = Math.max(e.bedrockBar[k + 1], Math.min(e.bedrockBar[k + 2], at[i]));
+        }
+    }
 
     BedrockMenus(KaizerCorePlugin plugin) {
         this.plugin = plugin;
@@ -43,6 +71,44 @@ final class BedrockMenus {
     boolean available() { return bridge != null; }
 
     boolean canSendForms() { return bridge != null && bridge.canSendForms(); }
+
+    /**
+     * Whether buttons to tap suit the player better than the hotbar: a touch screen, or a phone / tablet without a
+     * controller. Geyser on this server knows what the player uses right now; Floodgate knows how they logged in.
+     */
+    boolean isTouch(UUID id) {
+        if (bridge == null || id == null) return false;
+        String device = "", login = "", now = "";
+        try {
+            String[] in = bridge.input(id);
+            if (in != null) { device = in[0]; login = in[1]; }
+        } catch (Throwable ignored) {}
+        if (Bukkit.getPluginManager().isPluginEnabled("Geyser-Spigot")) {
+            try {
+                String[] in = GeyserInput.of(id);
+                if (in != null) { now = in[1]; if (device.isEmpty()) device = in[0]; }
+            } catch (Throwable ignored) {}
+        }
+        String mode = now.isEmpty() || "UNKNOWN".equals(now) ? login : now;
+        boolean phone = switch (device) { case "GOOGLE", "IOS", "AMAZON", "WINDOWS_PHONE" -> true; default -> false; };
+        boolean touch = "TOUCH".equals(mode) || (phone && !"CONTROLLER".equals(mode));
+        if (plugin.bedrockDisplayDebug()) {
+            plugin.getLogger().info("[Input] " + id + " device=" + device + " login=" + login + " now=" + now + " touch=" + touch);
+        }
+        return touch;
+    }
+
+    /** Read by name: which jar brings these enums differs between Geyser versions. */
+    private static final class GeyserInput {
+        static String[] of(UUID id) throws ReflectiveOperationException {
+            Object c = org.geysermc.geyser.api.GeyserApi.api().connectionByUuid(id);
+            return c == null ? null : new String[]{name(c, "platform"), name(c, "inputMode")};
+        }
+
+        private static String name(Object c, String method) throws ReflectiveOperationException {
+            return c.getClass().getMethod(method).invoke(c) instanceof Enum<?> e ? e.name() : "";
+        }
+    }
 
     boolean isBedrock(Player p) {
         return p != null && isBedrock(p.getUniqueId());
@@ -67,7 +133,7 @@ final class BedrockMenus {
             if (bridge != null) bridge.send(p.getUniqueId(), null);
             return;
         }
-        CumulusForms.open(this, p, menu);
+        CumulusForms.open(this, p, menu, menu.bedrockFill && menu.bedrockTypeFirst());
     }
 
     /** Text of a form: §-codes, and the icon characters the Bedrock pack uses */
@@ -88,8 +154,12 @@ final class BedrockMenus {
         if (c == '#' || c == '$' || c == '@' || c == '%' || !Character.isLetter(c)) {
             return "§" + nearestBedrockColor(hexColor) + text;
         }
+        // seen in game: buttons that say only "Yes" and "No" stayed empty
+        if (VALUE_WORDS.contains(text.trim().toLowerCase(java.util.Locale.ROOT))) return "§" + nearestBedrockColor(hexColor) + text;
         return text;
     }
+
+    private static final java.util.Set<String> VALUE_WORDS = java.util.Set.of("yes", "no", "true", "false", "on", "off", "null", "none", "nan", "inf", "infinity");
 
     private static char nearestBedrockColor(String hex) {
         if (hex == null) return 'f';
@@ -131,13 +201,29 @@ final class BedrockMenus {
         return 0;
     }
 
+    /**
+     * The same page again after a click, one tick later: the game is still taking the old page down when its answer
+     * arrives, and a page sent in that moment was now and then left empty (nothing to see, nothing to press).
+     */
+    private void reopen(Player p, MenuDef menu) {
+        Sched.entityLater(plugin, p, 1, () -> open(p, menu));
+    }
+
+    /** bedrock.display-debug: which page a player was sent and what came back */
+    void note(Player p, String what) {
+        if (plugin.bedrockDisplayDebug()) plugin.getLogger().info("[Form] " + p.getName() + " " + what);
+    }
+
     private void clicked(Player p, MenuDef menu, int slot) {
         if (!p.isOnline()) return;
+        MenuDef.Element pressed = menu.bySlot(slot);
+        note(p, "pressed " + slot + (pressed == null ? "" : " " + pressed.id) + " on " + menu.id);
+        remember(p, menu, menu.bySlot(slot));
         // 1. Check inline control zones & expanded dropdown popup options first (100% in-place parity with Java)
         for (MenuDef.Element ce : menu.elements) {
             if (ce.type != MenuDef.Type.CONTROL || ce.bedrockControl == null || !ConditionEval.all(plugin, p, ce.visibility)) continue;
             MenuDef.BedrockControl bc = ce.bedrockControl;
-            if (bc.popup() != null && ce.id.equals(openDropdown.get(p.getUniqueId()))) {
+            if (bc.popup() != null && (ce.bedrockOwnList || ce.id.equals(openDropdown.get(p.getUniqueId())))) {
                 for (MenuDef.BedrockPopupItem it : bc.popup().items()) {
                     if (it.slot() == slot) {
                         openDropdown.remove(p.getUniqueId());
@@ -152,7 +238,7 @@ final class BedrockMenus {
                 if ("dropdown".equals(z.op())) {
                     if (ce.id.equals(openDropdown.get(p.getUniqueId()))) openDropdown.remove(p.getUniqueId());
                     else openDropdown.put(p.getUniqueId(), ce.id);
-                    Sched.entityLater(plugin, p, 1, () -> open(p, menu));
+                    reopen(p, menu);
                     return;
                 }
                 openDropdown.remove(p.getUniqueId());
@@ -175,7 +261,12 @@ final class BedrockMenus {
         openDropdown.remove(p.getUniqueId());
         MenuDef.Element e = menu.bySlot(slot);
         if (e != null && e.type == MenuDef.Type.INPUT) {
-            openInputForm(p, menu, e);
+            // the same page with real text fields; the next page is a list of buttons again
+            if (menu.bedrockFill && e.bedrockInline) {
+                Sched.entityLater(plugin, p, 1, () -> {
+                    if (p.isOnline() && canSendForms()) CumulusForms.open(this, p, menu, true);
+                });
+            } else openInputForm(p, menu, e);
             return;
         }
         if (e != null && e.type == MenuDef.Type.CONTROL && ConditionEval.all(plugin, p, e.visibility)) {
@@ -191,7 +282,7 @@ final class BedrockMenus {
         }
         if (e == null || e.type != MenuDef.Type.BUTTON || !ConditionEval.all(plugin, p, e.visibility)) {
             // a text slot (not clickable in our pack) or an unknown button: show the menu again
-            Sched.entityLater(plugin, p, 1, () -> open(p, menu));
+            reopen(p, menu);
             return;
         }
         Actions.After after = Actions.run(plugin, p, menu, e, true);
@@ -200,7 +291,60 @@ final class BedrockMenus {
             plugin.clearBedrockSession(p.getUniqueId());
         } else if (after == Actions.After.STAY) {
             // a form closes on every click: show the same page again unless the button closes it or opens another
-            Sched.entityLater(plugin, p, 1, () -> open(p, menu));
+            reopen(p, menu);
+        }
+    }
+
+    /**
+     * The answer to a page with fields: what was typed is kept first, then the pressed button does its work.
+     * typed: by slot, null where nothing can be typed; slot: the pressed button, -1 = sent without one.
+     */
+    private void filled(Player p, MenuDef menu, String[] typed, int slot) {
+        if (!p.isOnline()) return;
+        java.util.List<MenuDef.Element> changed = new java.util.ArrayList<>();
+        for (MenuDef.Element e : menu.elements) {
+            if (e.type != MenuDef.Type.INPUT || !e.bedrockInline || e.bedrockSlot < 0 || e.bedrockSlot >= typed.length || typed[e.bedrockSlot] == null) continue;
+            if (!ConditionEval.all(plugin, p, e.visibility)) continue;
+            if ("password".equals(e.inputType)) {
+                // an empty field keeps what was typed before
+                if (!typed[e.bedrockSlot].isEmpty()) plugin.authMe().type(p, e.varName, typed[e.bedrockSlot]);
+                continue;
+            }
+            String was = plugin.getSessionVar(p.getUniqueId(), e.varName, e.defaultValue), now = inputValue(e, typed[e.bedrockSlot], was);
+            if (now.equals(was)) continue;
+            plugin.setSessionVar(p.getUniqueId(), e.varName, now);
+            changed.add(e);
+        }
+        if (plugin.bedrockDisplayDebug()) plugin.getLogger().info("[Fill] " + menu.id + " button=" + slot + " changed=" + changed.stream().map(e -> e.varName).toList());
+        if (slot < 0 && menu.bedrockSubmit >= 0) {
+            MenuDef.Element main = menu.bySlot(menu.bedrockSubmit);
+            if (main != null && ConditionEval.all(plugin, p, main.visibility)) slot = menu.bedrockSubmit;
+        }
+        if (slot >= 0) {
+            clicked(p, menu, slot);
+            return;
+        }
+        for (MenuDef.Element e : changed) {
+            if (e.actions == null || e.actions.isEmpty()) continue;
+            Actions.After after = Actions.run(plugin, p, menu, e, true);
+            if (after == Actions.After.CLOSE) {
+                plugin.fireCloseEvent(p, menu.id, MenuCloseEvent.Reason.BUTTON_CLOSE, true);
+                plugin.clearBedrockSession(p.getUniqueId());
+            }
+            if (after != Actions.After.STAY) return;
+        }
+        reopen(p, menu);
+    }
+
+    /** What a player typed, as the value of the input: a number stays between its limits, nonsense keeps the old value */
+    private static String inputValue(MenuDef.Element el, String typed, String old) {
+        String t = typed == null ? "" : typed.trim();
+        if ("text".equals(el.inputType)) return t;
+        try {
+            double n = Double.parseDouble(t.replace(",", ""));
+            return KaizerCorePlugin.formatNumber(Math.max(el.inputMin, Math.min(el.inputMax, n)));
+        } catch (NumberFormatException ex) {
+            return old == null ? "" : old;
         }
     }
 
@@ -212,7 +356,7 @@ final class BedrockMenus {
             plugin.fireCloseEvent(p, menu.id, MenuCloseEvent.Reason.BUTTON_CLOSE, true);
             plugin.clearBedrockSession(p.getUniqueId());
         } else if (after == Actions.After.STAY) {
-            Sched.entityLater(plugin, p, 1, () -> open(p, menu));
+            reopen(p, menu);
         } else if (after == Actions.After.OPENED_OTHER) {
             openDropdown.remove(p.getUniqueId());
         }
@@ -248,25 +392,36 @@ final class BedrockMenus {
 
     /** Isolated Cumulus form builder (never loaded when neither Floodgate nor Geyser-Spigot is on this server). */
     private static final class CumulusForms {
-        static void open(BedrockMenus bm, Player p, MenuDef menu) {
+        /** typing: as the fill-in form with the real text fields; else as a list of buttons */
+        static void open(BedrockMenus bm, Player p, MenuDef menu, boolean typing) {
             KaizerCorePlugin plugin = bm.plugin;
             if (!plugin.fireOpenEvent(p, menu, true)) return;
+            boolean again = menu.bedrockSmooth && plugin.bedrockMenuOpen(p.getUniqueId());
             plugin.setBedrockMenu(p.getUniqueId(), menu.id);
             plugin.hudMap().openedMenu(p);
-            org.geysermc.cumulus.form.SimpleForm.Builder b = org.geysermc.cumulus.form.SimpleForm.builder()
-                    .title(menu.bedrockTitle)
-                    .content("");
-            addMenuSlotButtons(bm, b, p, menu);
-            b.validResultHandler(res -> {
-                int id = res.clickedButtonId();
-                Sched.entity(plugin, p, () -> bm.clicked(p, menu, id));
-            });
-            b.closedOrInvalidResultHandler(() -> Sched.entity(plugin, p, () -> {
+            long sent = System.currentTimeMillis();
+            bm.note(p, "open " + menu.id + (typing ? " (typing)" : "") + (again ? " after another page" : ""));
+            Runnable closed = () -> Sched.entity(plugin, p, () -> {
+                bm.note(p, "closed " + menu.id + " after " + (System.currentTimeMillis() - sent) + " ms");
                 bm.openDropdown.remove(p.getUniqueId());
+                bm.places.remove(p.getUniqueId());
                 plugin.fireCloseEvent(p, menu.id, MenuCloseEvent.Reason.BEDROCK_DISMISSED, true);
                 plugin.clearBedrockSession(p.getUniqueId());
-            }));
-            org.geysermc.cumulus.form.Form form = b.build();
+            });
+            org.geysermc.cumulus.form.Form form;
+            if (typing) form = fillForm(bm, p, menu, again, closed);
+            else {
+                org.geysermc.cumulus.form.SimpleForm.Builder b = org.geysermc.cumulus.form.SimpleForm.builder()
+                        .title(menu.bedrockTitle)
+                        .content(bm.smoothText(p, menu, again));
+                addMenuSlotButtons(bm, b, p, menu);
+                b.validResultHandler(res -> {
+                    int id = res.clickedButtonId();
+                    Sched.entity(plugin, p, () -> bm.clicked(p, menu, id));
+                });
+                b.closedOrInvalidResultHandler(closed);
+                form = b.build();
+            }
             if (!bm.bridge.send(p.getUniqueId(), form)) {
                 plugin.getLogger().warning("Could not send menu " + menu.id + " to Bedrock player " + p.getName());
                 plugin.clearBedrockSession(p.getUniqueId());
@@ -275,10 +430,58 @@ final class BedrockMenus {
             Actions.playSound(p, menu.openSound);
         }
 
+        /**
+         * The page as a fill-in form: entry n is slot n, a text field for a field and a switch for everything else
+         * (the pack draws it as a button, see gs_smooth.js toFill). Such a form has no text and no pictures of its own:
+         * the text goes behind the marker in the title, the path of a picture behind the marker of its entry.
+         */
+        private static org.geysermc.cumulus.form.Form fillForm(BedrockMenus bm, Player p, MenuDef menu, boolean again, Runnable closed) {
+            String[] slots = new String[Math.max(0, menu.bedrockSlots)], images = new String[slots.length];
+            slotTexts(bm, p, menu, slots, images);
+            MenuDef.Element[] fields = new MenuDef.Element[slots.length];
+            for (MenuDef.Element e : menu.elements) {
+                if (e.type == MenuDef.Type.INPUT && e.bedrockInline && e.bedrockSlot >= 0 && e.bedrockSlot < slots.length) fields[e.bedrockSlot] = e;
+            }
+            org.geysermc.cumulus.form.CustomForm.Builder b = org.geysermc.cumulus.form.CustomForm.builder()
+                    .title(menu.bedrockTitle.substring(0, menu.bedrockTitle.indexOf('|') + 1) + bm.smoothText(p, menu, again));
+            for (int i = 0; i < slots.length; i++) {
+                MenuDef.Element f = fields[i];
+                if (f != null) {
+                    String now = "password".equals(f.inputType) ? "" : bm.plugin.getSessionVar(p.getUniqueId(), f.varName, f.defaultValue);
+                    b.input(slots[i].substring(0, slots[i].indexOf('|') + 1), "", now == null ? "" : now);
+                } else {
+                    b.toggle(images[i] != null && !images[i].isBlank() ? slots[i] + images[i] : slots[i], false);
+                }
+            }
+            b.validResultHandler(res -> {
+                String[] typed = new String[slots.length];
+                int pressed = -1;
+                for (int i = 0; i < slots.length; i++) {
+                    if (fields[i] != null) typed[i] = res.asInput(i);
+                    else if (pressed < 0 && res.asToggle(i)) pressed = i;
+                }
+                int slot = pressed;
+                Sched.entity(bm.plugin, p, () -> bm.filled(p, menu, typed, slot));
+            });
+            b.closedOrInvalidResultHandler(closed);
+            return b.build();
+        }
+
         private static void addMenuSlotButtons(BedrockMenus bm, org.geysermc.cumulus.form.SimpleForm.Builder b, Player p, MenuDef menu) {
+            String[] slots = new String[Math.max(0, menu.bedrockSlots)], images = new String[slots.length];
+            slotTexts(bm, p, menu, slots, images);
+            for (int i = 0; i < slots.length; i++) {
+                if (images[i] != null && !images[i].isBlank()) {
+                    b.button(slots[i], org.geysermc.cumulus.util.FormImage.of(org.geysermc.cumulus.util.FormImage.Type.PATH, images[i]));
+                } else {
+                    b.button(slots[i]);
+                }
+            }
+        }
+
+        /** Text and picture of every slot of the page */
+        private static void slotTexts(BedrockMenus bm, Player p, MenuDef menu, String[] slots, String[] slotImages) {
             KaizerCorePlugin plugin = bm.plugin;
-            String[] slots = new String[Math.max(0, menu.bedrockSlots)];
-            String[] slotImages = new String[slots.length];
             for (int i = 0; i < slots.length; i++) slots[i] = String.format("kzs%02d|", i);
             for (MenuDef.Element e : menu.elements) {
                 if (e.type == MenuDef.Type.CONTROL && e.bedrockControl != null) {
@@ -307,7 +510,8 @@ final class BedrockMenus {
                         if (z.slot() >= 0 && z.slot() < slots.length) slots[z.slot()] = String.format("kzs%02d|", z.slot());
                     }
                     if (bc.popup() != null) {
-                        boolean ddOpen = e.id.equals(bm.openDropdown.get(p.getUniqueId()));
+                        // a list that opens on the player's own device is always there
+                        boolean ddOpen = e.bedrockOwnList || e.id.equals(bm.openDropdown.get(p.getUniqueId()));
                         int pv = bc.popup().visualSlot();
                         if (pv >= 0 && pv < slots.length) {
                             slots[pv] = String.format(ddOpen ? "kzs%02d|" : "kzh%02d|", pv);
@@ -347,6 +551,11 @@ final class BedrockMenus {
                 String raw;
                 if (e.type == MenuDef.Type.INPUT) {
                     String cur = plugin.getSessionVar(p.getUniqueId(), e.varName, e.defaultValue);
+                    if (menu.bedrockFill && e.bedrockInline) {
+                        // a field that is not typed in right now: what is in it, or its hint
+                        boolean secret = "password".equals(e.inputType);
+                        cur = secret || cur == null || cur.isBlank() ? e.placeholder : cur;
+                    }
                     raw = dyn != null ? dyn : ((e.prefix != null ? e.prefix : "") + cur + (e.suffix != null ? e.suffix : ""));
                 } else if (e.type == MenuDef.Type.CONTROL) {
                     String cur = plugin.getSessionVar(p.getUniqueId(), e.varName, e.defaultValue);
@@ -372,19 +581,13 @@ final class BedrockMenus {
                     slots[e.bedrockSlot] = String.format("kzs%02d|", e.bedrockSlot) + resolved;
                 }
             }
-            for (int i = 0; i < slots.length; i++) {
-                if (slotImages[i] != null && !slotImages[i].isBlank()) {
-                    b.button(slots[i], org.geysermc.cumulus.util.FormImage.of(org.geysermc.cumulus.util.FormImage.Type.PATH, slotImages[i]));
-                } else {
-                    b.button(slots[i]);
-                }
-            }
         }
 
         static void openInputForm(BedrockMenus bm, Player p, MenuDef menu, MenuDef.Element el) {
             KaizerCorePlugin plugin = bm.plugin;
             String title = text(plugin, plugin.resolveText(p, el.promptTitle != null && !el.promptTitle.isBlank() ? el.promptTitle : menu.title));
-            String curVal = plugin.getSessionVar(p.getUniqueId(), el.varName, el.defaultValue);
+            boolean secret = "password".equals(el.inputType);
+            String curVal = secret ? "" : plugin.getSessionVar(p.getUniqueId(), el.varName, el.defaultValue);
             String fieldLabel = text(plugin, plugin.resolveText(p, (el.name != null && !el.name.isBlank() ? el.name : el.varName)));
             boolean sliderMode = "slider".equals(el.inputType);
 
@@ -406,19 +609,12 @@ final class BedrockMenus {
                     float fv = res.asSlider(0);
                     out = KaizerCorePlugin.formatNumber(fv);
                 } else {
-                    String rawIn = res.asInput(0);
-                    String trimmed = rawIn == null ? "" : rawIn.trim();
-                    if (!"text".equals(el.inputType)) {
-                        try {
-                            double n = Double.parseDouble(trimmed.replace(",", ""));
-                            n = Math.max(el.inputMin, Math.min(el.inputMax, n));
-                            out = KaizerCorePlugin.formatNumber(n);
-                        } catch (NumberFormatException ex) {
-                            out = curVal;
-                        }
-                    } else {
-                        out = trimmed;
-                    }
+                    out = secret ? res.asInput(0) : inputValue(el, res.asInput(0), curVal);
+                }
+                if (secret) {
+                    plugin.authMe().type(p, el.varName, out == null ? "" : out);
+                    Sched.entityLater(plugin, p, 1, () -> plugin.openBedrock(p, menu));
+                    return;
                 }
                 plugin.setSessionVar(p.getUniqueId(), el.varName, out);
                 if (el.actions != null && !el.actions.isEmpty()) {
@@ -610,6 +806,10 @@ final class BedrockMenus {
     static final class FloodgateBridge implements Bridge {
         public boolean isBedrock(UUID id) { return org.geysermc.floodgate.api.FloodgateApi.getInstance().isFloodgatePlayer(id); }
         public boolean send(UUID id, Object form) { return org.geysermc.floodgate.api.FloodgateApi.getInstance().sendForm(id, (org.geysermc.cumulus.form.Form) form); }
+        public String[] input(UUID id) {
+            var fp = org.geysermc.floodgate.api.FloodgateApi.getInstance().getPlayer(id);
+            return fp == null ? null : new String[]{String.valueOf(fp.getDeviceOs().name()), fp.getInputMode().name()};
+        }
         public String name() { return "Floodgate"; }
     }
 

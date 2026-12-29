@@ -112,8 +112,19 @@
         return [rest.slice(0, i1), rest.slice(i1 + 1, i2), rest.slice(i2 + 1)];
     }
 
+    /** The | before the message: not one inside a token such as {saved:xp|0} (same as KaizerCore) */
+    function barOf(s) {
+        let depth = 0;
+        for (let i = 0; i < s.length; i++) {
+            if (s[i] === '{') depth++;
+            else if (s[i] === '}') depth = Math.max(0, depth - 1);
+            else if (s[i] === '|' && !depth) return i;
+        }
+        return -1;
+    }
+
     function parseRequire(rest) {
-        const bar = rest.indexOf('|');
+        const bar = barOf(rest);
         const expr = (bar >= 0 ? rest.slice(0, bar) : rest).trim();
         const failMsg = bar >= 0 ? rest.slice(bar + 1).trim() : '';
         if (/^perm:/i.test(expr)) {
@@ -380,6 +391,10 @@
                 <option value="toggle">Toggle Variable (ON / OFF)</option>
                 <option value="var:add">Add to Variable (+ / -)</option>
                 <option value="var:set">Set Variable (=)</option>
+                <option value="raw:save">Keep a Value on the Player (saved)</option>
+                <option value="raw:login">AuthMe: Sign In</option>
+                <option value="raw:register">AuthMe: Create Account</option>
+                <option value="raw:logout">AuthMe: Sign Out</option>
                 <option value="spin">Spin Crate Roulette</option>
                 <option value="scroll">Scroll Viewport</option>
                 <option value="map">Move World Map</option>
@@ -391,7 +406,7 @@
         if (rawMode) {
             return topBar + editor.field('Actions (one per line)', 'actions', (el.actions || []).join('\n'), {
                 type: 'textarea', rows: 6,
-                hint: 'Supported: <code>require:</code> · <code>cooldown:24h@key</code> · <code>limit:3/day@key</code> · <code>points:</code> · <code>currency:</code> · <code>open:</code> · <code>buy/sell/trade:</code> · <code>player/console:</code> · <code>toggle:</code> · <code>sound:</code> · <code>message:</code>'
+                hint: 'Supported: <code>require:</code> · <code>cooldown:24h@key</code> · <code>limit:3/day@key</code> · <code>points:</code> · <code>currency:</code> · <code>open:</code> · <code>buy/sell/trade:</code> · <code>player/console:</code> · <code>toggle:</code> · <code>save:key+=1</code> · <code>auth:</code> · <code>sound:</code> · <code>message:</code>'
             });
         }
 
@@ -677,7 +692,8 @@
             else if (v === 'sound') parsed.push({ kind: 'sound', sound: 'minecraft:ui.button.click' });
             else if (v === 'message') parsed.push({ kind: 'message', text: '&aAction completed!' });
             else if (v === 'var:add') parsed.push({ kind: 'var', op: 'add', varName: 'qty', val: '1' });
-            else if (v === 'var:set') parsed.push({ kind: 'var', op: 'set', varName: 'qty', val: '1' });
+            else if (v.startsWith('raw:')) parsed.push({ kind: 'other', raw: { save: 'save:points+=1', login: 'auth:login:pw > main', register: 'auth:register:pw:pw2 > main', logout: 'auth:logout' }[v.slice(4)] });
+        else if (v === 'var:set') parsed.push({ kind: 'var', op: 'set', varName: 'qty', val: '1' });
             else if (v === 'spin') {
                 const r = editor.menu().elements.find(x => x.type === 'roulette');
                 parsed.push({ kind: 'spin', target: r ? r.id : 'crate' });

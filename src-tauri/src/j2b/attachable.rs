@@ -812,6 +812,8 @@ pub struct AttachableSpec<'a> {
     pub model_center: [f32; 3],
     /// Whether to soft-fit & clamp 1st-person held transforms so all items remain cleanly on-screen
     pub normalize_firstperson: bool,
+    /// Worn 3D armor: this geometry is shown instead of the item in hand while the piece is worn
+    pub worn_geometry: Option<&'a str>,
     /// Optional state overrides (retained for future state-specific metadata)
     #[allow(dead_code)]
     pub state_variants: Vec<StateVariantSpec>,
@@ -933,7 +935,18 @@ pub fn build_item_attachable(
         rc_reg.register_static("default", "default")
     };
 
-    let render_controllers: Vec<Value> = vec![json!(chosen_rc)];
+    let render_controllers: Vec<Value> = if let Some(worn) = spec.worn_geometry {
+        geometries.insert("worn".into(), json!(worn));
+        let worn_rc = if default_slot_seq.len() > 1 {
+            rc_reg.register_baked_anim("worn", "af", &default_slot_seq, spec.default_anim_ticks_per_frame)
+        } else {
+            rc_reg.register_static("worn", "default")
+        };
+        let held = "c.item_slot == 'main_hand' || c.item_slot == 'off_hand'";
+        vec![json!({ chosen_rc: held }), json!({ worn_rc: format!("!({}) && !c.is_first_person", held) })]
+    } else {
+        vec![json!(chosen_rc)]
+    };
 
     // Register pure static-numeric display animations in the pack's animation file (no `scripts.initialize`!)
     let is_shield = spec.kind == ItemKind::Shield;

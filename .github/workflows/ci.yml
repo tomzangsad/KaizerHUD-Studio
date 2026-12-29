@@ -123,6 +123,8 @@ jobs:
         run: node tests/studio_export.test.mjs
       - name: Real mouse export regression (Java Dialog menus)
         run: node tests/mouse_export.test.mjs
+      - name: Dialogue layouts
+        run: node tests/dialogue_layout.test.mjs
       - name: Tooltip cards import
         run: node tests/tooltip_cards.test.mjs
       - name: GUI element-type drift regression

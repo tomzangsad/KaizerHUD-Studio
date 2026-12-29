@@ -277,6 +277,12 @@
 
         resolvePreviewVars(text, varsOverride) {
             let s = samplePapi(text);
+            // values kept on the player: what Preview saved so far, else what stands behind the |
+            const kept = (t) => t.replace(/\{(saved|toggle):([A-Za-z0-9_.-]+)(?:\|([^{}]*))?\}/g, (full, what, key, def) => {
+                const v = (this.previewVars || {})[what + ':' + key];
+                return v != null ? String(v) : what === 'toggle' ? String(def || 'false') : def || '';
+            });
+            s = kept(s).replace(/\{account:state\}/g, () => (this.previewVars || {})['account:state'] || 'out').replace(/\{account:min\}/g, '5');
             // cooldowns / usage limits: Preview shows them ready
             if (s.includes(':')) {
                 s = s.replace(/\{(cooldown|ready|uses):([A-Za-z0-9_.-]+)\}/g, (full, what, key) => {
@@ -288,7 +294,7 @@
                 });
             }
             if (!s.includes('{')) return s;
-            if (!/\{(?!bar:|countdown:)[^{}]+\}/.test(s)) return M.applyTextTokens(s);
+            if (!/\{(?!bar:|countdown:|calc:)[^{}]+\}/.test(s)) return M.applyTextTokens(s);
             const vars = Object.create(null);
             Object.assign(vars, (this.menu() && this.menu().vars) || {});
             (this.project && this.project.menus || []).forEach(mm => {
@@ -335,6 +341,7 @@
                     }
                     return full;
                 });
+                s = kept(s);
             }
             return M.applyTextTokens(s);
         },
@@ -415,6 +422,11 @@
         imageUrl(id) {
             const im = id && this.project.images[id];
             return im ? im.data : null;
+        },
+
+        /** [id, name] of the project's pictures for a select */
+        pictureOptions() {
+            return [['', '(drawn)']].concat(Object.entries(this.project.images).map(([id, im]) => [id, im.name || id]));
         },
 
         scrollOffset(areaId) {
@@ -888,6 +900,7 @@
                 if (e.opacity != null && e.opacity < 0.999) {
                     d.style.opacity = String(M.clamp(M.num(e.opacity, 1), 0, 1));
                 }
+                let rest = null;
                 if (eff.area) {
                     const topC = Math.max(0, eff.area.y - eff.y);
                     const leftC = Math.max(0, eff.area.x - eff.x);
@@ -898,6 +911,7 @@
                         else d.style.opacity = '0.28';
                     } else if (topC > 0 || leftC > 0 || botC > 0 || rightC > 0) {
                         d.style.clipPath = `inset(${topC}px ${rightC}px ${botC}px ${leftC}px)`;
+                        rest = [leftC, topC, e.w - rightC, e.h - botC];
                     }
                 }
                 if (e.type === 'roulette') this.renderRoulette(d, e);
@@ -947,8 +961,8 @@
                 }
                 if (e.type === 'button') {
                     const lab = document.createElement('span');
-                    lab.className = 'gs-label' + (e.labelShadow !== false ? ' shadow' : '');
-                    lab.style.fontSize = (8 * M.num(e.labelScale, 1)) + 'px';
+                    lab.className = 'gs-label' + (e.labelShadow !== false ? ' shadow' : '') + (e.labelFont === 'big' ? ' big' : '');
+                    lab.style.fontSize = ((e.labelFont === 'big' ? GS.BigFont.cssSize : 8) * M.num(e.labelScale, 1)) + 'px';
                     lab.innerHTML = mcToHtml(this.resolvePreviewVars(e.label), e.labelColor || '#ffffff');
                     d.appendChild(lab);
                 }
@@ -1057,7 +1071,7 @@
                     // stand-in picture like the HUD's Player Head; Java draws the real skin,
                     // Bedrock the paper doll of the player looking at the menu (anyone else = Steve)
                     d.title = M.showsViewer(e) ? 'The player who opens the menu' : `${e.player} — Java: their skin · Bedrock: Steve`;
-                    // the game's own default skin, once Minecraft assets are downloaded
+                    // the preview skin (GS.Items.skinImage): never part of an export
                     if (e.type === 'player_model' && GS.Items && GS.Items.drawPlayer) {
                         // the whole player in 3D, turned by its Angle (and live in Preview: spin / cursor)
                         const cv = document.createElement('canvas');
@@ -1073,8 +1087,8 @@
                 }
                 if (e.type === 'text') {
                     const t = document.createElement('span');
-                    t.className = 'gs-text-inner' + (e.shadow ? ' shadow' : '');
-                    t.style.fontSize = (8 * M.num(e.scale, 1)) + 'px';
+                    t.className = 'gs-text-inner' + (e.shadow ? ' shadow' : '') + (e.font === 'big' ? ' big' : '');
+                    t.style.fontSize = ((e.font === 'big' ? GS.BigFont.cssSize : 8) * M.num(e.scale, 1)) + 'px';
                     t.style.justifyContent = e.align === 'left' ? 'flex-start' : e.align === 'right' ? 'flex-end' : 'center';
                     t.innerHTML = mcToHtml(this.resolvePreviewVars(e.text), e.color || '#ffffff');
                     d.appendChild(t);
@@ -1092,6 +1106,14 @@
                     }
                 }
                 wrap.appendChild(d);
+                if (rest && !this.previewMode && d.style.backgroundImage) {
+                    // the part outside the area is seen faintly, like things that lie outside altogether (a map in several pieces)
+                    const out = d.cloneNode(false), [l, t, r, b] = rest;
+                    out.classList.remove('selected');
+                    out.dataset.id = '';
+                    Object.assign(out.style, { opacity: '0.28', pointerEvents: 'none', clipPath: `path(evenodd, "M0 0H${e.w}V${e.h}H0Z M${l} ${t}H${r}V${b}H${l}Z")` });
+                    wrap.appendChild(out);
+                }
             });
             if (this.previewMode && this.previewDropdownId && GS.Controls) {
                 const ddEl = m.elements.find(x => x.id === this.previewDropdownId && x.type === 'control' && x.controlKind === 'dropdown' && !x.hidden);
@@ -1870,6 +1892,7 @@
                     h += `<div class="gs-section"><div class="gs-sec-head">Label</div>
                           ${this.field('Text', 'label', e.label, { wide: true, varBtn: true, hint: '&amp; colour codes and {variables} work' })}
                           <div class="gs-grid2">${this.field('Colour', 'labelColor', e.labelColor || '#ffffff', { type: 'color' })}${this.field('Size', 'labelScale', liveBtn ? 1 : e.labelScale, { type: 'number', step: 0.25, min: 0.25, off: liveBtn ? 'Live text on Real mouse pages is always size 1.0.' : '' })}</div>
+                          ${this.field('Font', 'labelFont', e.labelFont || '', { type: 'select', options: [['', 'Normal'], ['big', 'Big (capital letters)']], off: isMouse ? 'Real mouse pages use the normal font.' : '' })}
                           ${this.field('Shadow', 'labelShadow', e.labelShadow !== false, { type: 'checkbox' })}
                           ${isMouse ? this.field('Changes in game (set by a plugin)', 'live', !!e.live, { type: 'checkbox' }) : ''}</div>`;
                 }
@@ -1878,7 +1901,7 @@
                     h += `<div class="gs-section"><div class="gs-sec-head">Text</div>
                           ${this.field('Text', 'text', e.text, { type: 'textarea', rows: 2, varBtn: true, hint: '&amp; colour codes, {variables}, and {qty*price} math work.' })}
                           <div class="gs-grid2">${this.field('Colour', 'color', e.color || '#ffffff', { type: 'color' })}${this.field('Size', 'scale', liveTxt ? 1 : e.scale, { type: 'number', step: 0.25, min: 0.25, off: liveTxt ? 'Live text on Real mouse pages is always size 1.0.' : '' })}</div>
-                          ${this.field('Align', 'align', e.align, { type: 'select', options: [['left', 'Left'], ['center', 'Center'], ['right', 'Right']] })}
+                          <div class="gs-grid2">${this.field('Align', 'align', e.align, { type: 'select', options: [['left', 'Left'], ['center', 'Center'], ['right', 'Right']] })}${this.field('Font', 'font', e.font || '', { type: 'select', options: [['', 'Normal'], ['big', 'Big (capital letters)']], off: isMouse ? 'Real mouse pages use the normal font.' : '' })}</div>
                           ${this.field('Shadow', 'shadow', !!e.shadow, { type: 'checkbox' })}
                           ${isMouse ? this.field('Changes in game (set by a plugin)', 'live', !!e.live, { type: 'checkbox' }) : ''}</div>`;
                 }
@@ -1920,11 +1943,14 @@
                 if (e.type === 'map') h += this.mapPanel(e);
                 if (e.type === 'input') {
                     h += `<div class="gs-section"><div class="gs-sec-head">Interactive Input (Java + Bedrock)</div>
-                          <div class="gs-grid2">${this.field('Variable name', 'varName', e.varName || 'qty', { placeholder: 'qty' })}${this.field('Input type', 'inputType', e.inputType || 'number', { type: 'select', options: [['number', 'Number'], ['slider', 'Slider'], ['text', 'Text']] })}</div>
-                          ${this.field('Default value', 'defaultValue', e.defaultValue == null ? '1' : e.defaultValue, { wide: true })}
-                          ${e.inputType !== 'text' ? `<div class="gs-grid3">${this.field('Min', 'min', e.min, { type: 'number', step: 1 })}${this.field('Max', 'max', e.max, { type: 'number', step: 1 })}${this.field('Step', 'step', e.step || 1, { type: 'number', step: 0.5, min: 0.01 })}</div>` : ''}
+                          <div class="gs-grid2">${this.field('Variable name', 'varName', e.varName || 'qty', { placeholder: 'qty' })}${this.field('Input type', 'inputType', e.inputType || 'number', { type: 'select', options: [['number', 'Number'], ['slider', 'Slider'], ['text', 'Text'], ['password', 'Password']] })}</div>
+                          ${e.inputType === 'password' ? '<div class="gs-hint">What is typed is only handed to <code>auth:</code> actions (AuthMe). It never becomes a variable, a message or a log line. Java shows stars, Bedrock shows it while it is typed.</div>' : this.field('Default value', 'defaultValue', e.defaultValue == null ? '1' : e.defaultValue, { wide: true })}
+                          ${e.inputType !== 'text' && e.inputType !== 'password' ? `<div class="gs-grid3">${this.field('Min', 'min', e.min, { type: 'number', step: 1 })}${this.field('Max', 'max', e.max, { type: 'number', step: 1 })}${this.field('Step', 'step', e.step || 1, { type: 'number', step: 0.5, min: 0.01 })}</div>` : ''}
                           <div class="gs-grid2">${this.field('Prefix', 'prefix', e.prefix || '')}${this.field('Suffix', 'suffix', e.suffix || '')}</div>
                           ${this.field('Prompt title', 'promptTitle', e.promptTitle || '', { wide: true })}
+                          ${e.inputType !== 'slider' ? `${this.field('Hint in the empty field', 'placeholder', e.placeholder || '', { wide: true })}
+                          ${this.field('Type inside the page on Bedrock', 'bedrockInline', !!e.bedrockInline, { type: 'checkbox' })}
+                          <div class="gs-hint">${this.project.settings.bedrockSmooth ? 'The text is sent together with the next button the player presses. Java players type in chat.' : 'Turn on <b>Smooth pages</b> in Cursor &amp; in-game settings for this. Without it Bedrock opens a small form.'}</div>` : ''}
                           <div class="gs-grid3">${this.field('Text', 'textColor', e.textColor || '#ffffff', { type: 'color' })}${this.field('Background', 'bgColor', e.bgColor || '#161b26', { type: 'color' })}${this.field('Border', 'borderColor', e.borderColor || '#52a0f0', { type: 'color' })}</div>
                           <div class="gs-grid2">${this.field('Text size', 'scale', e.scale || 1, { type: 'number', step: 0.25, min: 0.25 })}${this.field('Align', 'align', e.align || 'center', { type: 'select', options: [['left', 'Left'], ['center', 'Center'], ['right', 'Right']] })}</div></div>`;
                 }
@@ -1997,6 +2023,9 @@
                           <div class="gs-grid3">${this.field('Content W', 'contentW', e.contentW || Math.max(e.w, 720), { type: 'number', min: e.w })}${this.field('Content H', 'contentH', e.contentH || Math.max(e.h, 480), { type: 'number', min: e.h })}${this.field('Wheel Step', 'stepPx', e.stepPx || 28, { type: 'number', min: 4, max: 200 })}</div>
                           <div class="gs-grid2">${this.field('Background', 'bgColor', e.bgColor || '#0e131f', { type: 'color' })}${this.field('Border', 'borderColor', e.borderColor || '#3a8ee6', { type: 'color' })}</div>
                           ${this.field('Show Scrollbar', 'showScrollbar', e.showScrollbar !== false, { type: 'checkbox' })}
+                          ${e.scrollMode === 'pan2d' ? `<div class="gs-hint">${this.project.settings.bedrockSmooth ? 'Bedrock: players pull the content with a finger or the mouse, starting beside the buttons. No bar.' : 'Bedrock: turn on <b>Smooth pages</b> in Cursor &amp; in-game settings to pull the content with a finger.'}</div>` : e.showScrollbar !== false ? `<div class="gs-grid3">${this.field('Bar', 'barTrack', e.barTrack || '#5b5b63', { type: 'color' })}${this.field('Handle', 'barHandle', e.barHandle || '#3fae5a', { type: 'color' })}${this.field('Bar size', 'barSize', e.barSize || 12, { type: 'number', min: 6, max: 40 })}</div>
+                          <div class="gs-grid2">${this.field('Bar picture', 'barTrackImage', e.barTrackImage || '', { type: 'select', options: this.pictureOptions() })}${this.field('Handle picture', 'barHandleImage', e.barHandleImage || '', { type: 'select', options: this.pictureOptions() })}</div>
+                          <div class="gs-hint">${this.project.settings.bedrockSmooth ? 'Bedrock: drag the handle, or pull the list with a finger.' : 'Bedrock: turn on <b>Smooth pages</b> in Cursor &amp; in-game settings for this bar.'}</div>` : ''}
                           <div class="gs-grid2">${this.field('Preview Scroll X', `scrollPreview.${e.id}.x`, off.x, { type: 'number', min: 0 })}${this.field('Preview Scroll Y', `scrollPreview.${e.id}.y`, off.y, { type: 'number', min: 0 })}</div>
                           <div class="gs-row-actions"><button class="ghost-btn small" data-action="assign-scroll-children"><span>Assign elements inside box</span></button></div></div>`;
                 }
@@ -2185,6 +2214,8 @@
                   <div class="gs-hint">Each page keeps its own Full screen / Windowed, FOV Lock, and HUD settings independently. Locking FOV includes Core Shaders in the exported Java pack.</div>
                   <div class="gs-grid2">${this.field('Backdrop colour', 'menu.backdrop', m.backdrop || '#000000', { type: 'color', off: bdOff, tag: bdTag })}${this.field('Backdrop opacity', 'menu.backdropAlpha', m.backdropAlpha, { type: 'number', step: 0.05, min: 0, max: 1, off: bdOff, tag: bdTag })}</div>
                   ${this.field('Dim the screen on Bedrock too', 'menu.bedrockBackdrop', !!m.bedrockBackdrop, { type: 'checkbox' })}
+                  ${this.field('Fill the screen edge to edge (this page only)', 'menu.bedrockFit', !!m.bedrockFit, { type: 'checkbox' })}
+                  ${m.bedrockFit && GS.Fit.why(m, this.project) ? `<div class="gs-hint">On Bedrock this page keeps its size: ${esc(GS.Fit.why(m, this.project))}.</div>` : ''}
                   ${!isMouse ? this.field('Keyboard bindings (one per line: key = action)', 'menu.keybinds', Object.entries(m.keybinds || {}).flatMap(([kb, arr]) => (Array.isArray(arr) ? arr : [arr]).map(v => kb + ' = ' + v)).join('\n'), { type: 'textarea', rows: 3, placeholder: 'a = prev\nd = next\nspace = close' }) : ''}
                 </div>
                 <div class="gs-section"><div class="gs-sec-head gs-head-row"><span>Opening${isMouse ? '<span class="gs-tag">Bedrock only</span>' : ''}</span><button class="ghost-btn small" data-action="play-motion" title="Play in preview (P)"><svg><use href="#g-play"/></svg><span>Play</span></button></div>
@@ -2239,6 +2270,8 @@
                   <div class="gs-grid3">${this.field('Distance', 'settings.distance', s.distance, { type: 'number', step: 0.1, min: 0.3 })}${this.field('Screen fill', 'settings.fill', s.fill, { type: 'number', step: 0.05, min: 0.2, max: 1 })}${this.field('Mouse speed', 'settings.sensitivity', s.sensitivity, { type: 'number', step: 0.1, min: 0.1 })}</div>
                   <div class="gs-hint">Screen fill: how much of the screen height the menu covers (at FOV 70).</div>
                   ${this.field('Sneak to leave the menu', 'settings.exitOnSneak', s.exitOnSneak !== false, { type: 'checkbox' })}
+                  ${this.field('Smooth pages on Bedrock', 'settings.bedrockSmooth', !!s.bedrockSmooth, { type: 'checkbox' })}
+                  <div class="gs-hint">Pages of this set follow each other faster and without playing their opening again. Lists get a bar to drag, dropdowns open at once. Needs KaizerCore 1.2.1.</div>
                 </div>
                 <div class="gs-section"><div class="gs-sec-head">Sounds</div>
                   ${this.field('Click', 'settings.clickSound', s.clickSound, { wide: true })}
@@ -2307,6 +2340,7 @@
                     }
                 } else if (k === 'fullscreen') m.fullscreen = !!val;
                 else if (k === 'fovLock') m.fovLock = !!val;
+                else if (k === 'bedrockFit') m.bedrockFit = !!val;
                 else if (k === 'hideVanillaHud') m.hideVanillaHud = !!val;
                 else if (k === 'keybinds') {
                     m.keybinds = {};
@@ -2535,6 +2569,7 @@
             if (key === 'contentW') { e.contentW = Math.max(e.w, M.int(val, e.w)); return this.changed(); }
             if (key === 'contentH') { e.contentH = Math.max(e.h, M.int(val, e.h)); return this.changed(); }
             if (key === 'stepPx') { e.stepPx = M.clamp(M.int(val, 28), 4, 200); return this.changed(); }
+            if (key === 'barSize') { e.barSize = M.clamp(M.int(val, 12), 6, 40); return this.changed(); }
             if (key === 'modelId' || key === 'item') { e[key] = String(val).trim(); return this.changed(); }
             if (['x', 'y'].includes(key)) e[key] = M.int(val, e[key]);
             else if (['w', 'h'].includes(key)) e[key] = Math.max(1, M.int(val, e[key]));
@@ -4348,7 +4383,8 @@
                 const nextV = window.prompt(hit.promptTitle || `Enter ${vname}`, curV);
                 if (nextV == null) return;
                 let cleaned = String(nextV).trim();
-                if (hit.inputType !== 'text') {
+                if (hit.inputType === 'password') cleaned = cleaned ? '********' : '';
+                else if (hit.inputType !== 'text') {
                     let n = Number(cleaned);
                     if (!Number.isFinite(n)) { GS.toast('Please enter a valid number', 'error'); return; }
                     if (hit.min != null) n = Math.max(Number(hit.min), n);
@@ -4367,7 +4403,7 @@
             for (const ra of preCheck) {
                 if (!/^require:/i.test(ra)) continue;
                 const rest = ra.slice(8).trim();
-                const bar = rest.indexOf('|');
+                const bar = rest.replace(/\{[^{}]*\}/g, m => '_'.repeat(m.length)).indexOf('|');   // not the | inside {saved:xp|0}
                 const expr = (bar >= 0 ? rest.slice(0, bar) : rest).trim();
                 const failMsg = (bar >= 0 ? rest.slice(bar + 1) : '&cRequirement not met!').trim().replace(/&[0-9a-fk-or]/gi, '');
                 if (!/^perm:/i.test(expr)) {

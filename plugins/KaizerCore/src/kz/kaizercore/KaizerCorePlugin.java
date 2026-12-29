@@ -87,6 +87,7 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
     private HudMap hudMap;
     private JavaHudMap javaHudMap;
     private Object mapExpansion;
+    private AuthMeHook authMe;
     private TitleChannel channel;
     private KaizerCore api;
     private AddonRegistry addonRegistry;
@@ -180,18 +181,29 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
         } catch (Throwable t) {
             getLogger().warning("Could not write fov-lock-pack: " + t.getMessage());
         }
+        try {
+            TypingPack.write(getDataFolder().toPath().resolve("typing-pack"), TypingPack.ownTexts());
+        } catch (Throwable t) {
+            getLogger().warning("Could not write typing-pack: " + t.getMessage());
+        }
         addonRegistry = new AddonRegistry(this);
         addonManager = new AddonManager(this);
         reloadAll();
         UpdateCheck.start(this);
 
         javaMenus = new JavaMenus(this);
+        if (CameraHook.available()) {
+            try { javaTyping = new JavaTyping(this); }
+            catch (Throwable t) { getLogger().warning("Typing inside menus is off: " + t); }
+        }
         getServer().getPluginManager().registerEvents(javaMenus, this);
         if (DialogCanvas.available()) {
             javaDialogs = new JavaDialogs(this);
             javaDialogs.register();
         }
         getServer().getPluginManager().registerEvents(this, this);
+        authMe = new AuthMeHook(this);
+        getServer().getPluginManager().registerEvents(authMe, this);
         if (CameraHook.available()) {
             CameraHook.init(
                     (uuid, yaw, pitch) -> {
@@ -202,6 +214,7 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
                         if (javaMenus != null) javaMenus.onPacketInput(uuid, fwd, back, left, right, jump);
                     }
             );
+            CameraHook.clicks = uuid -> { if (javaMenus != null) javaMenus.onPacketClick(uuid); };
         }
         // Geyser on a Velocity proxy: Geyser API work goes to KaizerProxy over a plugin channel
         if (!Bukkit.getPluginManager().isPluginEnabled("Geyser-Spigot") && getConfig().getBoolean("bedrock.proxy-link", true)) {
@@ -216,6 +229,7 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
                 if (bedrockHud != null) bedrockHud.refreshAll();
             }, 20L, 20L);
             GeyserPacks.warnDuplicates(this);
+            GeyserPacks.listen(this);
             if (bedrock.available()) {
                 elytraBridge = new BedrockElytraBridge(this);
                 elytraBridge.start();
@@ -291,7 +305,7 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
         javaHudMap.reload();
         if (getServer().getPluginManager().isPluginEnabled("PlaceholderAPI")) {
             try {
-                mapExpansion = MapExpansion.add();
+                mapExpansion = MapExpansion.add(this);
             } catch (Throwable t) {
                 getLogger().warning("Could not add the %kaizercore_minimap_...% placeholders: " + t);
             }
@@ -342,6 +356,7 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
         if (dialogBridge != null) { dialogBridge.stop(); dialogBridge = null; }
         if (bedrockHex != null) { bedrockHex.stop(); bedrockHex = null; }
         if (proxyLink != null) { proxyLink.stop(); proxyLink = null; }
+        if (javaTyping != null) javaTyping.shutdown();
         CameraHook.shutdown();
         navHistory.clear();
         customPlaceholders.clear();
@@ -543,6 +558,11 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
 
     JavaDialogs dialogs() { return javaDialogs; }
 
+    private JavaTyping javaTyping;
+
+    /** Typing straight into a field of a hologram menu, or null without PacketEvents */
+    JavaTyping typing() { return javaTyping; }
+
     boolean javaRealMouse() { return cfgJavaRealMouse; }
 
     boolean javaMenuOpen(Player p) {
@@ -564,6 +584,15 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
     boolean canSendBedrockForms() { return cfgBedrockDynamicHud && bedrock != null && bedrock.canSendForms(); }
 
     AuctionHook auctions() { return auctionHook; }
+
+    /** Sign-in pages for AuthMe */
+    AuthMeHook authMe() { return authMe; }
+
+    /** Any menu of ours, Java or Bedrock, or the window a Java player is typing in */
+    boolean menuOpen(Player p) {
+        return p != null && (javaMenuOpen(p) || bedrockOpenMenu.containsKey(p.getUniqueId()) || pendingChatInputs.containsKey(p.getUniqueId())
+                || (javaDialogs != null && javaDialogs.typing(p)));
+    }
 
     CustomIconIndex customIcons() { return customIcons; }
 
@@ -786,6 +815,10 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
         Map<String, String> vars = sessionVars.computeIfAbsent(p.getUniqueId(), k -> new ConcurrentHashMap<>());
         m.vars.forEach(vars::putIfAbsent);
         for (MenuDef.Element e : m.elements) {
+            if (e.type == MenuDef.Type.INPUT && "password".equals(e.inputType)) {
+                vars.putIfAbsent(e.varName, "");
+                continue;
+            }
             if ((e.type == MenuDef.Type.INPUT || e.type == MenuDef.Type.CONTROL) && e.varName != null && !e.varName.isEmpty()) {
                 String kept = e.controlRemember ? rememberedChoice(p, e.varName) : null;
                 vars.putIfAbsent(e.varName, kept != null ? kept : (e.defaultValue != null ? e.defaultValue : "1"));
@@ -927,14 +960,88 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
 
     void beginJavaChatInput(Player p, MenuDef menu, MenuDef.Element inputEl) {
         if (p == null || !p.isOnline() || menu == null || inputEl == null) return;
+        // the game's own typing window (1.21.6+): nothing goes through chat
+        boolean window = javaDialogs != null && getConfig().getBoolean("java.typing-window", true) && javaDialogs.supports(p);
+        JavaSession over = javaMenus != null ? javaMenus.session(p) : null;
+        if (over != null && !over.closed && over.menu == menu && javaTyping != null && getConfig().getBoolean("java.typing-in-menu", true)) {
+            javaTyping.start(p, over, inputEl);
+            return;
+        }
+        if (window && over != null && !over.closed && over.menu == menu) {
+            typeOver(p, over, inputEl);
+            return;
+        }
         if (javaMenus != null) javaMenus.pauseForInput(p);
         if (javaDialogs != null) javaDialogs.forget(p);
+        if (window) {
+            boolean secret = "password".equals(inputEl.inputType);
+            javaDialogs.openTyping(p, inputEl.promptTitle != null && !inputEl.promptTitle.isBlank() ? inputEl.promptTitle : inputEl.name,
+                    secret ? "" : getSessionVar(p.getUniqueId(), inputEl.varName, inputEl.defaultValue), inputEl.placeholder, secret ? 64 : 160,
+                    text -> applyJavaInputValue(p, menu, inputEl, text, true), () -> open(p, menu, false));
+            return;
+        }
         pendingChatInputs.put(p.getUniqueId(), new PendingChatInput(menu, inputEl));
         String title = resolveText(p, inputEl.promptTitle != null && !inputEl.promptTitle.isBlank() ? inputEl.promptTitle : ("Enter " + inputEl.varName));
-        String hint = "text".equals(inputEl.inputType)
+        String hint = "text".equals(inputEl.inputType) || "password".equals(inputEl.inputType)
                 ? "&7(Type in chat, or &ccancel &7to go back)"
                 : "&7(" + formatNumber(inputEl.inputMin) + " - " + formatNumber(inputEl.inputMax) + ", or type &ccancel&7)";
         p.sendMessage(Texts.component("&b[KaizerCore] &f" + title + " " + hint));
+    }
+
+    /**
+     * The typing window in front of a hologram menu, which stays where it is: what was typed stands in its field at once.
+     * A page that asks for a password brings all its password fields in one window, and OK is the page's own button.
+     */
+    private void typeOver(Player p, JavaSession s, MenuDef.Element el) {
+        MenuDef menu = s.menu;
+        boolean secret = "password".equals(el.inputType);
+        List<MenuDef.Element> fields = new ArrayList<>();
+        if (secret) {
+            for (MenuDef.Element e : menu.elements) {
+                if (e.type == MenuDef.Type.INPUT && "password".equals(e.inputType) && fields.size() < 5 && ConditionEval.all(this, p, e.visibility)) fields.add(e);
+            }
+        }
+        if (!fields.contains(el)) { fields.clear(); fields.add(el); }
+        MenuDef.Element main = secret && menu.bedrockSubmit >= 0 ? menu.bySlot(menu.bedrockSubmit) : null;
+        if (main != null && (main.type != MenuDef.Type.BUTTON || !ConditionEval.all(this, p, main.visibility))) main = null;
+        final MenuDef.Element go = main;
+        List<JavaDialogs.TypeField> lines = new ArrayList<>();
+        for (MenuDef.Element e : fields) {
+            String name = e.promptTitle != null && !e.promptTitle.isBlank() ? e.promptTitle : e.name;
+            boolean hint = fields.size() == 1 && e.placeholder != null && !e.placeholder.isBlank();
+            lines.add(new JavaDialogs.TypeField(hint ? e.placeholder : name == null ? "" : name,
+                    "password".equals(e.inputType) ? "" : getSessionVar(p.getUniqueId(), e.varName, e.defaultValue), "password".equals(e.inputType) ? 64 : 160));
+        }
+        String title = fields.size() > 1 ? menu.title : el.promptTitle != null && !el.promptTitle.isBlank() ? el.promptTitle : el.name;
+        javaDialogs.openFields(p, title, lines, go == null || go.label.isBlank() ? "OK" : go.label.trim(), typed -> {
+            boolean here = !s.closed && s.menu == menu;
+            for (int i = 0; i < fields.size() && i < typed.size(); i++) {
+                MenuDef.Element e = fields.get(i);
+                // an empty line keeps what was typed before
+                if ("password".equals(e.inputType)) { if (!typed.get(i).isEmpty()) authMe.type(p, e.varName, typed.get(i)); }
+                else if (!here) { applyJavaInputValue(p, menu, e, typed.get(i), true); return; }
+                else if (!keepTyped(p, e, typed.get(i))) return;
+                else if (e.actions != null && !e.actions.isEmpty()) { s.runButton(e); return; }
+            }
+            if (!here) open(p, menu, false);
+            else if (go != null) s.runButton(go);
+            else s.refreshNow();
+        });
+    }
+
+    /** Puts what was typed into the field's variable; false when it had to be a number and is none */
+    boolean keepTyped(Player p, MenuDef.Element el, String raw) {
+        String v = raw == null ? "" : raw.trim();
+        if (!"text".equals(el.inputType)) {
+            try {
+                v = formatNumber(Math.max(el.inputMin, Math.min(el.inputMax, Double.parseDouble(v.replace(",", "")))));
+            } catch (NumberFormatException ex) {
+                p.sendMessage(Texts.component("&cPlease enter a valid number (" + formatNumber(el.inputMin) + " - " + formatNumber(el.inputMax) + ")."));
+                return false;
+            }
+        }
+        setSessionVar(p.getUniqueId(), el.varName, v);
+        return true;
     }
 
     static String formatNumber(double v) {
@@ -977,6 +1084,10 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
         Map<String, String> vars = p == null ? null : sessionVars.get(p.getUniqueId());
         for (int pass = 0; pass < 2; pass++) {
             String before = out;
+            if (p != null && out.indexOf('{') >= 0) {
+                out = Saved.fill(this, p, out);
+                if (authMe != null) out = authMe.fill(p, out);
+            }
             if (ph != null && !ph.isEmpty()) {
                 for (Map.Entry<String, String> en : ph.entrySet()) {
                     String k = en.getKey(), v = en.getValue();
@@ -1063,6 +1174,11 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
         if (p == null || elementId == null) return null;
         Map<String, Component> map = dynamicTooltips.get(p.getUniqueId());
         return map == null ? null : map.get(elementId);
+    }
+
+    /** A menu is open, or was just clicked and the next page has not come yet */
+    boolean bedrockMenuOpen(UUID id) {
+        return id != null && bedrockOpenMenu.containsKey(id);
     }
 
     void setBedrockMenu(UUID id, String menuId) {
@@ -1200,6 +1316,13 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
 
     /* ───────────── menu commands (/shop …) and resource pack ───────────── */
 
+    /** The menu a command (without /) opens for this player, or null */
+    MenuDef menuOfCommand(Player p, String command) {
+        if (p == null || command == null || command.isBlank() || !p.hasPermission("kaizerui.use")) return null;
+        String id = commandAliases.get(command.trim().split(" ", 2)[0].toLowerCase(Locale.ROOT));
+        return id == null ? null : menuFor(p, id);
+    }
+
     @EventHandler(priority = EventPriority.LOW, ignoreCancelled = true)
     public void onCommand(PlayerCommandPreprocessEvent e) {
         String msg = e.getMessage();
@@ -1247,6 +1370,9 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
         bedrockOpenMenu.remove(id);
         bedrockCache.remove(id);
         if (proxyLink != null) proxyLink.onQuit(id);
+        packsLoading.remove(id);
+        packsReady.remove(id);
+        if (javaTyping != null) javaTyping.quit(e.getPlayer());
         clearPlayerOverrides(id);
         if (channel != null) channel.quit(id);
         Homes.forget(id);
@@ -1254,6 +1380,45 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
         if (hudMap != null) { hudMap.forgetViews(id); hudMap.forgetHomes(id); }
         if (hud != null) hud.forget(id);
         if (auctionHook != null) auctionHook.clearPlayer(id);
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onKick(org.bukkit.event.player.PlayerKickEvent e) {
+        if (javaTyping != null && javaTyping.holdKick(e.getPlayer(), e.reason())) e.setCancelled(true);
+    }
+
+    private final Map<UUID, Map<UUID, Long>> packsLoading = new ConcurrentHashMap<>();
+    private final Set<UUID> packsReady = ConcurrentHashMap.newKeySet();
+
+    /** The client told us it uses a resource pack of this server */
+    boolean packReady(Player p) { return packsReady.contains(p.getUniqueId()); }
+
+    /** The client is still fetching or unpacking a resource pack (asked for in the last minute) */
+    boolean packLoading(Player p) {
+        Map<UUID, Long> m = packsLoading.get(p.getUniqueId());
+        return m != null && m.values().stream().anyMatch(t -> System.currentTimeMillis() - t < 60_000L);
+    }
+
+    /**
+     * The client measures a text once, with the pack it has at that moment. A menu that was open while the pack loaded
+     * kept those wrong widths, and its pictures stood beside their places: it is built again when the pack is there.
+     */
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onPack(org.bukkit.event.player.PlayerResourcePackStatusEvent e) {
+        Player p = e.getPlayer();
+        switch (e.getStatus()) {
+            case ACCEPTED, DOWNLOADED -> packsLoading.computeIfAbsent(p.getUniqueId(), k -> new ConcurrentHashMap<>()).put(e.getID(), System.currentTimeMillis());
+            default -> {
+                Map<UUID, Long> m = packsLoading.get(p.getUniqueId());
+                if (m != null) m.remove(e.getID());
+                if (e.getStatus() != org.bukkit.event.player.PlayerResourcePackStatusEvent.Status.SUCCESSFULLY_LOADED || isBedrock(p)) return;
+                packsReady.add(p.getUniqueId());
+                Sched.entityLater(this, p, 3, () -> {
+                    JavaSession s = javaMenus == null ? null : javaMenus.session(p);
+                    if (s != null && !s.closed) s.refresh(s.menu);
+                });
+            }
+        }
     }
 
     /** the client may have rebuilt its HUD: send the HUD and the map again */
@@ -1276,6 +1441,13 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
     @EventHandler(priority = EventPriority.LOWEST)
     public void onChatInput(org.bukkit.event.player.AsyncPlayerChatEvent e) {
         Player p = e.getPlayer();
+        if (javaTyping != null && javaTyping.active(p)) {
+            // opened with T instead of /: the text comes only now, and only to the field
+            e.setCancelled(true);
+            String said = e.getMessage();
+            Sched.entity(this, p, () -> { if (p.isOnline()) javaTyping.enter(p, said); });
+            return;
+        }
         Consumer<String> customCb = pendingCustomChatInputs.remove(p.getUniqueId());
         if (customCb != null) {
             e.setCancelled(true);
@@ -1317,6 +1489,11 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
     boolean applyJavaInputValue(Player p, MenuDef menu, MenuDef.Element el, String rawInput, boolean fromDialog) {
         String msg = rawInput == null ? "" : rawInput.trim();
         String finalVal = msg;
+        if ("password".equals(el.inputType)) {
+            authMe.type(p, el.varName, rawInput == null ? "" : rawInput);
+            open(p, menu, false);
+            return true;
+        }
         if (!"text".equals(el.inputType)) {
             try {
                 double n = Double.parseDouble(msg.replace(",", ""));

@@ -42,7 +42,7 @@ export function newDlgProjectData() {
     settings: {
       typingSpeed: 1,
       range: 5,
-      effect: 'freeze',
+      effect: 'none',
       answerNumbers: true,
       preventExit: false,
       preventSkip: false,
@@ -82,7 +82,8 @@ export function newDlgProjectData() {
 export function normalizeDlgProject(data) {
   const base = newDlgProjectData();
   const p = { ...base, ...(data || {}) };
-  p.settings = { ...base.settings, ...(data?.settings || {}) };
+  // a saved dialogue without the setting is from when players were locked in place
+  p.settings = { ...base.settings, ...(data?.settings ? { effect: 'freeze', ...data.settings } : {}) };
   p.sounds = { ...base.sounds, ...(data?.sounds || {}) };
   p.colors = { ...base.colors, ...(data?.colors || {}) };
   p.customTextures = { ...base.customTextures, ...(data?.customTextures || {}) };
@@ -114,6 +115,7 @@ export function normAnswer(a, i) {
     reply: normText(a.reply),
     sound: String(a.sound || 'ui.button.click;0.6;1.2'),
     actions: normText(a.actions),
+    ...(a.icon ? { icon: String(a.icon) } : {}),
   };
 }
 

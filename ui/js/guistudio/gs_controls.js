@@ -301,6 +301,16 @@
         ctx.closePath();
     }
 
+    /** Whether Minecraftia is there: until then the browser draws with another font, which sits in the middle by itself */
+    function pixelFontReady() {
+        try { return !document.fonts || [...document.fonts].some(f => /Minecraftia/i.test(f.family) && f.status === 'loaded'); } catch (err) { return true; }
+    }
+    /** Resolves when the fonts of the control pictures can be used; a page only loads a font once something asks for it */
+    async function loadFonts() {
+        if (typeof document === 'undefined' || !document.fonts) return;
+        try { await Promise.all([document.fonts.load('700 16px "Minecraftia"'), document.fonts.load('8px "Minecraftia"')]); await document.fonts.ready; } catch (err) { /* ignore */ }
+    }
+
     function drawLabel(ctx, text, x, y, maxW, sizePx, color, align) {
         const s = String(text == null ? '' : text);
         if (!s) return;
@@ -316,7 +326,7 @@
             while (out.length > 1 && ctx.measureText(out + '..').width > maxW) out = out.slice(0, -1);
             out += '..';
         }
-        const dy = hasThai ? 0.5 : sizePx * 0.74;   // Minecraftia sits 0.74em above a "middle" baseline
+        const dy = hasThai || !pixelFontReady() ? 0.5 : sizePx * 0.74;   // Minecraftia sits 0.74em above a "middle" baseline
         ctx.fillStyle = 'rgba(0,0,0,0.45)';
         ctx.fillText(out, x + 0.6, y + dy + 0.8);
         ctx.fillStyle = color;
@@ -429,7 +439,7 @@
         ctx.textAlign = align || 'center';
         ctx.textBaseline = 'middle';
         if (maxW > 8) while (out.length > 1 && ctx.measureText(out).width > maxW) out = out.slice(0, -1);
-        const y = cy + (thai ? 0 : 5.92);   // Minecraftia sits 0.74em above a "middle" baseline
+        const y = cy + (thai || !pixelFontReady() ? 0 : 5.92);   // Minecraftia sits 0.74em above a "middle" baseline
         ctx.fillStyle = mixPx(color, '#000000', 0.75);
         ctx.fillText(out, x + 1, y + 1);
         ctx.fillStyle = color;
@@ -827,7 +837,7 @@
     GS.Controls = {
         KINDS, KIND_LABELS, MAX_STATES,
         defaultsFor, valuesOf, resolveValue, labelOf, choicesOf, preload,
-        zonesOf, popupLayoutOf, useImages,
+        zonesOf, popupLayoutOf, useImages, loadFonts,
         drawControl, drawDropdownPopupBg, drawDropdownPopupSel
     };
 })();

@@ -1156,3 +1156,41 @@
 .dlg-open-list li b { font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .dlg-open-list li em { font-style: normal; font-size: 10.5px; color: var(--ink-faint); }
 .dlg-open-list li .icon-btn.danger:hover { color: var(--bad, #e5534b); border-color: rgba(229, 83, 75, .5); }
+
+/* ══════════════ Free layout: canvas and Layout tab (dlg_layout_ui.js) ══════════════ */
+@font-face { font-family: 'KzThai'; src: url('../fonts/NotoSansThai-Regular.ttf') format('truetype'); }
+.dlg-stage.free-layout :is(.dlg-preview-cluster, .dlg-fog) { display: none; }
+.dlg-free { position: absolute; inset: 0; z-index: 5; touch-action: none; }
+.dlg-free canvas { position: absolute; inset: 0; width: 880px; height: 495px; image-rendering: pixelated; }
+.dlg-free-over { position: absolute; inset: 0; }
+.dlg-free-sel { position: absolute; outline: 1px solid #ffb84d; box-shadow: 0 0 0 2px rgba(0, 0, 0, .55); }
+.dlg-free-sel b {
+  position: absolute; left: -1px; bottom: 100%; padding: 1px 5px; margin-bottom: 1px;
+  font-size: 10.5px; font-weight: 600; color: #1c1408; background: #ffb84d; white-space: nowrap;
+}
+.dlg-free-sel i { position: absolute; right: -5px; bottom: -5px; width: 9px; height: 9px; background: #ffb84d; border: 1px solid #1c1408; cursor: nwse-resize; }
+.dlg-free-mid { position: absolute; left: 50%; top: 0; bottom: 0; width: 1px; background: #ffb84d; opacity: 0; }
+.dlg-free-over.mid .dlg-free-mid { opacity: .7; }
+.dlg-free-sel u { position: absolute; left: 50%; bottom: -21px; width: 13px; height: 13px; margin-left: -7px; border-radius: 50%; background: #ffb84d; border: 1px solid #1c1408; cursor: ew-resize; }
+.dlg-lay-presets { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.dlg-lay-presets button { padding: 0 0 4px; border: 1px solid var(--line-soft); border-radius: 3px; background: var(--s-2); color: var(--ink); cursor: pointer; font-size: 11px; text-align: left; overflow: hidden; }
+.dlg-lay-presets button:hover { border-color: var(--ink-dim); }
+.dlg-lay-presets button.active { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.dlg-lay-presets img { display: block; width: 100%; aspect-ratio: 9 / 5; background: #3a4a3f; margin-bottom: 4px; }
+.dlg-lay-presets span { padding: 0 6px; }
+.dlg-lay-list { border: 1px solid var(--line-soft); border-radius: 3px; overflow: hidden; }
+.dlg-lay-item { display: flex; align-items: center; gap: 7px; min-height: 25px; padding: 0 6px; font-size: 11.5px; cursor: pointer; border-top: 1px solid var(--line-soft); }
+.dlg-lay-item:first-child { border-top: 0; }
+.dlg-lay-item:hover { background: var(--s-4); }
+.dlg-lay-item.active { background: var(--s-5); box-shadow: inset 2px 0 0 var(--accent); }
+.dlg-lay-item span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dlg-lay-eye { width: 13px; height: 13px; padding: 0; border: 1px solid var(--ink-dim); border-radius: 2px; background: transparent; cursor: pointer; }
+.dlg-lay-eye.on { background: var(--accent); border-color: var(--accent); }
+.dlg-lay-eye:disabled { opacity: .45; cursor: default; }
+#dlg-lay-props .dlg-grid2 { margin-top: 6px; }
+#dlg-lay-props .dlg-checks { margin-top: 8px; }
+#dlg-lay-props .dlg-tex-list { margin-top: 8px; }
+.dlg-icon-row { display: flex; flex-wrap: wrap; gap: 3px; }
+.dlg-icon-row button, .dlg-icon-row label { width: 25px; height: 25px; padding: 0; display: grid; place-items: center; border: 1px solid var(--line-soft); border-radius: 3px; background: var(--s-4); color: var(--ink-dim); cursor: pointer; font-size: 13px; }
+.dlg-icon-row .active { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.dlg-icon-row img { width: 18px; height: 18px; object-fit: contain; image-rendering: pixelated; }

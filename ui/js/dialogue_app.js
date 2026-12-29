@@ -52,6 +52,7 @@ const collapsedAnsKeys = new Set();
     const base = defaultProject();
     return {
       ...base,
+      settings: { ...base.settings, effect: 'none' },
       id: 'new_dialogue',
       speaker: 'NPC',
       pages: [
@@ -227,7 +228,7 @@ const collapsedAnsKeys = new Set();
 
   /** Called after every edit: marks the dialogue unsaved (and saves it when Auto Save is on) */
   function saveLocal() {
-    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(proj)); } catch {}   // crash-recovery copy only
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...proj, layoutBuild: undefined })); } catch {}   // crash-recovery copy only
     Doc.dirty = true;
     Doc.rev = ++revCounter;
     refreshDocUi();
@@ -328,13 +329,22 @@ const collapsedAnsKeys = new Set();
     } catch {}
   }
 
+  /** Refreshes project.layoutBuild (dlg_layout.js) of a dialogue arranged freely; returns the project */
+  async function withLayoutBuild(p) {
+    if (p.layout && window.KzDlgLayout) {
+      if (document.fonts) await document.fonts.ready;
+      p.layoutBuild = await KzDlgLayout.build(p, themes.find(t => t.id === p.theme) || themes[0]);
+    } else delete p.layoutBuild;
+    return p;
+  }
+
   /** Writes the active dialogue to its project file. Resolves true when saved. */
   function flushBackendSave() {
     clearTimeout(backendTimer);
     backendTimer = null;
     if (!Doc.ready) return Promise.resolve(false);
     if (createPending) { if (autoSave) scheduleBackendSave(); return Promise.resolve(false); }
-    const data = JSON.parse(JSON.stringify(proj));
+    const data = JSON.parse(JSON.stringify(proj)), name = projectName(), pid = Doc.pid;
     // the tab may be switched before the backend answers: the result belongs to the tab that was saved
     const tab = DTabs.list[DTabs.active];
     const rev = Doc.rev;
@@ -351,9 +361,10 @@ const collapsedAnsKeys = new Set();
       if (st) { st.textContent = msg; st.classList.add('err'); }
       return false;
     };
-    if (Doc.pid) return Backend.update(Doc.pid, projectName(), data).then(done, fail);
+    // the finished pictures and places go into the file: the MCP server exports saved dialogues without this page
+    if (pid) return withLayoutBuild(data).then(d => Backend.update(pid, name, d)).then(done, fail);
     createPending = true;
-    return Backend.create(projectName(), data)
+    return withLayoutBuild(data).then(d => Backend.create(name, d))
       .then(r => {
         if (!r || !r.projectId) return false;
         if (isActive()) setCurPid(r.projectId);
@@ -473,7 +484,8 @@ const collapsedAnsKeys = new Set();
     for (let i = 0; i < id.length; i++) h = (Math.imul(h, 31) + id.charCodeAt(i)) >>> 0;
     return h % SKIN_SLOTS;
   }
-  const hasOwnPictures = (p) => !!(p && p.customTextures && Object.values(p.customTextures).some(v => typeof v === 'string' && v.startsWith('data:image/')));
+  /** Needs a Bedrock slot: own pictures, or a layout of its own */
+  const hasOwnPictures = (p) => !!(p && p.layout) || !!(p && p.customTextures && Object.values(p.customTextures).some(v => typeof v === 'string' && v.startsWith('data:image/')));
   function freeSkinSlot(except) {
     stashDlgTab();
     const used = new Set(DTabs.list.filter(t => t !== except && hasOwnPictures(t.proj)).map(t => skinSlotOf(t.proj)));
@@ -1025,14 +1037,18 @@ const collapsedAnsKeys = new Set();
      Java (DialogueManager): word-wrap at 186 px, max 4 lines, the rest is dropped.
      Bedrock HUD label: 196 × 48 px (≈4 lines), Bedrock form label: 188 × 46 px; overflow shows "…". */
   const BOX_WRAP_PX = { java: 186, bedrock: 196, form: 188 };
-  const BOX_MAX_LINES = 4;
+  const boxLines = () => (proj.layout ? proj.layout.text.rows : 4);
+  /** Lines as they are wrapped in game */
+  const wrapPage = (lines) => (proj.layout && window.KzDlgLayout
+    ? KzDlgLayout.wrap(lines.map(parseRich), proj.layout.text.w) : wrapGlyphLines(lines, BOX_WRAP_PX.java));
 
-  /** Minecraft default-font advance (same table as KaizerCore Fonts.java). */
+  /** Advance of a letter in the dialogue pack (KaizerCore: DialogueText.advance). */
   function mcAdvance(c) {
     if ("i!.,:;|'".includes(c)) return 2;
     if ('l`'.includes(c)) return 3;
     if ('It []'.includes(c)) return 4;
-    if ('fk(){}<>"*'.includes(c)) return 5;
+    if ('"(){}*'.includes(c)) return 4;
+    if ('fk<>'.includes(c)) return 5;
     if ('@~'.includes(c)) return 7;
     return c.charCodeAt(0) < 128 ? 6 : 8;
   }
@@ -1083,10 +1099,10 @@ const collapsedAnsKeys = new Set();
     const box = $('#dlg-fit-warn');
     if (!box) return;
     const p = currentPage();
-    const n = wrapGlyphLines(p.lines || [], BOX_WRAP_PX.java).length;
-    const parts = Math.ceil(n / BOX_MAX_LINES);
-    box.hidden = n <= BOX_MAX_LINES;
-    if (n > BOX_MAX_LINES) {
+    const n = wrapPage(p.lines || []).length;
+    const parts = Math.ceil(n / boxLines());
+    box.hidden = n <= boxLines();
+    if (n > boxLines()) {
       $('#dlg-fit-msg').textContent = `Long text: ${n} lines → shown in ${parts} parts in game (players click to continue; `
         + `choices appear after the last part). Placeholders like %player_name% can change the length.`;
     }
@@ -1111,10 +1127,10 @@ const collapsedAnsKeys = new Set();
   function splitOverflow() {
     finishInPlace();
     const p = currentPage();
-    const wrapped = wrapGlyphLines(p.lines || [], BOX_WRAP_PX.java);
-    if (wrapped.length <= BOX_MAX_LINES) return;
+    const wrapped = wrapPage(p.lines || []);
+    if (wrapped.length <= boxLines()) return;
     const chunks = [];
-    for (let i = 0; i < wrapped.length; i += BOX_MAX_LINES) chunks.push(wrapped.slice(i, i + BOX_MAX_LINES).map(serializeLine));
+    for (let i = 0; i < wrapped.length; i += boxLines()) chunks.push(wrapped.slice(i, i + boxLines()).map(serializeLine));
     const tailAnswers = p.answers || [];
     const tailGoto = p.goto || '';
     p.lines = chunks[0];
@@ -1343,6 +1359,7 @@ const collapsedAnsKeys = new Set();
             <label>Reply text</label>
             <div class="a-reply" data-placeholder="Farewell, traveler!" data-rich-name="Choice ${idx + 1} reply"></div>
           </div>
+          ${proj.layout && proj.layout.choices.icon.on ? '<div class="dlg-field"><label>Icon</label><div class="dlg-icon-row a-icons"></div></div>' : ''}
           <details class="dlg-adv">
             <summary>Actions &amp; Condition (Optional)</summary>
             <div class="dlg-adv-body">
@@ -1451,6 +1468,8 @@ const collapsedAnsKeys = new Set();
         saveLocal();
       });
 
+      const iconRow = card.querySelector('.a-icons');
+      if (iconRow) fillIconRow(iconRow, a);
       card.querySelector('.a-goto-open').addEventListener('click', () => openPageById(a.goto));
       card.querySelector('.a-reply').addEventListener('input', (e) => { a.reply = splitLines(e.target.value); renderFlowIfOpen(); saveLocal(); });
       card.querySelector('.a-cond').addEventListener('input', (e) => { a.condition = e.target.value; saveLocal(); });
@@ -1468,6 +1487,25 @@ const collapsedAnsKeys = new Set();
 
       wrap.appendChild(card);
     });
+  }
+
+  /** Pictures a choice can have in front of its text: ours, or an own PNG */
+  function fillIconRow(row, a) {
+    const L = window.KzDlgLayout;
+    const urls = L.ICONS.map(n => [n, L.toDataUrl(L.icon(n))]);
+    const own = a.icon && !urls.some(u => u[0] === a.icon) ? a.icon : '';
+    row.innerHTML = `<button type="button" data-ic="" class="${a.icon ? '' : 'active'}" title="No icon">–</button>`
+      + urls.map(([n, u]) => `<button type="button" data-ic="${n}" class="${a.icon === n ? 'active' : ''}" title="${n}"><img src="${u}" alt="${n}" /></button>`).join('')
+      + `<label class="${own ? 'active' : ''}" title="Own PNG (square)">${own ? `<img src="${own}" alt="" />` : '+'}<input type="file" accept="image/png" hidden /></label>`;
+    const use = (url) => { a.icon = url; fillIconRow(row, a); renderPreview(false); saveLocal(); };
+    row.querySelectorAll('[data-ic]').forEach(b => { b.onclick = () => use(b.dataset.ic); });
+    row.querySelector('input').onchange = (e) => {
+      const f = e.target.files && e.target.files[0];
+      if (!f) return;
+      const r = new FileReader();
+      r.onload = () => use(String(r.result || ''));
+      r.readAsDataURL(f);
+    };
   }
 
   /* ───────────── Right Dock: Style & Settings Tab ───────────── */
@@ -1549,15 +1587,18 @@ const collapsedAnsKeys = new Set();
     const bodyEl = $('#prev-body-text');
     bodyEl.style.color = bodyCol;
     // Wrap exactly like KaizerCore (186 px, Minecraft widths); long text = several 4-line parts, click to continue
-    const wrapped = wrapGlyphLines(srcLines, BOX_WRAP_PX.java);
-    previewPartCount = Math.max(1, Math.ceil(wrapped.length / BOX_MAX_LINES));
+    const wrapped = wrapPage(srcLines);
+    previewPartCount = Math.max(1, Math.ceil(wrapped.length / boxLines()));
     if (previewPart >= previewPartCount) previewPart = previewPartCount - 1;
     const lastPart = previewPart === previewPartCount - 1;
     const shownGlyphs = [];
-    wrapped.slice(previewPart * BOX_MAX_LINES, previewPart * BOX_MAX_LINES + BOX_MAX_LINES)
+    wrapped.slice(previewPart * boxLines(), previewPart * boxLines() + boxLines())
       .forEach((l, i) => { if (i) shownGlyphs.push(NL()); shownGlyphs.push(...l); });
     const totalVisible = shownGlyphs.filter(g => g.ch !== '\n').length;
+    // in "HUD only" the choices stand on the HUD too; the hybrid form comes after the text
+    const showAnswers = !overrideReply && lastPart && (p.answers || []).length > 0 && (previewMode !== 'bedrock-hud' || proj.settings.bedrockMode === 'hud');
     const showTyped = (n) => {
+      if (proj.layout) { showFree(n); return; }
       if (inPlaceEl === bodyEl) return;
       const out = [];
       let k = 0;
@@ -1572,12 +1613,23 @@ const collapsedAnsKeys = new Set();
       bodyEl.dataset.part = previewPartCount > 1
         ? `Part ${previewPart + 1}/${previewPartCount}${lastPart ? '' : ' · click to continue ▶'}` : '';
     };
+    const showFree = (n) => {
+      const full = wrapped.slice(previewPart * boxLines(), previewPart * boxLines() + boxLines()), typed = [];
+      let left = n;
+      for (const l of full) { if (left <= 0) break; typed.push(l.slice(0, left)); left -= l.length; }
+      KzDlgLayoutUi.render({
+        playing: previewInteract === 'test', name: parseRich(speaker), typed, full,
+        choices: showAnswers && n >= totalVisible ? p.answers.map((a, i) => ({ glyphs: parseRich((proj.settings.answerNumbers ? `${i + 1}. ` : '') + (a.text || '')), icon: a.icon || '' })) : null,
+        selected: Math.min(selectedAnsIdx, Math.max(0, (p.answers || []).length - 1)),
+        colors: { name: proj.colors.name || t.nameColor, dialogue: bodyCol, answer: proj.colors.answer || t.textColor, selected: proj.colors.selected || t.accent },
+      });
+    };
+    if (window.KzDlgLayoutUi && !proj.layout) KzDlgLayoutUi.render(null);
     updateFitWarning();
 
     const answersEl = $('#prev-answers');
     const editingAnswer = !!(inPlaceEl && answersEl.contains(inPlaceEl));
     if (!editingAnswer) answersEl.innerHTML = '';
-    const showAnswers = !overrideReply && lastPart && (p.answers || []).length > 0 && previewMode !== 'bedrock-hud';
     if (showAnswers && !editingAnswer) {
       const boxImg = document.createElement('img');
       boxImg.className = 'ans-panel-bg';
@@ -1642,6 +1694,29 @@ const collapsedAnsKeys = new Set();
     } else {
       showTyped(totalVisible);
     }
+  }
+
+  /** What the Layout tab (dlg_layout_ui.js) needs from this page */
+  function initLayoutUi() {
+    if (!window.KzDlgLayoutUi) return;
+    KzDlgLayoutUi.init({
+      proj: () => proj,
+      theme: activeThemeObj,
+      docId: () => DTabs.list[DTabs.active] || null,
+      status: setStatus,
+      changed: (structure) => { if (structure) { syncStyleInputs(); renderAnswersEditor(); } renderPreview(false); syncStageHint(); saveLocal(); },
+      redraw: () => renderPreview(false),
+      openTab: () => setInspTab('layout'),
+      play: (i) => { const a = currentPage().answers[i]; if (a) triggerAnswer(a); },
+      select: (i) => { selectedAnsIdx = i; renderPreview(false); },
+      setTexture: (key, url) => applyCustomTextures({ [key]: url }),
+      ownPictures: () => applyCustomTextures({}),
+      focus(id, choice) {
+        setInspTab('page');
+        const el = id === 'name' || id === 'plate' ? $('#inp-page-speaker') : id === 'choices' ? $$('#dlg-answers-editor .a-text')[Math.max(0, choice)] : $('#inp-page-lines');
+        if (el) { el.scrollIntoView({ block: 'center' }); el.focus(); }
+      },
+    });
   }
 
   function triggerAnswer(ans) {
@@ -2346,6 +2421,12 @@ const collapsedAnsKeys = new Set();
    * One Play button for the whole canvas: off = click text to edit it,
    * on = play like a player (typewriter + clickable choices, Space replays).
    */
+  function syncStageHint() {
+    $('.dlg-stage-hint').textContent = previewInteract === 'test'
+      ? 'Playing · click a choice to branch · Space replays · Stop to edit again'
+      : proj.layout ? 'Drag a piece to move it · double-click a text to edit it · ▶ Play to test'
+        : 'Click any text to edit it · select text to color it · ▶ Play to test';
+  }
   function setPlayMode(on) {
     finishInPlace();
     previewInteract = on ? 'test' : 'edit';
@@ -2358,9 +2439,7 @@ const collapsedAnsKeys = new Set();
     $$('#toolstrip [data-cmd="play-toggle"]').forEach(b => b.classList.toggle('active', on));
     $('#dlg-stage').classList.toggle('edit-mode', !on);
     $('#dlg-stage').classList.toggle('play-mode', on);
-    $('.dlg-stage-hint').textContent = on
-      ? 'Playing · click a choice to branch · Space replays · Stop to edit again'
-      : 'Click any text to edit it · select text to color it · ▶ Play to test';
+    syncStageHint();
     if (on) {
       if (centerView !== 'preview') setCenterView('preview');
       replay();
@@ -2617,6 +2696,15 @@ const collapsedAnsKeys = new Set();
   }
 
   function resetTextures() {
+    if (proj.layout) {
+      // the pictures of the ready-made layout again; places, sizes and colors stay
+      const as = { ...proj, customTextures: {} };
+      KzDlgLayout.applyPreset(as, proj.layout.preset, { keepColors: true });
+      proj.customTextures = as.customTextures;
+      applyCustomTextures({});
+      setStatus('Pictures of the ready-made layout are back');
+      return;
+    }
     proj.customTextures = { dialogueBg: '', portraitFrame: '', avatar: '', nameplate: '', answerBg: '' };
     proj.avatarId = proj.theme;
     syncStyleInputs();
@@ -2647,12 +2735,16 @@ const collapsedAnsKeys = new Set();
     ['avatar', 'NPC Avatar', () => '', [48, 48]],
     ['nameplate', 'Nameplate', (t) => t.answerPreview, [96, 16]],
     ['answerBg', 'Answer Box', (t) => t.answerBoxPreview || t.answerPreview, [160, 20]],
+    // only in a layout of its own
+    ['choiceRow', 'Choice background', (t) => t.answerPreview, [140, 14], true],
+    ['choiceSel', 'Selected choice', (t) => t.answerPreview, [140, 14], true],
+    ['choiceHand', 'Pointer', (t) => t.handPreview, [16, 12], true],
   ];
   function drawTextures() {
     if (!window.KzPixelStudio) { setStatus('Pixel Studio is not available here'); return; }
     const t = activeThemeObj();
     const docs = proj.pixelDocs || {};
-    const pages = TEX_SLOTS.map(([key, label, tpl, size]) => {
+    const pages = TEX_SLOTS.filter(x => proj.layout || !x[4]).map(([key, label, tpl, size]) => {
       const own = (proj.customTextures && proj.customTextures[key]) || '';
       return { id: key, label, name: key, image: own || tpl(t) || null, doc: own ? docs[key] : null, w: size[0], h: size[1], target: true };
     });
@@ -2748,6 +2840,7 @@ const collapsedAnsKeys = new Set();
       if (!(p.lines || []).some(l => stripColorTags(l).trim())) warns.push(`"${name}" has no text.`);
       (p.answers || []).forEach((a, ai) => { if (!stripColorTags(a.text).trim()) warns.push(`"${name}" choice ${ai + 1} has no text.`); });
     });
+    if (proj.layout && window.KzDlgLayout && proj.settings.showPortrait !== false && KzDlgLayout.onlyPreview(proj.layout)) warns.push('The NPC has no skin yet: there is no NPC picture in game (Layout → NPC picture → Skin).');
     info.dupes.forEach(id => { if (id) errors.push(`Page ID "${id}" is used more than once.`); });
     return { errors, warns };
   }
@@ -2761,7 +2854,7 @@ const collapsedAnsKeys = new Set();
     let host = PACK_HOSTS[proj.packHost] ? proj.packHost : 'craftengine';
     const one = exportProblems();
     const choices = proj.pages.reduce((n, p) => n + (p.answers || []).length, 0);
-    const longPages = proj.pages.filter(p => wrapGlyphLines(p.lines || [], BOX_WRAP_PX.java).length > BOX_MAX_LINES).length;
+    const longPages = proj.pages.filter(p => wrapPage(p.lines || []).length > boxLines()).length;
     const all = openDialogues();
     const multi = all.length > 1;
     let scope = multi ? 'all' : 'one';
@@ -2845,7 +2938,7 @@ const collapsedAnsKeys = new Set();
         ${Object.entries(PACK_HOSTS).map(([k, h]) => `<label class="dlg-check dlg-x-host"><input type="radio" name="dlg-x-host" value="${k}" ${k === host ? 'checked' : ''}> <span><b>${escAttr(h.label)}</b> <em>— ${escAttr(h.apply)}</em></span></label>`).join('')}
       </fieldset>
       <div id="dlg-x-issues">${issuesHtml()}</div>
-      <p class="dlg-muted small">The server also needs the <b>KaizerCore</b> plugin 1.0.9+ (and Geyser + Floodgate for Bedrock players). In game: <code>/kcore dlg start ${escAttr(id)}</code></p>`;
+      <p class="dlg-muted small">The server also needs the <b>KaizerCore</b> plugin ${proj.layout ? '1.2.1+ for the free layout' : '1.0.9+'} (and Geyser + Floodgate for Bedrock players). In game: <code>/kcore dlg start ${escAttr(id)}</code></p>`;
 
     const r = await dlgWindow('Export Dialogue', body, [['cancel', 'Cancel'], ['export', 'Export…', 'primary']], {
         onOpen: (root) => {
@@ -2889,14 +2982,15 @@ const collapsedAnsKeys = new Set();
     try {
       setStatus(`Building KaizerCore YAML + Bedrock .mcpack + Java pack (${PACK_HOSTS[host].label})…`);
       const several = Array.isArray(list) && list.length > 1;
+      const ready = await Promise.all((several ? list : [proj]).map(p => withLayoutBuild({ ...p })));
       const saved = await invoke('dialogue_export_bundle', {
         payload: {
           namespace: ns,
           geyserPlatform: proj.geyserPlatform || 'spigot',
           fileName: several ? `KaizerDialogue_${ns}_${list.length}_dialogues.zip` : `KaizerDialogue_${proj.id || 'dialogue'}.zip`,
           packHost: host,
-          project: proj,
-          projects: several ? list : [],
+          project: ready[0],
+          projects: several ? ready : [],
         },
       });
       if (!saved) { setStatus('Export cancelled.'); return; }
@@ -3011,6 +3105,7 @@ const collapsedAnsKeys = new Set();
   }
 
   function renderAll() {
+    syncStageHint();
     renderPageList();
     syncStyleInputs();
     syncPageInputs();
@@ -3262,6 +3357,7 @@ const collapsedAnsKeys = new Set();
   }
 
   async function init() {
+    initLayoutUi();
     bindEvents();
     $('#dlg-doc-meta').textContent = MODE_META[previewMode];
     if (invoke) {
@@ -3302,6 +3398,22 @@ const collapsedAnsKeys = new Set();
     },
     render: () => { renderAll(); saveLocal(); },
     /** own pictures for dialogue slots (+ their Pixel Studio layers): MCP pixel_place / pixel_studio */
+    /** MCP dlg_set_layout: a ready-made layout and / or changes to the pieces */
+    async setLayout(o) {
+      const L = window.KzDlgLayout;
+      if (o.off) { delete proj.layout; delete proj.layoutBuild; }
+      else {
+        if (o.preset || !proj.layout) { L.applyPreset(proj, o.preset || 'classic', { keepColors: o.keepColors, theme: activeThemeObj() }); applyCustomTextures({}); }
+        const deep = (a, b) => { for (const [k, v] of Object.entries(b || {})) { if (v && typeof v === 'object' && !Array.isArray(v) && a[k] && typeof a[k] === 'object') deep(a[k], v); else if (k !== 'extras' && k in a) a[k] = v; } };
+        deep(proj.layout, o.pieces);
+        proj.layout = L.normalize(proj.layout);
+      }
+      renderAll();
+      saveLocal();
+      return { layout: proj.layout ? { ...proj.layout, extras: proj.layout.extras.map(e => ({ ...e, img: '(picture)' })) } : null, presets: L.PRESETS.map(p => ({ id: p.id, name: p.name, description: p.desc })) };
+    },
+    /** The project as the exporter wants it (finished pictures and places included) */
+    exportData: () => withLayoutBuild(JSON.parse(JSON.stringify(proj))),
     setTextures(map, docs) {
       const clean = {};
       for (const [k, v] of Object.entries(map || {})) if (TEX_SLOTS.some(s => s[0] === k) && typeof v === 'string' && /^data:image\/png;/.test(v)) clean[k] = v;

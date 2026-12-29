@@ -243,11 +243,11 @@
     const MAX_TILE = 256;
 
     /** Splits w×h into a grid of tiles no bigger than max (equal sizes, last ones take the rest) */
-    function tileGrid(w, h, max) {
+    function tileGrid(w, h, max, maxH) {
         max = max || MAX_TILE;
         // tiles overlap their right / lower neighbour by 1 px: edges that only touch leave a
         // hairline gap in game (float rounding), so each tile is 1 px wider into the next one
-        const cols = Math.ceil(w / (max - 1)), rows = Math.ceil(h / (max - 1));
+        const cols = Math.ceil(w / (max - 1)), rows = Math.ceil(h / ((maxH || max) - 1));
         const tw = Math.ceil(w / cols), th = Math.ceil(h / rows);
         const out = [];
         for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
@@ -258,13 +258,26 @@
         return out;
     }
 
+    /**
+     * A picture in a scroll area in pieces: Java cannot cut a picture at the edge of the area, it can only show a piece or
+     * not. A map in one piece was gone as soon as its middle had left the area. Cards of a list stay whole.
+     */
+    const SCROLL_PIECE = 32;
+    function scrollCut(menu, e) {
+        if (!e.scrollGroup || e.type !== 'image' || (e.frames || []).length || e.w <= SCROLL_PIECE * 1.5 && e.h <= SCROLL_PIECE * 1.5) return null;
+        const a = menu.elements.find(x => x.id === e.scrollGroup && x.type === 'scroll_area');
+        if (!a) return null;
+        const wide = a.scrollMode !== 'vertical' && a.contentW > a.w && e.w > Math.max(SCROLL_PIECE * 1.5, a.w * 0.4), tall = a.scrollMode !== 'horizontal' && a.contentH > a.h && e.h > Math.max(SCROLL_PIECE * 1.5, a.h * 0.4);
+        return wide || tall ? { w: wide ? SCROLL_PIECE : e.w, h: tall ? SCROLL_PIECE : e.h } : null;
+    }
+
     class GlyphTable {
         constructor(ns) { this.ns = ns; this.byKey = new Map(); this.usedFiles = new Set(['cursor', 'kz_px']); this.next = FIRST_GLYPH; }
         /** One glyph for a w×h picture (GUI px), or for one tile of it; `detail` = texture px per GUI px */
         get(imageId, w, h, tile, detail) {
             const d = detail || 1;
             const tk = tile ? `@${tile.x},${tile.y}` : '';
-            const key = `${imageId}|${w}x${h}${tk}|${d}`;
+            const key = `${imageId}|${w}x${h}${tk}|${d}${tile && tile.cut ? `|${tile.w}x${tile.h}` : ''}`;
             let g = this.byKey.get(key);
             if (!g) {
                 if (this.next > 0xF8FF) throw new Error('Too many different picture sizes (more than 6400)');
@@ -289,10 +302,11 @@
             return g;
         }
         /** Glyphs that draw the picture at w×h: one, or several tiles when it is bigger than 256 */
-        tiles(imageId, w, h, detail) {
+        tiles(imageId, w, h, detail, cut) {
             const d = detail || 1;
             // the 256 limit is in texture pixels: a 4× picture gets tiles of at most 64 GUI px
             const max = Math.max(2, Math.floor(MAX_TILE / d));
+            if (cut && (cut.w < w || cut.h < h)) return tileGrid(w, h, Math.min(max, cut.w + 1), Math.min(max, cut.h + 1)).map(t => Object.assign({ x: t.x, y: t.y }, this.get(imageId, w, h, { ...t, cut: true }, d)));
             if (w <= max && h <= max) return [Object.assign({ x: 0, y: 0 }, this.get(imageId, w, h, null, d))];
             return tileGrid(w, h, max).map(t => Object.assign({ x: t.x, y: t.y }, this.get(imageId, w, h, t, d)));
         }
@@ -1133,6 +1147,9 @@
         return { type: 'panel', ...pos, controls };
     }
 
+    /** Bedrock's own large letters (GS.BigFont: Java gets a font in the pack) */
+    const bigType = (font) => (font === 'big' ? { font_type: 'MinecraftTen' } : {});
+
     function bedrockElement(el, slot, layer, texOf, stripOf, commonNs) {
         const pos = { anchor_from: 'top_left', anchor_to: 'top_left', offset: [el.x, el.y], size: [el.w, el.h], layer };
         // animated picture: every frame stacked in one texture, played with a flip_book anim
@@ -1259,6 +1276,9 @@
             const tex = String(el.bedrockTexture || '').trim() || (GS.Items && GS.Items.customBedrockPath ? GS.Items.customBedrockPath(el.modelId) : null);
             return tex ? { type: 'image', texture: tex, ...pos } : { type: 'panel', ...pos };
         }
+        if (el.type === 'input' && bedrockElement.fillDoc && GS.Smooth.typed(el)) {
+            return { type: 'panel', ...pos, bindings: [COLLECTION_TEXT, showIfSlot(slot)], controls: [GS.Smooth.field(bedrockElement.fillDoc, bedrockElement.fillDoc.namespace, M().slug(el.id, 'in'), el)] };
+        }
         if (el.type === 'input') {
             const bgHex = hexToRgb(el.bgColor || '#161b26');
             const brHex = hexToRgb(el.borderColor || '#52a0f0');
@@ -1290,11 +1310,12 @@
                     {
                         label: {
                             type: 'label', layer: 2,
+                            ...(bedrockElement.typedLook ? { anchor_from: 'top_left', anchor_to: 'top_left', offset: [6, 0], size: [Math.max(1, el.w - 12), el.h] } : {}),
                             text: '#kz_text',
                             localize: false,
                             bindings: [COLLECTION_TEXT, textOfSlot(slot)],
                             color: hexToRgb(el.textColor || '#ffffff'),
-                            shadow: el.shadow !== false,
+                            shadow: bedrockElement.typedLook ? false : el.shadow !== false,
                             font_scale_factor: Math.max(0.25, M().num(el.scale, 1)),
                             text_alignment: el.align === 'left' ? 'left' : el.align === 'right' ? 'right' : 'center'
                         }
@@ -1352,6 +1373,7 @@
                     bindings: [COLLECTION_TEXT, textOfSlot(slot), showIfSlot(slot)],
                     color: hexToRgb(el.color),
                     shadow: !!el.shadow,
+                    ...bigType(el.font),
                     font_scale_factor: Math.max(0.25, M().num(el.scale, 1)),
                     text_alignment: el.align === 'left' ? 'left' : el.align === 'right' ? 'right' : 'center'
                 };
@@ -1362,6 +1384,7 @@
                 localize: false,
                 color: hexToRgb(el.color),
                 shadow: !!el.shadow,
+                ...bigType(el.font),
                 font_scale_factor: Math.max(0.25, M().num(el.scale, 1)),
                 text_alignment: el.align === 'left' ? 'left' : el.align === 'right' ? 'right' : 'center'
             };
@@ -1422,6 +1445,7 @@
                             ],
                             color: hexToRgb(el.labelColor),
                             shadow: el.labelShadow !== false,
+                            ...bigType(el.labelFont),
                             font_scale_factor: Math.max(0.25, M().num(el.labelScale, 1)),
                             text_alignment: 'center'
                         }
@@ -1447,6 +1471,7 @@
                         bindings: [COLLECTION_TEXT, textOfSlot(slot)],
                         color: hexToRgb(el.labelColor),
                         shadow: el.labelShadow !== false,
+                        ...bigType(el.labelFont),
                         font_scale_factor: Math.max(0.25, M().num(el.labelScale, 1)),
                         text_alignment: 'center'
                     }
@@ -1563,7 +1588,7 @@
     }
 
     function isDynamicBedrockItem(e) {
-        return !!e && e.type === 'item' && !String(e.bedrockTexture || '').trim() && GS.Items && GS.Items.isDynamic(e.item);
+        return !!e && e.type === 'item' && !String(e.bedrockTexture || '').trim() && !!GS.Items && (!!e.bedrockLive || GS.Items.isDynamic(e.item));
     }
 
     function isDynamicBedrockText(e) {
@@ -1875,16 +1900,34 @@
         const files = [];
         // the GUI branch of the shared router: one panel per menu, each shown only for its own title marker
         // (forms that are not ours are handled by the router's kz_form_vanilla)
-        const wrapperControls = [];
+        const wrapperControls = [], fillControls = [];
+        // smooth pages (GS.Smooth): a page that moves when it opens is there twice, the second time standing still
+        const smooth = !!GS.Smooth && GS.Smooth.on(p);
+        const passes = p.menus.flatMap(m => {
+            if (!smooth || m.elements.some(e => !e.hidden && e.type === 'roulette')) return [{ menu0: m, state: null, lazy: false }];
+            const r = GS.Motion.resolve(m);
+            if (!r.open && !Object.values(r.elements).some(c => c && c.intro)) return [{ menu0: m, state: null, lazy: true }];
+            const still = Object.assign({}, m, {
+                motion: Object.assign({}, m.motion, { open: 'none', cascade: 'none' }),
+                elements: m.elements.map(e => Object.assign({}, e, { motion: Object.assign({}, e.motion, { intro: 'none' }) }))
+            });
+            return [{ menu0: m, state: false, lazy: true }, { menu0: still, state: true, lazy: true }];
+        });
 
-        p.menus.forEach(menu0 => {
+        // a page with a field to type in is there twice: as a list of buttons, which answers every touch, and as the
+        // fill-in form it becomes when the player touches the field (such a form has no real buttons)
+        passes.flatMap(x => x.lazy && GS.Smooth.fills(p, x.menu0) ? [x, Object.assign({}, x, { typing: true })] : [x]).forEach(({ menu0, state, lazy, typing }) => {
             // pages bigger than the Bedrock size are drawn smaller on Bedrock only
-            const kB = bedrockScale(menu0);
+            const fit = !!GS.Fit && GS.Fit.on(menu0, p);
+            const kB = fit ? 1 : bedrockScale(menu0);
+            const covers = fit ? GS.Fit.coverElements(menu0) : [];
             const menu = kB < 1 ? scaledMenu(menu0, kB) : menu0;
             const slots = bedrockSlots(menu0, ns);
             const marker = bedrockMarker(ns, menu.id);
-            const mNs = `kz_${ns}_m_${menu.id}`;
+            const part = `${state ? '_still' : ''}${typing ? '_type' : ''}`;
+            const mNs = `kz_${ns}_m_${menu.id}${part}`;
             const mDoc = { namespace: mNs };
+            const fill = !!typing;
             const shown = menu.elements.filter(e => !e.hidden && !(e.type === 'image' && !p.images[e.image]) && !(e.type === 'item' && !String(e.item || '').trim()) && !(e.type === 'custom_model' && !String(e.modelId || '').trim()));
             // pictures: placed straight in the menu panel
             const controls = [];
@@ -1895,11 +1938,19 @@
             const clips = scaledClips(GS.Motion.resolve(menu0), kB);
             shown.forEach((e, i) => {
                 if (e.type === 'scroll_area') return; // emitted below with its children inside
+                if (covers.some(c => c.id === e.id)) return; // drawn behind the page, over the whole screen
                 const scEntry = e.scrollGroup ? scrollAreas.get(e.scrollGroup) : null;
                 const relEl = scEntry ? Object.assign({}, e, { x: e.x - scEntry.area.x, y: e.y - scEntry.area.y }) : e;
                 const key = `${e.type}_${M().slug(e.id, 'el')}`;
+                bedrockElement.fillDoc = fill ? mDoc : null;
+                bedrockElement.typedLook = lazy && GS.Smooth.typed(e);
                 bedrockElement.ns = ns; bedrockElement.menuId = menu.id; bedrockElement.ctrlMeta = slots._ctrlMeta;   // for big map & inline controls
+                // a dropdown that opens on the player's own device: the closed box is only a picture
+                const ownList = lazy && !scEntry && e.type === 'control' && slots._ctrlMeta && slots._ctrlMeta.get(e.id) && slots._ctrlMeta.get(e.id).popup;
+                if (ownList) bedrockElement.ctrlMeta = new Map([[e.id, Object.assign({}, slots._ctrlMeta.get(e.id), { singleSlot: false })]]);
                 let def = bedrockElement(relEl, slots.get(e.id), i + 1, texOf, stripOf, commonNs);
+                // a page that fills the screen has every text in several sizes: a button without words needs none
+                if (fit && e.type === 'button' && !String(e.label || '').trim() && Array.isArray(def.controls)) def = Object.assign({}, def, { controls: def.controls.filter(c => !c.label) });
                 const needsVisBind = slots.has(e.id) && e.type !== 'button' && e.type !== 'input' && e.type !== 'control' && !(e.type === 'text' && isDynamicBedrockText(e)) && !(e.type === 'item' && isDynamicBedrockItem(e));
                 const visBind = isToggleBtn(e) ? showIfToggleSlot(slots.get(e.id)) : showIfSlot(slots.get(e.id));
                 const cl = clips.elements[e.id] || {};
@@ -1918,6 +1969,7 @@
                         controls: [ctrlEntry(key, inner)]
                     };
                     if (mo.props.alpha) { wrap.propagate_alpha = true; wrap.alpha = mo.props.alpha; }
+                    if (fit) wrap._box = [relEl.w, relEl.h];
                     if (slots.has(e.id)) wrap.bindings = [COLLECTION_TEXT, visBind];
                     c = { [`mo_${key}`]: wrap };
                 } else {
@@ -1957,7 +2009,7 @@
                             { pressed: { [`p@${commonNs}.solid`]: { color: [1, 1, 1], alpha: 0.22 } } }
                         ]
                     });
-                    if (!cm.singleSlot) {
+                    if (!cm.singleSlot && !ownList) {
                         cm.zones.forEach((z, zi) => {
                             const zc = ctrlEntry(`cz_${M().slug(e.id, 'c')}_${zi}`, zoneBtn(z.slot, z.x, z.y, z.w, z.h, i + 2, 0.14));
                             if (scEntry) scEntry.slotControls.push({ c: zc, relX: sc(z.x) - scEntry.area.x, w: Math.max(1, sc(z.w)) });
@@ -1972,7 +2024,8 @@
                 const pop = cm.popup;
                 const sc = (v) => Math.round(v * kB);
                 const ps = M().slug(e.id, 'dd');
-                slotControls.push(ctrlEntry(`ddpop_${ps}`, {
+                const ownList = lazy && !e.scrollGroup, list = ownList ? [] : slotControls;
+                list.push(ctrlEntry(`ddpop_${ps}`, {
                     type: 'panel', anchor_from: 'top_left', anchor_to: 'top_left',
                     offset: [sc(pop.x), sc(pop.y)], size: [Math.max(1, sc(pop.w)), Math.max(1, sc(pop.h))],
                     layer: 120,
@@ -1988,7 +2041,7 @@
                     }]
                 }));
                 pop.items.forEach((it, ii) => {
-                    slotControls.push(ctrlEntry(`ddit_${ps}_${ii}`, {
+                    list.push(ctrlEntry(`ddit_${ps}_${ii}`, {
                         _inherit: `${commonNs}.form_btn_base`,
                         anchor_from: 'top_left', anchor_to: 'top_left',
                         offset: [sc(pop.x), sc(it.y)], size: [Math.max(1, sc(pop.w)), Math.max(1, sc(it.h))],
@@ -2001,7 +2054,9 @@
                         ]
                     }));
                 });
+                if (ownList) controls.push(...GS.Smooth.dropdown(ps, { x: e.x, y: e.y, w: e.w, h: e.h }, list.map(GS.Smooth.numbered), shown.indexOf(e) + 1));
             });
+            let bars = 0;
             const shiftScrollCtrl = (entryObj, dx) => {
                 const clone = JSON.parse(JSON.stringify(entryObj));
                 if (!dx) return clone;
@@ -2026,6 +2081,20 @@
                 const contentW = Math.max(a.w, M().int(a.contentW, a.w));
                 const contentH = Math.max(a.h, M().int(a.contentH, a.h));
                 const aLayer = shown.indexOf(a) + 1;
+                const bar = lazy ? GS.Smooth.barOf(p, a) : null;
+                if (bar) {
+                    const seen = GS.Smooth.windowOf(a, bar), cw = bar.wide ? contentW : seen[0], ch = bar.both || !bar.wide ? contentH : seen[1];
+                    const first = bars;
+                    bars += bar.both ? 2 : 1;
+                    const plain = entry.controls.map(it => it.c), own = entry.slotControls.map(it => it.c);
+                    const at = GS.Smooth.slide(mDoc, mNs, aslug, { x: a.x, y: a.y, w: a.w, h: a.h, layer: aLayer },
+                        fit ? GS.Fit.inside(mDoc, mNs, `words_${aslug}`, cw, ch, menu.height, menu.height * bedrockScale(menu0), plain, own, GS.Smooth.numbered) : plain.concat(own.map(GS.Smooth.numbered)),
+                        cw, ch,
+                        Object.assign(bar, { trackTexture: p.images[a.barTrackImage] ? texOf(a.barTrackImage) : '', handleTexture: p.images[a.barHandleImage] ? texOf(a.barHandleImage) : '' }), first);
+                    if (M().clamp(M().num(a.bgAlpha, 0.85), 0, 1) > 0) at.controls.unshift({ [`bg@${commonNs}.solid`]: { color: hexToRgb(a.bgColor || '#0e131f'), alpha: M().clamp(M().num(a.bgAlpha, 0.85), 0, 1), layer: 0 } });
+                    controls.push({ [`scroll_${aslug}`]: at });
+                    continue;
+                }
                 const isWide = contentW > a.w + 4 && (a.scrollMode === 'pan2d' || a.scrollMode === 'horizontal' || a.scrollMode === 'both');
 
                 if (!isWide) {
@@ -2162,11 +2231,13 @@
                     });
                 }
             }
-            mDoc.slot = {
+            const pageControls = fit ? GS.Fit.build(mDoc, mNs, menu, menu.height * bedrockScale(menu0), controls, slotControls, lazy ? GS.Smooth.numbered : null) : null;
+            if (!fit && lazy) controls.push(...slotControls.map(GS.Smooth.numbered));
+            if (!fit && !lazy) mDoc.slot = {
                 type: 'panel', size: [0, 0], anchor_from: 'top_left', anchor_to: 'top_left',
                 controls: slotControls
             };
-            controls.push({
+            if (!fit && !lazy) controls.push({
                 slots: {
                     type: 'stack_panel', orientation: 'vertical',
                     size: ['100%', '100%'], anchor_from: 'top_left', anchor_to: 'top_left',
@@ -2592,7 +2663,7 @@
                     }
                 );
             }
-            const menuPanel = {
+            const menuPanel = fit ? GS.Fit.frame(menu, pageControls) : {
                 type: 'panel',
                 size: [menu.width, menu.height],
                 anchor_from: 'center', anchor_to: 'center',
@@ -2638,17 +2709,26 @@
                             color: hexToRgb(menu.backdrop || '#000000'), alpha: openAlpha || M().clamp(M().num(menu.backdropAlpha, 0.6), 0, 1)
                         }
                     }] : []),
-                    { [`menu@${mNs}.menu`]: { layer: 1 } }
+                    ...(covers.length ? [{ cover: GS.Fit.cover(menu, covers.map(c => texOf(c.image))) }] : []),
+                    { [`menu@${mNs}.menu`]: { layer: covers.length ? 3 : 1 } }
                 ]
             };
 
-            const menuPath = `ui/${ns}/menus/${menu.id}.json`;
+            if (lazy) { delete mDoc.screen.visible; delete mDoc.screen.bindings; }   // it is only built while it is the open page
+            bedrockElement.fillDoc = null;
+            const main = fill ? GS.Smooth.mainButton(menu0) : null;
+            if (fill) GS.Smooth.toFill(mDoc, marker, main ? slots.get(main.id) : null);
+            if (lazy) GS.Smooth.keepReading(mDoc);
+
+            const menuPath = `ui/${ns}/menus/${menu.id}${part}.json`;
             uiDefs.push(menuPath);
             // a page with a map holds ~1000 cells: no indentation (a third of the size), but still one item per line
             // (the whole page on one 500 KB line left it blank in game)
             const hasMap = menu.elements.some(el => !el.hidden && el.type === 'map');
-            files.push({ path: menuPath, text: (hasMap ? compactLines(mDoc) : formatBedrockJson(mDoc)) + '\n' });
-            wrapperControls.push({ [`${ns}_show_${menu.id}@${mNs}.screen`]: {} });
+            files.push({ path: menuPath, text: (hasMap || smooth ? compactLines(mDoc) : formatBedrockJson(mDoc)) + '\n' });
+            (fill ? fillControls : wrapperControls).push(lazy
+                ? { [`${ns}_page_${menu.id}${part}`]: GS.Smooth.lazyPage(`${mNs}.screen`, marker, state, fill) }
+                : { [`${ns}_show_${menu.id}@${mNs}.screen`]: {} });
         });
 
         const commonDoc = buildCommonDoc(commonNs, flipBooks || {});
@@ -2660,6 +2740,8 @@
         guiFormBranches().forEach(b => { root[b] = Object.assign({}, KZ_FORM_BRANCH_STUB); });
         root[mySlot] = { type: 'panel', size: ['100%', '100%'], controls: wrapperControls };
         root.kz_dlg_forms = Object.assign({}, KZ_FORM_BRANCH_STUB);
+
+        if (smooth) root.third_party_server_screen = bhudServerScreen();   // no slide-in of the game's own
 
         const hasBhud = p.menus.some(usesBhudMenu);
         let hudScreenJson = null;
@@ -2674,6 +2756,10 @@
             } else {
                 root.kz_gui_forms_15 = { type: 'panel', size: ['100%', '100%'], controls: [bhudClickEntry()] };
             }
+        }
+        if (smooth || fillControls.length) {
+            Object.assign(root, GS.Smooth.fillRouter(formSlotOf(p), GUI_FORM_SLOTS, fillControls));
+            root.third_party_server_screen = Object.assign(bhudServerScreen(), { '$screen_content': 'server_form.kz_screen' });
         }
 
         return {
@@ -3206,7 +3292,7 @@
 
     const VALID_UI_TYPES = new Set([
         'panel', 'image', 'label', 'button', 'stack_panel', 'grid', 'collection_panel',
-        'scroll_view', 'factory', 'custom', 'input_panel', 'screen', 'toggle', 'slider',
+        'scroll_view', 'factory', 'custom', 'input_panel', 'screen', 'toggle', 'slider', 'slider_box',
         'edit_box', 'dropdown', 'selection_wheel', 'scrollbar_track', 'scrollbar_box',
         'render_controller', 'screen_panel'
     ]);
@@ -3503,7 +3589,7 @@
             return { texture: `textures/${texDir}/${key}`, uvSize: [first.w, first.h], uv: `@${commonNs}.${anim}` };
         };
         const uiOut = bedrockUiFiles(p, texOf, stripOf, flipBooks);
-        return validateBedrockUi(uiOut, { ns });
+        return Object.assign(validateBedrockUi(uiOut, { ns }), { files: uiOut.files, serverForm: uiOut.serverFormJson });
     }
 
     /* ───────────── plugin YAML ───────────── */
@@ -3608,7 +3694,20 @@
         if (bhudSheet && bhudSheet.sheetPath) L.push(`bedrock-sheet: ${q(bhudSheet.sheetPath)}`);
         if (bhudScrolls(menu)) L.push(`bedrock-scroll: ${BHUD_STRIP}`);
         if (isBhudMenu && !mouseInfo) L.push('bedrock-dynamic: true');
+        // smooth pages: which slider moves which list, and where a clicked control can have stood
+        const smooth = !!GS.Smooth && GS.Smooth.on(p) && !menu.elements.some(e => !e.hidden && e.type === 'roulette');
+        const barAreas = smooth ? menu.elements.filter(e => !e.hidden && e.type === 'scroll_area' && GS.Smooth.barOf(p, e)) : [];
+        const barFirst = [];
+        let barCount = 0;
+        barAreas.forEach(a => { barFirst.push(barCount); barCount += GS.Smooth.barOf(p, a).both ? 2 : 1; });
+        if (smooth) L.push('bedrock-smooth: true', `bedrock-bars: ${barCount}`);
+        if (smooth && GS.Smooth.fills(p, menu)) {
+            const main = GS.Smooth.mainButton(menu);
+            L.push('bedrock-fill: true');
+            if (main && slots.has(main.id)) L.push(`bedrock-submit: ${slots.get(main.id)}`);
+        }
         L.push(`fullscreen: ${!!menu.fullscreen}`);
+        if (menu.fullscreen && menu.bedrockFit) L.push('fill-screen: true');
         if (menu.fovLock) L.push('fov-lock: true');
         if (menu.hideVanillaHud) L.push('hide-vanilla-hud: true');
         L.push(`backdrop: ${q(menu.backdrop || '#000000')}`);
@@ -3677,7 +3776,7 @@
                 if (e.hoverBorder) L.push(`    hover-border: ${q(e.hoverBorder)}`);
             }
             const pictureYaml = (imageId, key, tilesKey) => {
-                const ts = tilesOf(imageId, M().int(e.w, 1), M().int(e.h, 1), e.detail || 1);
+                const ts = tilesOf(imageId, M().int(e.w, 1), M().int(e.h, 1), e.detail || 1, scrollCut(menu, e));
                 if (ts.length === 1) {
                     L.push(`    ${key}: ${glyphEsc(ts[0].cp)}`);
                     L.push(`    ${key}-ascent: ${ts[0].ascent}`);
@@ -3713,6 +3812,7 @@
                 L.push(`    label-color: ${q(e.labelColor || '#ffffff')}`);
                 L.push(`    label-scale: ${M().num(e.labelScale, 1)}`);
                 L.push(`    label-shadow: ${e.labelShadow !== false}`);
+                if (e.labelFont === 'big') L.push('    label-font: big');
                 L.push(`    close-on-click: ${!!e.closeOnClick}`);
                 L.push(`    hover-sound: ${q(e.hoverSound || '')}`);
                 L.push(`    bedrock-slot: ${slots.get(e.id)}`);
@@ -3824,6 +3924,7 @@
                 L.push(`    shadow: ${e.shadow !== false}`);
                 L.push(`    align: ${q(e.align || 'center')}`);
                 L.push(`    bedrock-slot: ${slots.get(e.id)}`);
+                if (smooth && GS.Smooth.typed(e)) L.push('    bedrock-inline: true');
                 const acts = (e.actions || []).map(a => String(a).trim()).filter(Boolean);
                 if (acts.length) { L.push('    actions:'); acts.forEach(a => L.push(`      - ${q(a)}`)); }
                 else L.push('    actions: []');
@@ -3883,6 +3984,7 @@
             }
             if (e.type === 'text') {
                 L.push(`    text: ${q(e.text || '')}`);
+                if (e.font === 'big') L.push('    font: big');
                 L.push(`    color: ${q(e.color || '#ffffff')}`);
                 L.push(`    scale: ${M().num(e.scale, 1)}`);
                 L.push(`    shadow: ${!!e.shadow}`);
@@ -3914,6 +4016,13 @@
             if (slots.has(e.id) && !['button', 'input', 'control', 'item', 'text'].includes(e.type)) {
                 L.push(`    bedrock-slot: ${slots.get(e.id)}`);
             }
+            const barArea = e.scrollGroup ? barAreas.findIndex(x => x.id === e.scrollGroup) : -1;
+            if (barArea >= 0 && slots.has(e.id)) {
+                const area = barAreas[barArea], bar = GS.Smooth.barOf(p, area), first = barFirst[barArea];
+                const places = [first, ...GS.Smooth.placesOf(area, e, bar)].concat(bar.both ? [first + 1, ...GS.Smooth.placesOf(area, e, bar, false)] : []);
+                L.push(`    bedrock-bar: [${places.join(', ')}]`);
+            }
+            if (smooth && !e.scrollGroup && e.type === 'control' && slots._ctrlMeta && slots._ctrlMeta.get(e.id) && slots._ctrlMeta.get(e.id).popup) L.push('    bedrock-own-list: true');
             if (hasVisibility(e)) {
                 L.push(`    visibility: ${flow(e.visibility.filter(c => c && String(c.papi || '').trim() && c.op !== 'always'))}`);
             }
@@ -3977,6 +4086,7 @@
             `namespace: ${q(p.namespace)}`,
             `font: ${q(p.namespace + ':gui')}`,
             `skin-font: ${q(p.namespace + ':' + SKIN_FONT)}`,
+            ...(GS.BigFont && GS.BigFont.inProject(p) ? [`big-font: ${q(p.namespace + ':big')}`, `big-font-widths: ${q(GS.BigFont.WIDTHS.join(' '))}`] : []),
             ...(p.menus.some(m => m.elements.some(e => !e.hidden && e.type === 'map')) ? [`map-font: ${q(p.namespace + ':' + MAP_FONT)}`] : []),
             ...(hasMouse ? [
                 `dialog-font: ${q(p.namespace + ':dlg')}`,
@@ -4028,6 +4138,7 @@
         const pad = '\n                                   ';
         const javaLine = host.dir ? `${host.dir(p.namespace)}${pad}Java pictures, merged by ${host.label}` : `${javaPackName}${pad}Java resource pack (send it to players)`;
         const credits = GS.Assets ? GS.Assets.credits(p) : [];
+        const fontText = GS.BigFont && GS.BigFont.inProject(p) ? `\n${GS.BigFont.CREDIT}\n` : '';
         const creditText = credits.length ? `\nIcon credits (these icon sets ask to be credited — put this on your website / store page)\n--------------------------------------------------------------\n${credits.join('\n')}\n` : '';
         return `KaizerCore — cursor GUI export (${p.namespace})
 ==============================================
@@ -4049,7 +4160,7 @@ when you install this one (KaizerCore warns about them on /kcore reload).
 
 Install
 -------
-1. Put KaizerCore-1.2.0.jar (or newer) in plugins/ (from GitHub Releases, or plugins/KaizerCore/target).
+1. Put KaizerCore-1.2.1.jar (or newer) in plugins/ (from GitHub Releases, or plugins/KaizerCore/target).
    Needed: Paper / Purpur / Folia 1.21+.
    Recommended: PacketEvents (locks the camera so the mouse moves a cursor),
                 PlaceholderAPI (placeholders in texts and labels),
@@ -4073,7 +4184,7 @@ Bedrock players: the menu opens as a form with the real mouse / touch.
 
 Pack version ${p.packVersion}: Bedrock players download the pack again only when this number changes,
 so always use the newest export.
-${creditText}`;
+${fontText}${creditText}`;
     }
 
     /* ───────────── main ───────────── */
@@ -4100,7 +4211,7 @@ ${creditText}`;
      */
     function pluginFiles(p) {
         const glyphs = new GlyphTable(p.namespace);
-        const tilesOf = (imageId, w, h, detail) => glyphs.tiles(imageId, M().int(w, 1), M().int(h, 1), detail);
+        const tilesOf = (imageId, w, h, detail, cut) => glyphs.tiles(imageId, M().int(w, 1), M().int(h, 1), detail, cut);
         // cursor glyph first so it is always U+E000
         const cursorSrc = p.cursor.image && p.images[p.cursor.image] ? p.images[p.cursor.image] : null;
         const cursorH = M().clamp(M().int(p.cursor.height, 12), 4, 64);
@@ -4192,7 +4303,13 @@ ${creditText}`;
      */
     function exportView(project) {
         let touched = false;
-        const menus = project.menus.map(m => {
+        // Smooth pages: a vanilla item whose picture is not in our pack is asked from the plugin. The path alone cannot
+        // be guessed here (a block has no picture under textures/items, its place in the list stayed empty)
+        const ask = (e) => e.type === 'item' && !String(e.bedrockTexture || '').trim() && /^(minecraft:)?[a-z0-9_]+$/.test(String(e.item || '').trim()) && !GS.Items.vanillaPackPath(e.item);
+        const live = !!GS.Smooth && GS.Smooth.on(project) && !!GS.Items;
+        const menus = project.menus.map(m0 => {
+            let m = m0;
+            if (live && m.elements.some(ask)) { touched = true; m = Object.assign({}, m, { elements: m.elements.map(e => ask(e) ? Object.assign({}, e, { bedrockLive: true }) : e) }); }
             if (!Array.isArray(m.groups) || !m.groups.length) return m;
             touched = true;
             const merged = Object.assign({}, m, {
@@ -4240,6 +4357,7 @@ ${creditText}`;
             providers.push({ type: 'bitmap', file: `${ns}:gui/${g.file}.png`, ascent: g.ascent, height: g.h, chars: [String.fromCodePoint(g.cp)] });
         }
         out.push({ path: `assets/${ns}/font/gui.json`, text: JSON.stringify({ providers }, null, 2) + '\n' });
+        if (GS.BigFont && GS.BigFont.inProject(p)) out.push(...GS.BigFont.javaFiles(ns));
         if (p.menus.some(m => m.elements.some(e => !e.hidden && (M().isPlayer(e) || e.type === 'map')))) {
             // Player Head / Model and Map (Java): one white pixel per row (see SKIN_ROWS) + spaces
             out.push({ path: `assets/${ns}/textures/gui/kz_px.png`, base64: whitePixelPng() });
@@ -4280,7 +4398,7 @@ ${creditText}`;
         }
         if (files.hasMouse && files.dlgTable) {
             if (typeof document !== 'undefined' && document.fonts && document.fonts.ready) {
-                try { await document.fonts.ready; } catch (err) { /* ignore */ }
+                if (GS.Controls && GS.Controls.loadFonts) await GS.Controls.loadFonts();
             }
             const drawn = new Set();
             for (const mi of files.mouseMenus.values()) {
@@ -4672,7 +4790,7 @@ ${creditText}`;
             // needs ~10 live BossBars instead of 100+, cutting UI CPU load and matching Java 100%.
             if (typeof document !== 'undefined') {
                 if (document.fonts && document.fonts.ready) {
-                    try { await document.fonts.ready; } catch (err) { /* ignore */ }
+                    if (GS.Controls && GS.Controls.loadFonts) await GS.Controls.loadFonts();
                 }
                 for (const m of p.menus) {
                     if (!usesBhudMenu(m)) continue;
@@ -4722,7 +4840,7 @@ ${creditText}`;
         if (GS.Controls && typeof document !== 'undefined') {
             if (GS.Controls.useImages) GS.Controls.useImages(p.images);
             if (document.fonts && document.fonts.ready) {
-                try { await document.fonts.ready; } catch (err) { /* ignore */ }
+                if (GS.Controls && GS.Controls.loadFonts) await GS.Controls.loadFonts();
             }
             const CTRL_SCALE = 3;
             for (const m of p.menus) {

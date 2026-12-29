@@ -141,7 +141,7 @@ elements:
     y: 62
     w: 48
     h: 48
-    glyph: "\uE07F"
+    glyph: "\uE08B"
     glyph-ascent: 7
     motion: {"intro":{"length":0.16,"delay":0.186,"loop":false,"pivot":[0.5,0.5],"tracks":{"y":[[0,12,"out"],[0.16,0,"linear"]],"alpha":[[0,0,"out"],[0.114,100,"linear"]]}}}
   - id: "i156ee604"
@@ -177,7 +177,7 @@ elements:
     y: 124
     w: 48
     h: 48
-    glyph: "\uE07F"
+    glyph: "\uE08B"
     glyph-ascent: 7
     motion: {"intro":{"length":0.16,"delay":0.228,"loop":false,"pivot":[0.5,0.5],"tracks":{"y":[[0,12,"out"],[0.16,0,"linear"]],"alpha":[[0,0,"out"],[0.114,100,"linear"]]}}}
   - id: "i1cdc832f"
@@ -213,7 +213,7 @@ elements:
     y: 186
     w: 48
     h: 48
-    glyph: "\uE07F"
+    glyph: "\uE08B"
     glyph-ascent: 7
     motion: {"intro":{"length":0.16,"delay":0.27,"loop":false,"pivot":[0.5,0.5],"tracks":{"y":[[0,12,"out"],[0.16,0,"linear"]],"alpha":[[0,0,"out"],[0.114,100,"linear"]]}}}
   - id: "ifd42b1e4"
@@ -249,7 +249,7 @@ elements:
     y: 248
     w: 48
     h: 48
-    glyph: "\uE07F"
+    glyph: "\uE08B"
     glyph-ascent: 7
     motion: {"intro":{"length":0.16,"delay":0.312,"loop":false,"pivot":[0.5,0.5],"tracks":{"y":[[0,12,"out"],[0.16,0,"linear"]],"alpha":[[0,0,"out"],[0.114,100,"linear"]]}}}
   - id: "i71d52a52"
@@ -286,10 +286,10 @@ elements:
     w: 184
     h: 250
     tiles:
-      - { x: 0, y: 0, w: 93, h: 126, glyph: "\uE080", ascent: 7 }
-      - { x: 92, y: 0, w: 92, h: 126, glyph: "\uE081", ascent: 7 }
-      - { x: 0, y: 125, w: 93, h: 125, glyph: "\uE082", ascent: 7 }
-      - { x: 92, y: 125, w: 92, h: 125, glyph: "\uE083", ascent: 7 }
+      - { x: 0, y: 0, w: 93, h: 126, glyph: "\uE08C", ascent: 7 }
+      - { x: 92, y: 0, w: 92, h: 126, glyph: "\uE08D", ascent: 7 }
+      - { x: 0, y: 125, w: 93, h: 125, glyph: "\uE08E", ascent: 7 }
+      - { x: 92, y: 125, w: 92, h: 125, glyph: "\uE08F", ascent: 7 }
     motion: {"intro":{"length":0.16,"delay":0.354,"loop":false,"pivot":[0.5,0.5],"tracks":{"y":[[0,12,"out"],[0.16,0,"linear"]],"alpha":[[0,0,"out"],[0.114,100,"linear"]]}}}
   - id: "ic0ceef76"
     type: image
@@ -352,7 +352,7 @@ elements:
     y: 62
     w: 48
     h: 48
-    glyph: "\uE07F"
+    glyph: "\uE08B"
     glyph-ascent: 7
     motion: {"intro":{"length":0.16,"delay":0.424,"loop":false,"pivot":[0.5,0.5],"tracks":{"y":[[0,12,"out"],[0.16,0,"linear"]],"alpha":[[0,0,"out"],[0.114,100,"linear"]]}}}
   - id: "i2fa1c231"
@@ -388,7 +388,7 @@ elements:
     y: 62
     w: 48
     h: 48
-    glyph: "\uE07F"
+    glyph: "\uE08B"
     glyph-ascent: 7
     motion: {"intro":{"length":0.16,"delay":0.466,"loop":false,"pivot":[0.5,0.5],"tracks":{"y":[[0,12,"out"],[0.16,0,"linear"]],"alpha":[[0,0,"out"],[0.114,100,"linear"]]}}}
   - id: "i72f7850f"
@@ -424,7 +424,7 @@ elements:
     y: 62
     w: 48
     h: 48
-    glyph: "\uE084"
+    glyph: "\uE090"
     glyph-ascent: 7
     motion: {"intro":{"length":0.16,"delay":0.508,"loop":false,"pivot":[0.5,0.5],"tracks":{"y":[[0,12,"out"],[0.16,0,"linear"]],"alpha":[[0,0,"out"],[0.114,100,"linear"]]}}}
   - id: "ia764c8e8"
@@ -461,10 +461,10 @@ elements:
     w: 216
     h: 174
     tiles:
-      - { x: 0, y: 0, w: 109, h: 88, glyph: "\uE085", ascent: 7 }
-      - { x: 108, y: 0, w: 108, h: 88, glyph: "\uE086", ascent: 7 }
-      - { x: 0, y: 87, w: 109, h: 87, glyph: "\uE087", ascent: 7 }
-      - { x: 108, y: 87, w: 108, h: 87, glyph: "\uE088", ascent: 7 }
+      - { x: 0, y: 0, w: 109, h: 88, glyph: "\uE091", ascent: 7 }
+      - { x: 108, y: 0, w: 108, h: 88, glyph: "\uE092", ascent: 7 }
+      - { x: 0, y: 87, w: 109, h: 87, glyph: "\uE093", ascent: 7 }
+      - { x: 108, y: 87, w: 108, h: 87, glyph: "\uE094", ascent: 7 }
     motion: {"intro":{"length":0.16,"delay":0.55,"loop":false,"pivot":[0.5,0.5],"tracks":{"y":[[0,12,"out"],[0.16,0,"linear"]],"alpha":[[0,0,"out"],[0.114,100,"linear"]]}}}
   - id: "tdf5026e9"
     type: text
@@ -542,10 +542,10 @@ elements:
     y: 266
     w: 90
     h: 26
-    glyph: "\uE089"
+    glyph: "\uE095"
     glyph-ascent: 7
     motion: {"intro":{"length":0.16,"delay":0.634,"loop":false,"pivot":[0.5,0.5],"tracks":{"y":[[0,12,"out"],[0.16,0,"linear"]],"alpha":[[0,0,"out"],[0.114,100,"linear"]]}}}
-    hover-glyph: "\uE08A"
+    hover-glyph: "\uE096"
     hover-glyph-ascent: 7
     label: "SHOP"
     label-color: "#ffffff"
@@ -565,10 +565,10 @@ elements:
     y: 266
     w: 90
     h: 26
-    glyph: "\uE08B"
+    glyph: "\uE097"
     glyph-ascent: 7
     motion: {"intro":{"length":0.16,"delay":0.648,"loop":false,"pivot":[0.5,0.5],"tracks":{"y":[[0,12,"out"],[0.16,0,"linear"]],"alpha":[[0,0,"out"],[0.114,100,"linear"]]}}}
-    hover-glyph: "\uE08C"
+    hover-glyph: "\uE098"
     hover-glyph-ascent: 7
     label: "WARPS"
     label-color: "#ffffff"

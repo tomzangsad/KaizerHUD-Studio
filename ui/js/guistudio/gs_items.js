@@ -392,11 +392,10 @@
     const skinCache = new Map();
     let skinImg = null, skinSrc = '';
 
-    /** The default (Steve) skin as a loaded image, or null (loading starts, the canvas redraws when ready) */
+    /** The skin players have in the editor as a loaded image, or null (loading starts, the canvas redraws when ready).
+        Only a picture on this screen: the game draws the skin of the real player, exports never have it. */
     function skinImage() {
-        restore();
-        const src = state.skins.steve;
-        if (!src) return null;
+        const src = 'img/preview_skin.png';
         if (skinSrc === src) return skinImg && skinImg.complete && skinImg.naturalWidth ? skinImg : null;
         skinSrc = src;
         skinImg = new Image();

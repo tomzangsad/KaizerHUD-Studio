@@ -6,6 +6,7 @@
 //! - Oraxen (`assets/oraxen/items/*.json`, `equipment/*.json`, `items/**/*.yml`)
 //! - CraftEngine (`configuration/items/**/*.yml` + `assets/*/items/*.json`)
 
+use crate::j2b::armor3d::is_model_data;
 use crate::j2b::types::{
     humanize_name, normalize_ref, split_ns, stable_short_id, ArmorLayerInfo, ArmorSlot,
     ConversionDiagnostic, DiscoveredItem, ItemKind, ItemPredicate,
@@ -275,8 +276,10 @@ fn discover_armor_layers(
                 if let Ok(raw) = std::str::from_utf8(bytes) {
                     if let Ok(val) = serde_json::from_str::<Value>(raw.trim_start_matches('\u{feff}')) {
                         if let Some(layers) = val.get("layers").and_then(|v| v.as_object()) {
-                            let humanoid = first_equipment_layer_tex(layers.get("humanoid"), "humanoid");
-                            let leggings = first_equipment_layer_tex(layers.get("humanoid_leggings"), "humanoid_leggings");
+                            // a picture that holds a 3D model is no armor art (armor3d.rs)
+                            let art = |t: &String| !vfs.get_texture(t).map(|(_, b)| is_model_data(b)).unwrap_or(false);
+                            let humanoid = first_equipment_layer_tex(layers.get("humanoid"), "humanoid").filter(art);
+                            let leggings = first_equipment_layer_tex(layers.get("humanoid_leggings"), "humanoid_leggings").filter(art);
                             let wings = first_equipment_layer_tex(layers.get("wings"), "wings");
                             let dyeable = layers.values().any(|arr| {
                                 arr.as_array()
@@ -315,7 +318,7 @@ fn discover_armor_layers(
         }
 
         // B. Direct equipment textures (`assets/<ns>/textures/entity/equipment/{humanoid,humanoid_leggings,wings}/*.png`)
-        if low.ends_with(".png") && low.contains("/textures/entity/equipment/") {
+        if low.ends_with(".png") && low.contains("/textures/entity/equipment/") && !is_model_data(bytes) {
             for (kind_dir, is_legs, is_wings) in [
                 ("/textures/entity/equipment/humanoid/", false, false),
                 ("/textures/entity/equipment/humanoid_leggings/", true, false),

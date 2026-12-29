@@ -21,6 +21,7 @@ import java.util.List;
  *   event:&lt;key&gt;          fire MenuClickEvent with key
  *   message:&lt;text&gt;       chat message                sound:&lt;id&gt;[;volume;pitch]
  *   server:&lt;name&gt;        send to a proxy server (BungeeCord / Velocity)
+ *   save:&lt;key&gt;=&lt;value&gt;   keep a value on the player ({@link Saved})   auth:login / register / logout ({@link AuthMeHook})
  * </pre>
  */
 public final class Actions {
@@ -143,7 +144,7 @@ public final class Actions {
                     passedGates.add(g);
                 }
                 case "require" -> {
-                    int bar = arg.indexOf('|');
+                    int bar = barOf(arg);
                     String expr = (bar >= 0 ? arg.substring(0, bar) : arg).trim();
                     String deny = bar >= 0 ? arg.substring(bar + 1).trim() : "&cYou do not meet the requirements.";
                     if (!ConditionEval.evalExpr(plugin, p, expr)) {
@@ -189,14 +190,25 @@ public final class Actions {
                 }
                 case "toggle" -> {
                     if (!arg.isEmpty()) {
-                        int tc = arg.indexOf(':');
-                        String tv = (tc < 0 ? arg : arg.substring(0, tc)).trim();
+                        int tc = arg.lastIndexOf(':');
+                        if (tc > 0 && arg.substring(tc).indexOf('}') >= 0) tc = -1;   // the : of a {token:…}
+                        String tv = plugin.resolveText(p, (tc < 0 ? arg : arg.substring(0, tc)).trim());
                         if (!tv.isEmpty()) {
                             String mode = tc < 0 ? "" : arg.substring(tc + 1).trim().toLowerCase(java.util.Locale.ROOT);
                             if ("on".equals(mode) || "true".equals(mode)) plugin.setToggle(p, tv, true);
                             else if ("off".equals(mode) || "false".equals(mode)) plugin.setToggle(p, tv, false);
                             else plugin.flipToggle(p, tv, true);
                         }
+                    }
+                }
+                case "save" -> {
+                    if (!Saved.apply(plugin, p, arg)) plugin.getLogger().warning("Bad save action in menu " + (menu == null ? "?" : menu.id) + ": " + a);
+                }
+                case "auth" -> {
+                    // the answer comes a moment later and shows the next page, or this one again
+                    if (menu != null && plugin.authMe() != null) {
+                        plugin.authMe().action(p, menu, arg);
+                        if (bedrock) after = After.OPENED_OTHER;
                     }
                 }
                 case "add" -> mutateNumericVar(plugin, p, menu, arg, true);
@@ -315,7 +327,8 @@ public final class Actions {
                 case "player", "cmd", "command" -> {
                     String cmd = stripSlash(plugin.resolveText(p, arg));
                     if (!cmd.isEmpty()) {
-                        if (!bedrock && willClose) deferredPlayerCmds.add(cmd);
+                        // on Bedrock too: a command that opens another menu must come after this one is closed
+                        if (willClose) deferredPlayerCmds.add(cmd);
                         else runPlayerCommand(plugin, p, menu, cmd);
                     }
                 }
@@ -330,7 +343,7 @@ public final class Actions {
                 case "sound" -> playSound(p, arg);
                 case "playertime" -> setPlayerTime(p, plugin.resolveText(p, arg));
                 case "playerweather" -> setPlayerWeather(p, plugin.resolveText(p, arg));
-                case "server" -> sendToServer(plugin, p, arg);
+                case "server" -> sendToServer(plugin, p, plugin.resolveText(p, arg).trim());
                 default -> {
                     if (plugin.addons() != null && plugin.addons().hasAction(kind)) {
                         String resolvedArg = plugin.resolveText(p, arg);
@@ -360,7 +373,25 @@ public final class Actions {
         return after;
     }
 
+    /** The | before the message: not one inside a token such as {saved:xp|0} */
+    static int barOf(String s) {
+        int depth = 0;
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c == '{') depth++;
+            else if (c == '}') depth = Math.max(0, depth - 1);
+            else if (c == '|' && depth == 0) return i;
+        }
+        return -1;
+    }
+
     private static void runPlayerCommand(KaizerCorePlugin plugin, Player p, MenuDef menu, String cmd) {
+        // the command of one of our own menus is only known to the chat (see KaizerCorePlugin.onCommand)
+        MenuDef own = plugin.menuOfCommand(p, cmd);
+        if (own != null) {
+            plugin.open(p, own);
+            return;
+        }
         boolean ok = p.performCommand(cmd);
         if (!ok) {
             plugin.getLogger().warning("Menu '" + menu.id + "': unknown/failed player command '/" + cmd + "'");
@@ -520,14 +551,21 @@ public final class Actions {
         if (!VaultHook.available()) return econFail(p, "&cVault + an economy plugin is required.");
         String[] parts = splitItemQtyPrice(plugin, p, arg);
         if (parts == null) return econFail(p, "&cInvalid sell syntax (expected sell:<item>:<qty>:<price>).");
+        // sell:<item>:all:<price of one> sells every one the player carries
+        boolean all = "all".equalsIgnoreCase(parts[1].trim());
         // never round a bad amount into a free item / free money: -1 used to become 1 item for $0
-        int qty = (int) Math.round(parseAmt(parts[1], 1));
+        int qty = all ? 1 : (int) Math.round(parseAmt(parts[1], 1));
         double price = parseAmt(parts[2], -1);   // "{price}" that was never filled in is refused, not free
         if (qty < 1) return econFail(p, "&cChoose an amount of at least 1.");
         if (price < 0) return econFail(p, "&cInvalid price.");
         org.bukkit.inventory.ItemStack stack = Items.resolve(plugin, p, parts[0], false);
         if (stack == null) return econFail(p, "&cUnknown item: &f" + parts[0]);
         int have = Items.count(p, stack);
+        if (all) {
+            if (have < 1) return econFail(p, "&eYou have none of these.");
+            qty = have;
+            price *= have;
+        }
         if (have < qty) return econFail(p, "&cNeed &e" + qty + "x &c(you have &f" + have + "&c).");
         if (!Items.remove(p, stack, qty)) return econFail(p, "&cCould not remove items from inventory.");
         if (price > 0 && !VaultHook.deposit(p, price)) {

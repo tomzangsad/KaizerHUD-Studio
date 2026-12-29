@@ -15,6 +15,7 @@ import java.util.regex.Pattern;
  * Text placeholders filled after PlaceholderAPI (so they can use its values), in any menu text:
  * <pre>
  *   {bar:%player_exp%/%player_exp_to_level%:20:&amp;a■:&amp;8■}   progress bar: value/max, length, fill, empty
+ *   {calc:floor(%player_exp%/100)+1}                          + - * / ( ) floor ceil round min max
  *   {countdown:2026-12-31 20:00|Started!}                     time left (server time zone); text once over
  *   {countdown:daily 20:00} · {countdown:weekly sat 20:00} · {countdown:1767200000}
  * </pre>
@@ -24,15 +25,81 @@ final class TextTokens {
 
     private TextTokens() {}
 
+    private static final Pattern CALC = Pattern.compile("\\{calc:([^{}]+)\\}");
     private static final Pattern BAR = Pattern.compile("\\{bar:([^{}]+)\\}");
     private static final Pattern COUNTDOWN = Pattern.compile("\\{countdown:([^{}|]+)(?:\\|([^{}]*))?\\}");
     private static final Pattern COLORS = Pattern.compile("^((?:[&§](?:#[0-9a-fA-F]{6}|[0-9a-fk-orA-FK-OR]))*)(.*)$");
 
     static String apply(String s) {
         if (s == null || s.indexOf('{') < 0) return s;
+        if (s.contains("{calc:")) s = replace(CALC, s, m -> Calc.run(m.group(1)));
         if (s.contains("{bar:")) s = replace(BAR, s, m -> bar(m.group(1)));
         if (s.contains("{countdown:")) s = replace(COUNTDOWN, s, m -> countdown(m.group(1), m.group(2), System.currentTimeMillis()));
         return s;
+    }
+
+    /** A small sum: numbers, + - * / ( ) and floor, ceil, round, min, max. What it cannot read counts as 0. */
+    static final class Calc {
+        private final String s;
+        private int i;
+
+        private Calc(String s) { this.s = s.replace(",,", ",").replaceAll("(\\d),(?=\\d{3}(\\D|$))", "$1").replaceAll("[\\s$]", ""); }
+
+        static String run(String text) {
+            try {
+                Calc c = new Calc(text);
+                double v = c.sum();
+                return c.i < c.s.length() || !Double.isFinite(v) ? "0" : KaizerCorePlugin.formatNumber(v);
+            } catch (RuntimeException e) {
+                return "0";
+            }
+        }
+
+        private boolean eat(char c) {
+            if (i < s.length() && s.charAt(i) == c) { i++; return true; }
+            return false;
+        }
+
+        private double sum() {
+            double v = product();
+            while (true) {
+                if (eat('+')) v += product();
+                else if (eat('-')) v -= product();
+                else return v;
+            }
+        }
+
+        private double product() {
+            double v = one();
+            while (true) {
+                if (eat('*')) v *= one();
+                else if (eat('/')) { double d = one(); v = d == 0 ? 0 : v / d; }
+                else return v;
+            }
+        }
+
+        private double one() {
+            if (eat('-')) return -one();
+            if (eat('(')) { double v = sum(); need(')'); return v; }
+            int from = i;
+            while (i < s.length() && (Character.isLetterOrDigit(s.charAt(i)) || s.charAt(i) == '.')) i++;
+            String w = s.substring(from, i);
+            if (w.isEmpty()) throw new IllegalArgumentException();
+            if (!Character.isLetter(w.charAt(0))) return Double.parseDouble(w);
+            need('(');
+            double a = sum(), b = eat(',') ? sum() : 0;
+            need(')');
+            return switch (w) {
+                case "floor" -> Math.floor(a);
+                case "ceil" -> Math.ceil(a);
+                case "round" -> Math.round(a);
+                case "min" -> Math.min(a, b);
+                case "max" -> Math.max(a, b);
+                default -> throw new IllegalArgumentException(w);
+            };
+        }
+
+        private void need(char c) { if (!eat(c)) throw new IllegalArgumentException(); }
     }
 
     private interface Fn { String run(Matcher m); }

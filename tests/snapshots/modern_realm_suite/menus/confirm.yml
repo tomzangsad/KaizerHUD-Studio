@@ -20,12 +20,12 @@ elements:
     w: 360
     h: 248
     tiles:
-      - { x: 0, y: 0, w: 121, h: 125, glyph: "\uE0A1", ascent: 7 }
-      - { x: 120, y: 0, w: 121, h: 125, glyph: "\uE0A2", ascent: 7 }
-      - { x: 240, y: 0, w: 120, h: 125, glyph: "\uE0A3", ascent: 7 }
-      - { x: 0, y: 124, w: 121, h: 124, glyph: "\uE0A4", ascent: 7 }
-      - { x: 120, y: 124, w: 121, h: 124, glyph: "\uE0A5", ascent: 7 }
-      - { x: 240, y: 124, w: 120, h: 124, glyph: "\uE0A6", ascent: 7 }
+      - { x: 0, y: 0, w: 121, h: 125, glyph: "\uE0AD", ascent: 7 }
+      - { x: 120, y: 0, w: 121, h: 125, glyph: "\uE0AE", ascent: 7 }
+      - { x: 240, y: 0, w: 120, h: 125, glyph: "\uE0AF", ascent: 7 }
+      - { x: 0, y: 124, w: 121, h: 124, glyph: "\uE0B0", ascent: 7 }
+      - { x: 120, y: 124, w: 121, h: 124, glyph: "\uE0B1", ascent: 7 }
+      - { x: 240, y: 124, w: 120, h: 124, glyph: "\uE0B2", ascent: 7 }
   - id: "t085f4de2"
     type: text
     name: "Confirm Title"
@@ -68,7 +68,7 @@ elements:
     y: 98
     w: 48
     h: 48
-    glyph: "\uE084"
+    glyph: "\uE090"
     glyph-ascent: 7
   - id: "i780547ae"
     type: item
@@ -102,9 +102,9 @@ elements:
     y: 174
     w: 40
     h: 24
-    glyph: "\uE0A7"
+    glyph: "\uE0B3"
     glyph-ascent: 7
-    hover-glyph: "\uE0A8"
+    hover-glyph: "\uE0B4"
     hover-glyph-ascent: 7
     label: "-16"
     label-color: "#f8fafc"
@@ -124,9 +124,9 @@ elements:
     y: 174
     w: 34
     h: 24
-    glyph: "\uE0A9"
+    glyph: "\uE0B5"
     glyph-ascent: 7
-    hover-glyph: "\uE0AA"
+    hover-glyph: "\uE0B6"
     hover-glyph-ascent: 7
     label: "-1"
     label-color: "#f8fafc"
@@ -146,9 +146,9 @@ elements:
     y: 174
     w: 34
     h: 24
-    glyph: "\uE0A9"
+    glyph: "\uE0B5"
     glyph-ascent: 7
-    hover-glyph: "\uE0AA"
+    hover-glyph: "\uE0B6"
     hover-glyph-ascent: 7
     label: "+1"
     label-color: "#f8fafc"
@@ -168,9 +168,9 @@ elements:
     y: 174
     w: 40
     h: 24
-    glyph: "\uE0A7"
+    glyph: "\uE0B3"
     glyph-ascent: 7
-    hover-glyph: "\uE0A8"
+    hover-glyph: "\uE0B4"
     hover-glyph-ascent: 7
     label: "+16"
     label-color: "#f8fafc"
@@ -204,12 +204,12 @@ elements:
     w: 148
     h: 30
     tiles:
-      - { x: 0, y: 0, w: 75, h: 30, glyph: "\uE0AB", ascent: 7 }
-      - { x: 74, y: 0, w: 74, h: 30, glyph: "\uE0AC", ascent: 7 }
+      - { x: 0, y: 0, w: 75, h: 30, glyph: "\uE0B7", ascent: 7 }
+      - { x: 74, y: 0, w: 74, h: 30, glyph: "\uE0B8", ascent: 7 }
     motion: {"hover":{"length":0.12,"state":{"y":-2,"scale":103}}}
     hover-tiles:
-      - { x: 0, y: 0, w: 75, h: 30, glyph: "\uE0AD", ascent: 7 }
-      - { x: 74, y: 0, w: 74, h: 30, glyph: "\uE0AE", ascent: 7 }
+      - { x: 0, y: 0, w: 75, h: 30, glyph: "\uE0B9", ascent: 7 }
+      - { x: 74, y: 0, w: 74, h: 30, glyph: "\uE0BA", ascent: 7 }
     label: "CONFIRM {mode}"
     label-color: "#ffffff"
     label-scale: 0.9
@@ -230,11 +230,11 @@ elements:
     w: 148
     h: 30
     tiles:
-      - { x: 0, y: 0, w: 75, h: 30, glyph: "\uE0AF", ascent: 7 }
-      - { x: 74, y: 0, w: 74, h: 30, glyph: "\uE0B0", ascent: 7 }
+      - { x: 0, y: 0, w: 75, h: 30, glyph: "\uE0BB", ascent: 7 }
+      - { x: 74, y: 0, w: 74, h: 30, glyph: "\uE0BC", ascent: 7 }
     hover-tiles:
-      - { x: 0, y: 0, w: 75, h: 30, glyph: "\uE0B1", ascent: 7 }
-      - { x: 74, y: 0, w: 74, h: 30, glyph: "\uE0B2", ascent: 7 }
+      - { x: 0, y: 0, w: 75, h: 30, glyph: "\uE0BD", ascent: 7 }
+      - { x: 74, y: 0, w: 74, h: 30, glyph: "\uE0BE", ascent: 7 }
     label: "CANCEL"
     label-color: "#ffffff"
     label-scale: 0.9

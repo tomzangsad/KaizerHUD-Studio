@@ -10,9 +10,7 @@
 //!   - Tier 1 (`smallcaps`, 25 chars: `ᴀ`..`ᴢ` e.g. `ᴛᴇꜱᴛ`): up to 34 base colors (~800+ shades)
 //!   - Tier 2 (`symbols`, 51 chars: remaining ASCII punctuation + 26 server symbols): up to 12–16 base colors (~310–400 shades)
 //!
-//! All base colors lie on the bright outer RGB shell (`max(R,G,B) == 255`, fine 16-level grid step 17)
-//! with extra perceptual weight on bright/pastel gradients and luminance-preserving CIELAB (`wL = 1.5`),
-//! eliminating muddy dark dips and banding along smooth gradients.
+//! The base colors are a fixed list (`BASE_COLORS`) fitted to gradients between popular colors.
 
 use crate::j2b::atlas::encode_rgba_pngs;
 use crate::j2b::vfs::PackVfs;
@@ -86,46 +84,13 @@ const CANDIDATE_PAGES: &[(u8, &[(u32, u32)])] = &[
     (0x29, &[(0x2900, 0x29FF)]),
     (0x2A, &[(0x2A00, 0x2AFF)]),
     (0xA5, &[(0xA500, 0xA5FF)]),
-    (0x12, &[
-        (0x1200, 0x1248), (0x124A, 0x124D), (0x1250, 0x1256), (0x125A, 0x125D),
-        (0x1260, 0x1288), (0x128A, 0x128D), (0x1290, 0x12B0), (0x12B2, 0x12B5),
-        (0x12B8, 0x12BE), (0x12C2, 0x12C5), (0x12C8, 0x12D6), (0x12D8, 0x12FF),
-    ]),
-    (0x13, &[
-        (0x1300, 0x1310), (0x1312, 0x1315), (0x1318, 0x135A), (0x1360, 0x137C),
-        (0x1380, 0x1399), (0x13A0, 0x13F4),
-    ]),
-    (0x1F, &[
-        (0x1F00, 0x1F15), (0x1F18, 0x1F1D), (0x1F20, 0x1F45), (0x1F48, 0x1F4D),
-        (0x1F50, 0x1F57), (0x1F5F, 0x1F7D), (0x1F80, 0x1FB4), (0x1FB6, 0x1FBC),
-        (0x1FC2, 0x1FC4), (0x1FC6, 0x1FCC), (0x1FD0, 0x1FD3), (0x1FD6, 0x1FDB),
-        (0x1FE0, 0x1FEC), (0x1FF2, 0x1FF4), (0x1FF6, 0x1FFC),
-    ]),
-    (0x1E, &[(0x1E00, 0x1EFF)]),
-    (0x22, &[(0x2200, 0x22FF)]), // Mathematical Operators (256 clean narrow proportional LTR slots)
-    (0x23, &[(0x2300, 0x2319), (0x231C, 0x2328), (0x232B, 0x23E8)]), // Narrow Misc Technical (skips wide emojis)
-    (0x24, &[(0x2400, 0x2426), (0x2440, 0x244A), (0x2460, 0x24FF)]),
-    (0xA4, &[(0xA4D0, 0xA4FF)]), // Lisu (48 clean narrow LTR; skips Yi Radicals A490..A4C6 which are Fullwidth)
     (0xA6, &[(0xA600, 0xA62B), (0xA640, 0xA66E), (0xA680, 0xA69D)]),
     (0xAB, &[
         (0xAB01, 0xAB06), (0xAB09, 0xAB0E), (0xAB11, 0xAB16), (0xAB20, 0xAB26),
         (0xAB28, 0xAB2E), (0xAB30, 0xAB5A), (0xAB5C, 0xAB5F), (0xAB70, 0xABBF),
     ]),
-    (0x05, &[(0x0531, 0x0556), (0x0561, 0x0587)]), // Armenian only (skips Cyrillic Supp & Hebrew RTL)
-    (0x10, &[
-        // Georgian only (skips Myanmar 1000..109F which triggers complex shaping / wide spacing on Bedrock)
-        (0x10A0, 0x10C5), (0x10D0, 0x10FA),
-    ]),
     // Tier 2: Strictly Lo/Nd/So LTR pages (auto-skipped if occupied in pack)
     (0x16, &[(0x1600, 0x167F), (0x1681, 0x169A), (0x16A0, 0x16EA)]),
-    (0x17, &[
-        (0x1700, 0x1711), (0x1720, 0x1731), (0x1740, 0x1751), (0x1760, 0x176C),
-        (0x176E, 0x1770), (0x1780, 0x17B3), (0x17DC, 0x17DC), (0x17E0, 0x17E9),
-    ]),
-    (0x18, &[
-        (0x1810, 0x1819), (0x1820, 0x1842), (0x1844, 0x1877), (0x1880, 0x1884),
-        (0x1887, 0x18A8), (0x18AA, 0x18AA), (0x18B0, 0x18F5),
-    ]),
     (0x19, &[
         (0x1900, 0x191E), (0x1946, 0x196D), (0x1970, 0x1974), (0x1980, 0x19AB),
         (0x19B0, 0x19C9), (0x19D0, 0x19D9),
@@ -141,7 +106,6 @@ const CANDIDATE_PAGES: &[(u8, &[(u32, u32)])] = &[
         (0x1C00, 0x1C23), (0x1C40, 0x1C49), (0x1C4D, 0x1C77), (0x1CE9, 0x1CEC),
         (0x1CEE, 0x1CF1), (0x1CF5, 0x1CF6),
     ]),
-    (0x2B, &[(0x2B00, 0x2B1A), (0x2B1D, 0x2B4C)]), // Skips wide emoji squares/stars 2B1B..2B1C, 2B50, 2B55
     (0x2C, &[
         (0x2C00, 0x2C2E), (0x2C30, 0x2C5E), (0x2C60, 0x2CE4), (0x2CEB, 0x2CEE),
         (0x2CF2, 0x2CF3),
@@ -171,35 +135,6 @@ const CANDIDATE_PAGES: &[(u8, &[(u32, u32)])] = &[
         (0xAA80, 0xAAAF), (0xAAB1, 0xAAB1), (0xAAB5, 0xAAB6), (0xAAB9, 0xAABD),
         (0xAAC0, 0xAAC0), (0xAAC2, 0xAAC2), (0xAADB, 0xAADC), (0xAAE0, 0xAAEA),
         (0xAAF2, 0xAAF2),
-    ]),
-    // Tier 3: Additional clean LTR Indic fallback pages (only used when many Tier 1/2 pages are occupied)
-    (0x09, &[
-        (0x0904, 0x0939), (0x0958, 0x0961), (0x0966, 0x096F), (0x0985, 0x098C),
-        (0x098F, 0x0990), (0x0993, 0x09A8), (0x09AA, 0x09B0), (0x09B2, 0x09B2),
-        (0x09B6, 0x09B9), (0x09DC, 0x09DD), (0x09DF, 0x09E1), (0x09E6, 0x09F1),
-    ]),
-    (0x0A, &[
-        (0x0A05, 0x0A0A), (0x0A0F, 0x0A10), (0x0A13, 0x0A28), (0x0A2A, 0x0A30),
-        (0x0A32, 0x0A33), (0x0A35, 0x0A36), (0x0A38, 0x0A39), (0x0A59, 0x0A5C),
-        (0x0A66, 0x0A6F), (0x0A85, 0x0A8D), (0x0A8F, 0x0A91), (0x0A93, 0x0AA8),
-        (0x0AAA, 0x0AB0), (0x0AB2, 0x0AB3), (0x0AB5, 0x0AB9), (0x0AE6, 0x0AEF),
-    ]),
-    (0x0B, &[
-        (0x0B05, 0x0B0C), (0x0B0F, 0x0B10), (0x0B13, 0x0B28), (0x0B2A, 0x0B30),
-        (0x0B32, 0x0B33), (0x0B35, 0x0B39), (0x0B5C, 0x0B5D), (0x0B5F, 0x0B61),
-        (0x0B66, 0x0B6F), (0x0B85, 0x0B8A), (0x0B8E, 0x0B90), (0x0B92, 0x0B95),
-        (0x0B99, 0x0B9A), (0x0B9C, 0x0B9C), (0x0B9E, 0x0B9F), (0x0BA3, 0x0BA4),
-        (0x0BA8, 0x0BAA), (0x0BAE, 0x0BB9), (0x0BE6, 0x0BEF),
-    ]),
-    (0x0C, &[
-        (0x0C05, 0x0C0C), (0x0C0E, 0x0C10), (0x0C12, 0x0C28), (0x0C2A, 0x0C39),
-        (0x0C66, 0x0C6F), (0x0C85, 0x0C8C), (0x0C8E, 0x0C90), (0x0C92, 0x0CA8),
-        (0x0CAA, 0x0CB3), (0x0CB5, 0x0CB9), (0x0CE6, 0x0CEF),
-    ]),
-    (0x0D, &[
-        (0x0D05, 0x0D0C), (0x0D0E, 0x0D10), (0x0D12, 0x0D3A), (0x0D66, 0x0D6F),
-        (0x0D85, 0x0D96), (0x0D9A, 0x0DB1), (0x0DB3, 0x0DBB), (0x0DBD, 0x0DBD),
-        (0x0DC0, 0x0DC6),
     ]),
 ];
 
@@ -336,20 +271,8 @@ pub fn inject_bedrock_hex(
     );
     let max_bases = core_bases.max(smallcaps_bases).max(symbols_bases);
 
-    // 4. Optimize `max_bases` High-Key Bright-Shell base colors in luminance-weighted CIELAB
-    // Pure function of `max_bases` and slow (greedy search): computed once per app run
-    static BASES: std::sync::Mutex<Option<(usize, (Vec<[u8; 3]>, usize))>> = std::sync::Mutex::new(None);
-    let (base_colors, unique_shades) = {
-        let mut memo = BASES.lock().unwrap_or_else(|e| e.into_inner());
-        match memo.as_ref() {
-            Some((n, r)) if *n == max_bases => r.clone(),
-            _ => {
-                let r = build_optimal_base_colors(max_bases);
-                *memo = Some((max_bases, r.clone()));
-                r
-            }
-        }
-    };
+    // 4. Base colours for the letter sheets
+    let (base_colors, unique_shades) = pick_base_colors(max_bases);
 
     // 5. Load base 8x8 glyph masks (native vanilla 128x128 sheet resolution — prevents Bedrock MCPE-184059
     //    RGB channel-splitting bug when downscaling 256x256 sheets at GUI Scale 1x / windowed mode, and uses 4x less VRAM)
@@ -606,199 +529,32 @@ fn find_pack_ascii_font(
     None
 }
 
-/// High-Key Bright-Shell CIELAB greedy optimizer:
-/// - All candidates strictly live on the bright outer shell `max(R,G,B) == 255` (16-level fine grid, step 17)
-///   because Bedrock `§` tint multiplication can only darken/saturate — never brighten!
-/// - Reference samples heavily prioritize bright/pastel/vivid gradient colors (`max >= 200`),
-///   using luminance-weighted CIELAB (`wL = 1.5`) so smooth gradients never dip into dark muddy tones.
-fn build_optimal_base_colors(target_count: usize) -> (Vec<[u8; 3]>, usize) {
-    // 1. Build weighted reference targets (pre-scaled L by LUMINANCE_WEIGHT for fast inner loop)
-    let mut sample_labs: Vec<([f32; 3], f32)> = Vec::with_capacity(1100);
-    // General 8x8x8 RGB cube (weight 0.4)
-    for r in 0..=7u32 {
-        for g in 0..=7u32 {
-            for b in 0..=7u32 {
-                let mut lab = rgb_to_lab(
-                    ((r * 255) / 7) as u8,
-                    ((g * 255) / 7) as u8,
-                    ((b * 255) / 7) as u8,
-                );
-                lab[0] *= LUMINANCE_WEIGHT;
-                sample_labs.push((lab, 0.4));
-            }
+/// Letter-sheet colours, best first: a pack with fewer free pages takes fewer from the start. Chosen offline so that
+/// they, multiplied by Bedrock's 26 colour codes, come closest to gradients between popular colours.
+/// Same list as `BASE_COLORS` in KaizerConverter's BedrockHexGenerator.
+const BASE_COLORS: [u32; 72] = [
+    0xFFFFFF, 0xDDBBDD, 0xFFDDAA, 0x9999DD, 0xBBEEEE, 0xFF77BB, 0xDD77EE, 0xBBFF99,
+    0xEECCFF, 0xCCBBAA, 0x9955EE, 0xFF99CC, 0x88CCDD, 0xDDDD88, 0xFF8888, 0xCCFFCC,
+    0xAA99FF, 0xEEFF77, 0xAADDBB, 0xFF66EE, 0xBB77FF, 0xFFAAEE, 0xFF33AA, 0xFFCC77,
+    0x8888EE, 0x77DDFF, 0x99EEAA, 0xFF6677, 0xEEEECC, 0xAABBFF, 0xEE88DD, 0x7722FF,
+    0xEEAA88, 0x99BB77, 0x99BBCC, 0xDD99AA, 0x33FFDD, 0xDDEEFF, 0xFFFFAA, 0xEE66CC,
+    0x99DD77, 0xFFBBFF, 0x99CCEE, 0xCC88FF, 0x88FFBB, 0xAA44DD, 0xEE77AA, 0xFF88EE,
+    0xAAFFEE, 0xFFEE66, 0xCC22BB, 0xEEBB99, 0xFFAABB, 0x7799CC, 0xBBAAEE, 0x7766EE,
+    0xCCDDCC, 0xEE9977, 0xAA77DD, 0x88EE66, 0x44FFFF, 0xDDBB77, 0xBBBB88, 0xEE77EE,
+    0xEEDD66, 0xAA88EE, 0xEE7788, 0xEECCDD, 0xEE88BB, 0x77DD99, 0xDDFF99, 0x77FF88,
+];
+
+fn pick_base_colors(count: usize) -> (Vec<[u8; 3]>, usize) {
+    let chosen: Vec<[u8; 3]> =
+        BASE_COLORS.iter().take(count).map(|c| [(c >> 16) as u8, (c >> 8) as u8, *c as u8]).collect();
+    let mut unique: HashSet<[u8; 3]> = HashSet::new();
+    for base in &chosen {
+        for &(_, r, g, b) in BEDROCK_TINTS_26 {
+            let mul = |a: u8, t: u8| (a as u32 * t as u32 / 255) as u8;
+            unique.insert([mul(base[0], r), mul(base[1], g), mul(base[2], b)]);
         }
     }
-    // Bright / Pastel High-Key shell (11x11x11 where max >= 204): weight 2.0–3.5!
-    // This is the exact zone where non-white § tints cannot reach!
-    for r in 0..=10u32 {
-        for g in 0..=10u32 {
-            for b in 0..=10u32 {
-                let rv = ((r * 255) / 10) as u8;
-                let gv = ((g * 255) / 10) as u8;
-                let bv = ((b * 255) / 10) as u8;
-                let mx = rv.max(gv).max(bv);
-                let mn = rv.min(gv).min(bv);
-                if mx >= 204 {
-                    let mut lab = rgb_to_lab(rv, gv, bv);
-                    lab[0] *= LUMINANCE_WEIGHT;
-                    let w = if mn >= 55 { 3.5 } else { 2.0 };
-                    sample_labs.push((lab, w));
-                }
-            }
-        }
-    }
-
-    // 2. Candidate base colors strictly on outer bright shell `max(R,G,B) == 255` (16-level grid, step 17 -> 721 cands)
-    let mut candidates: Vec<[u8; 3]> = Vec::with_capacity(721);
-    for r in 0..=15u8 {
-        for g in 0..=15u8 {
-            for b in 0..=15u8 {
-                if r == 15 || g == 15 || b == 15 {
-                    candidates.push([r * 17, g * 17, b * 17]);
-                }
-            }
-        }
-    }
-
-    // Precompute candidate multiplied Lab tables (L pre-scaled by LUMINANCE_WEIGHT)
-    let cand_labs: Vec<[[f32; 3]; 26]> = candidates
-        .iter()
-        .map(|&[br, bg, bb]| {
-            let mut arr = [[0.0f32; 3]; 26];
-            for (ti, &(_, tr, tg, tb)) in BEDROCK_TINTS_26.iter().enumerate() {
-                let mut lab = rgb_to_lab(
-                    ((br as u32 * tr as u32) / 255) as u8,
-                    ((bg as u32 * tg as u32) / 255) as u8,
-                    ((bb as u32 * tb as u32) / 255) as u8,
-                );
-                lab[0] *= LUMINANCE_WEIGHT;
-                arr[ti] = lab;
-            }
-            arr
-        })
-        .collect();
-
-    let mut best_dist_sq = vec![f32::MAX; sample_labs.len()];
-    let mut chosen: Vec<[u8; 3]> = Vec::with_capacity(target_count);
-    let mut used_cand = vec![false; candidates.len()];
-
-    // Always seed index 0 with pure white (#FFFFFF)
-    if let Some(white_idx) = candidates.iter().position(|&c| c == [255, 255, 255]) {
-        used_cand[white_idx] = true;
-        chosen.push([255, 255, 255]);
-        update_best(&mut best_dist_sq, &sample_labs, &cand_labs[white_idx]);
-    }
-
-    let gain_of = |pls: &[[f32; 3]; 26], best_dist_sq: &[f32]| -> f32 {
-        let mut gain = 0.0f32;
-        for (si, &(sl, weight)) in sample_labs.iter().enumerate() {
-            let cur = best_dist_sq[si];
-            let mut m = cur;
-            for pl in pls {
-                let dl = sl[0] - pl[0];
-                let da = sl[1] - pl[1];
-                let db = sl[2] - pl[2];
-                let d = dl * dl + da * da + db * db;
-                if d < m {
-                    m = d;
-                }
-            }
-            gain += (cur - m) * weight;
-        }
-        gain
-    };
-    let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).clamp(1, 16);
-    let chunk = cand_labs.len().div_ceil(threads);
-
-    while chosen.len() < target_count {
-        // Every candidate's gain is computed exactly as before (just on all cores); the pick below keeps the
-        // sequential rule (first strictly larger gain wins), so the chosen colours are identical.
-        let gains: Vec<f32> = std::thread::scope(|s| {
-            let handles: Vec<_> = cand_labs
-                .chunks(chunk)
-                .enumerate()
-                .map(|(k, part)| {
-                    let (used_cand, best_dist_sq, gain_of) = (&used_cand, &best_dist_sq, &gain_of);
-                    s.spawn(move || {
-                        part.iter()
-                            .enumerate()
-                            .map(|(j, pls)| if used_cand[k * chunk + j] { f32::NAN } else { gain_of(pls, best_dist_sq) })
-                            .collect::<Vec<f32>>()
-                    })
-                })
-                .collect();
-            handles.into_iter().flat_map(|h| h.join().unwrap_or_default()).collect()
-        });
-        let mut best_idx = None;
-        let mut best_gain = -1.0f32;
-        for (ci, &gain) in gains.iter().enumerate() {
-            if !used_cand[ci] && gain > best_gain {
-                best_gain = gain;
-                best_idx = Some(ci);
-            }
-        }
-
-        let Some(idx) = best_idx else {
-            break;
-        };
-        used_cand[idx] = true;
-        chosen.push(candidates[idx]);
-        update_best(&mut best_dist_sq, &sample_labs, &cand_labs[idx]);
-    }
-
-    let mut unique: HashSet<u32> = HashSet::new();
-    for &[br, bg, bb] in &chosen {
-        for &(_, tr, tg, tb) in BEDROCK_TINTS_26 {
-            let pr = (br as u32 * tr as u32) / 255;
-            let pg = (bg as u32 * tg as u32) / 255;
-            let pb = (bb as u32 * tb as u32) / 255;
-            unique.insert((pr << 16) | (pg << 8) | pb);
-        }
-    }
-
     (chosen, unique.len())
-}
-
-fn update_best(best_dist_sq: &mut [f32], sample_labs: &[([f32; 3], f32)], pls: &[[f32; 3]; 26]) {
-    for (si, &(sl, _)) in sample_labs.iter().enumerate() {
-        let mut m = best_dist_sq[si];
-        for pl in pls {
-            let dl = sl[0] - pl[0];
-            let da = sl[1] - pl[1];
-            let db = sl[2] - pl[2];
-            let d = dl * dl + da * da + db * db;
-            if d < m {
-                m = d;
-            }
-        }
-        best_dist_sq[si] = m;
-    }
-}
-
-/// Convert sRGB (0..255) to perceptual OKLab (Björn Ottosson 2020) — fixes CIE76 blue-turns-purple distortion.
-fn rgb_to_lab(r8: u8, g8: u8, b8: u8) -> [f32; 3] {
-    let r = pivot_rgb(r8 as f64 / 255.0);
-    let g = pivot_rgb(g8 as f64 / 255.0);
-    let b = pivot_rgb(b8 as f64 / 255.0);
-
-    let l = (0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b).cbrt();
-    let m = (0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b).cbrt();
-    let s = (0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b).cbrt();
-
-    [
-        (0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s) as f32,
-        (1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s) as f32,
-        (0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s) as f32,
-    ]
-}
-
-#[inline]
-fn pivot_rgb(n: f64) -> f64 {
-    if n > 0.04045 {
-        ((n + 0.055) / 1.055).powf(2.4)
-    } else {
-        n / 12.92
-    }
 }
 
 #[cfg(test)]
@@ -817,8 +573,8 @@ mod tests {
             "BedrockHex V2 test: core_bases={}, unique_shades={}, sheets={}, skipped={:?}",
             res.base_colors_count, res.unique_shades, res.sheets_added, res.skipped_pages
         );
-        assert!(res.base_colors_count >= 45, "expected >=45 core base colors, got {}", res.base_colors_count);
-        assert!(res.unique_shades >= 1000, "expected >=1000 unique shades, got {}", res.unique_shades);
+        assert!(res.base_colors_count >= 30, "expected >=30 core base colors, got {}", res.base_colors_count);
+        assert!(res.unique_shades >= 600, "expected >=600 unique shades, got {}", res.unique_shades);
         assert_eq!(res.mapped_chars_count, 145);
         assert_eq!(res.manifest_json["version"], 2);
         assert_eq!(res.manifest_json["tiers"].as_array().unwrap().len(), 3);
@@ -836,15 +592,34 @@ mod tests {
     }
 
     #[test]
-    fn clean_pack_reaches_full_64_core_bases() {
+    fn letter_colours_match_the_plugin() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../plugins/KaizerConverter/src/kz/kaizerconverter/j2b/BedrockHexGenerator.java"
+        );
+        let Ok(java) = std::fs::read_to_string(path) else { return };
+        let list = java.split("int[] BASE_COLORS = {").nth(1).and_then(|s| s.split('}').next()).expect("BASE_COLORS");
+        let theirs: Vec<u32> = list
+            .split(',')
+            .filter_map(|h| u32::from_str_radix(h.trim().strip_prefix("0x")?, 16).ok())
+            .collect();
+        assert_eq!(theirs, BASE_COLORS);
+    }
+
+    #[test]
+    fn clean_pack_leaves_languages_alone() {
         let mut rp = IndexMap::new();
         let res = inject_bedrock_hex(&mut rp, None, &BTreeSet::new()).expect("bedrock_hex failed");
         println!(
             "BedrockHex V2 clean pack: core_bases={}, unique_shades={}, sheets={}",
             res.base_colors_count, res.unique_shades, res.sheets_added
         );
-        assert!(res.base_colors_count >= 64, "expected >=64 core base colors, got {}", res.base_colors_count);
-        assert!(res.unique_shades >= 1300, "expected >=1300 unique shades, got {}", res.unique_shades);
+        assert!(res.base_colors_count >= 34, "expected >=34 core base colors, got {}", res.base_colors_count);
+        // languages people write in and common symbols stay the game's own
+        for page in [0x05, 0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E, 0x10, 0x12, 0x13, 0x17, 0x18, 0x1E, 0x1F, 0x22, 0x23, 0x24, 0x2B, 0xE0, 0xE1] {
+            assert!(!rp.contains_key(&format!("font/glyph_{:02X}.png", page)), "page {:02X}", page);
+        }
+        assert!(res.unique_shades >= 700, "expected >=700 unique shades, got {}", res.unique_shades);
         let sheet14 = image::load_from_memory(rp.get("font/glyph_14.png").unwrap()).unwrap();
         assert_eq!(sheet14.dimensions(), (128, 128), "BedrockHex sheets must be native 128x128");
         // Verify no Hangul Jamo Extended-A (A960..A97F) or Myanmar (1000..109F) slots are allocated

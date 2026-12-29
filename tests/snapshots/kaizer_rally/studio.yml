@@ -1,0 +1,25 @@
+# Written by KaizerHUD Studio (GUI Studio) on every export. Do not edit: export again instead.
+# Your own settings go in config.yml.
+namespace: "teamrally"
+font: "teamrally:gui"
+skin-font: "teamrally:kz_skin"
+big-font: "teamrally:big"
+big-font-widths: "5 4 8 10 8 10 8 4 6 6 6 7 4 8 4 10 8 6 8 8 10 8 8 8 8 8 4 4 8 8 8 8 11 8 8 8 8 8 8 8 8 4 8 8 7 11 9 8 8 9 8 8 8 8 8 11 8 8 8 6 10 6 8 8 4 8 8 8 8 8 8 8 8 4 8 8 7 11 9 8 8 9 8 8 8 8 8 11 8 8 8 8 4 8 10"
+pack-version: 1
+pack-signature: "c92a69e126d8b7d2"
+cursor:
+  glyph: "\uE000"
+  glyph-ascent: 7
+  width: 8
+  height: 12
+  hot-x: 0
+  hot-y: 0
+java:
+  camera-lock: true
+  distance: 1.2
+  fill: 0.85
+  sensitivity: 1
+  exit-on-sneak: true
+sounds:
+  click: "minecraft:ui.button.click"
+  hover: "minecraft:block.note_block.hat"

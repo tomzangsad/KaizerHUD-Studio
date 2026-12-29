@@ -251,6 +251,63 @@ final class KaizerConverterHeadlessTest {
     }
 
     @Test
+    void dialoguePackKeepsStudioThemesAndStudioSkins(@TempDir Path temp) throws Exception {
+        Path lux = temp.resolve("LuxDialogues"), pics = lux.resolve("Pack/Images");
+        Files.createDirectories(lux.resolve("Dialogues"));
+        Files.createDirectories(pics);
+        Files.write(pics.resolve("blue_box.png"), makeSolidPng(209, 57, new Color(200, 200, 200)));
+        Files.writeString(pics.resolve("images.yml"), "Images:\n  kingdom-dlg:\n    file: blue_box.png\n");
+        Files.writeString(lux.resolve("Dialogues/king_test.yml"),
+                "Images:\n  dialogue-background: kingdom-dlg\nColors:\n  dialogue-background: '#0000ff'\n"
+                        + "Pages:\n  '1':\n    lines:\n      - 'Hi'\n");
+        ReportWriter report = new ReportWriter("dialogues");
+
+        // an installed Studio pack: one dialogue with its own pictures, in the slot our look would pick first
+        LuxDialogueConverter.ConvertSummary first = LuxDialogueConverter.convert(lux, temp.resolve("kc"), temp.resolve("o1"), 1, report);
+        int wanted = YamlConfiguration.loadConfiguration(temp.resolve("kc/king_test.yml").toFile()).getInt("bedrock-theme-index") - 60;
+        assertTrue(wanted >= 0 && wanted < 32);
+        Path studio = temp.resolve("studio.mcpack");
+        try (ZipFile zf = new ZipFile(first.mcpackPath().toFile());
+             java.util.zip.ZipOutputStream out = new java.util.zip.ZipOutputStream(Files.newOutputStream(studio))) {
+            for (java.util.zip.ZipEntry e : zf.stream().toList()) {
+                byte[] b = zf.getInputStream(e).readAllBytes();
+                if (e.getName().endsWith(".json")) {
+                    b = new String(b, StandardCharsets.UTF_8).replace("skins/luxdialogues/kingdom_dlg/", "skins/guard/").getBytes(StandardCharsets.UTF_8);
+                }
+                out.putNextEntry(new java.util.zip.ZipEntry(e.getName().replace("skins/luxdialogues/kingdom_dlg/", "skins/guard/")));
+                out.write(b);
+            }
+        }
+
+        Path pack = studio;
+        for (int run = 0; run < 2; run++) { // the second run reads our own pack back: same result
+            pack = LuxDialogueConverter.convert(lux, temp.resolve("kc"), temp.resolve("r" + run), 2, temp.resolve("kc"), List.of(pack), report).mcpackPath();
+            int slot = YamlConfiguration.loadConfiguration(temp.resolve("kc/king_test.yml").toFile()).getInt("bedrock-theme-index") - 60;
+            assertNotEquals(wanted, slot, "the Studio dialogue keeps its slot");
+            try (ZipFile zf = new ZipFile(pack.toFile())) {
+                for (String theme : List.of("royal_kingdom", "warm_parchment", "emerald_grove", "cyber_neon", "void_arcane", "frost_citadel")) {
+                    assertNotNull(zf.getEntry("textures/kzdlg/" + theme + "/dialogue_bg.png"), theme);
+                }
+                assertNotNull(zf.getEntry("textures/kzdlg/skins/guard/dialogue_bg.png"));
+                JsonObject hud = JsonParser.parseString(new String(zf.getInputStream(zf.getEntry("ui/hud_screen.json")).readAllBytes(), StandardCharsets.UTF_8)).getAsJsonObject();
+                JsonObject form = JsonParser.parseString(new String(zf.getInputStream(zf.getEntry("ui/server_form.json")).readAllBytes(), StandardCharsets.UTF_8)).getAsJsonObject();
+                assertFalse(hud.toString().contains("kzslot0") || form.toString().contains("kzslot0"));
+                assertTrue(hud.get("kzdlg_hud_skin_bg_" + wanted).toString().contains("skins/guard/dialogue_bg"));
+                String own = hud.get("kzdlg_hud_skin_bg_" + slot).toString();
+                assertTrue(own.contains("skins/luxdialogues/kingdom_dlg/dialogue_bg") && own.contains("kzdlg|" + (60 + slot)), own);
+                assertTrue(form.get("kzdlg_sf_skin_abox_" + slot).toString().contains("kzdlg|" + (60 + slot) + "|"));
+                // every picture the UI names is in the pack
+                java.util.regex.Matcher m = java.util.regex.Pattern.compile("textures/kzdlg/[\\w/]+").matcher(hud + " " + form);
+                while (m.find()) assertNotNull(zf.getEntry(m.group() + ".png"), m.group());
+                // the picture comes from images.yml, in the colour LuxDialogues gives it
+                java.awt.image.BufferedImage bg = javax.imageio.ImageIO.read(zf.getInputStream(zf.getEntry("textures/kzdlg/skins/luxdialogues/kingdom_dlg/dialogue_bg.png")));
+                assertEquals(209, bg.getWidth());
+                assertEquals(0xFF0000C8, bg.getRGB(100, 20));
+            }
+        }
+    }
+
+    @Test
     void phase3And4LuxDialoguesAndBetterHudConvertCleanly(@TempDir Path temp) throws Exception {
         // Phase 3: Mock LuxDialogues
         Path lux = temp.resolve("LuxDialogues");
@@ -458,27 +515,60 @@ final class KaizerConverterHeadlessTest {
                 kz.kaizerconverter.j2b.BedrockHexGenerator.generate(null, zipFiles, kcDir, new ReportWriter("HexTest"));
         long elapsed = System.currentTimeMillis() - t0;
         System.out.println("BedrockHex OKLab generated in " + elapsed + " ms: bases=" + res.baseColors() + ", sheets=" + res.sheetsAdded());
-        assertTrue(res.baseColors() >= 69, "Should allocate >=69 bright-shell base colors (was " + res.baseColors() + ")");
-        assertTrue(res.sheetsAdded() >= 30);
+        assertTrue(res.baseColors() >= 34, "base colours: " + res.baseColors());
+        assertTrue(res.sheetsAdded() >= 15);
+        // these pages hold languages people write in and common symbols: they stay the game's own
+        for (String page : "05 09 0A 0B 0C 0D 0E 10 12 13 17 18 1E 1F 22 23 24 2B A4 E0 E1".split(" ")) {
+            assertFalse(zipFiles.containsKey("font/glyph_" + page + ".png"), page);
+        }
         assertNotNull(res.manifestPath());
         JsonObject manifest = JsonParser.parseString(Files.readString(res.manifestPath(), StandardCharsets.UTF_8)).getAsJsonObject();
         assertEquals("oklab", manifest.get("colorSpace").getAsString());
-        assertTrue(manifest.get("uniqueShades").getAsInt() >= 1000);
+        assertTrue(manifest.get("uniqueShades").getAsInt() >= 700);
         var bases = manifest.getAsJsonArray("baseColors");
         assertEquals("#FFFFFF", bases.get(0).getAsString());
-        // Must NOT be the old crude HSV Ring-1 sequence (#FFFFFF, #FF0000, #FF4000, #FF8000...)
-        assertNotEquals("#FF0000", bases.get(1).getAsString());
-        assertNotEquals("#FF4000", bases.get(2).getAsString());
-        // Verify first 12 bases cover diverse hues (reds, blues, cyans, yellows, pastels) for symbols tier
-        boolean hasBlue = false, hasWarm = false, hasPastel = false;
-        for (int i = 1; i < Math.min(12, bases.size()); i++) {
-            int rgb = Integer.parseInt(bases.get(i).getAsString().substring(1), 16);
-            int r = (rgb >> 16) & 0xFF, g = (rgb >> 8) & 0xFF, b = rgb & 0xFF;
-            if (b >= 200 && r < 160) hasBlue = true;
-            if (r >= 200 && b < 160) hasWarm = true;
-            if (Math.min(r, Math.min(g, b)) >= 85) hasPastel = true;
+        // Every tier takes the first colours of the list: with all of them, and with the few that symbols get,
+        // a gradient between popular colours must find a near shade
+        int[][] stops = {{0x38BDF8, 0xA855F7}, {0xA855F7, 0xF59E0B}, {0xFF5F6D, 0xFFC371}, {0x22C55E, 0xEAB308}, {0xF472B6, 0x60A5FA}, {0x00C6FF, 0x0072FF}, {0xFF0000, 0xFFFF00}};
+        assertTrue(meanDistance(bases, bases.size(), stops) < 0.028, "all: " + meanDistance(bases, bases.size(), stops));
+        assertTrue(meanDistance(bases, 12, stops) < 0.040, "12: " + meanDistance(bases, 12, stops));
+    }
+
+    private static double meanDistance(com.google.gson.JsonArray bases, int count, int[][] stops) {
+        int[] tints = {0x000000, 0x0000AA, 0x00AA00, 0x00AAAA, 0xAA0000, 0xAA00AA, 0xFFAA00, 0xC6C6C6, 0x555555, 0x447FFF, 0x55FF55, 0x55FFFF, 0xFF5555,
+                0xFF55FF, 0xFFFF55, 0xFFFFFF, 0xEFCE16, 0xD9CCB8, 0xA9B4B7, 0x8F727D, 0xFFBF1E, 0x13A045, 0x5FECFF, 0x577BFF, 0xB66CDD, 0xFF6A00};
+        double sum = 0;
+        int n = 0;
+        for (int[] s : stops) {
+            for (int k = 0; k <= 20; k++) {
+                double[] want = oklab(s[0], s[1], k / 20.0);
+                double best = 9;
+                for (int i = 0; i < count; i++) {
+                    int c = Integer.parseInt(bases.get(i).getAsString().substring(1), 16);
+                    for (int t : tints) {
+                        int shade = (c >> 16) * (t >> 16) / 255 << 16 | (c >> 8 & 255) * (t >> 8 & 255) / 255 << 8 | (c & 255) * (t & 255) / 255;
+                        double[] got = oklab(shade, shade, 0);
+                        best = Math.min(best, Math.sqrt(Math.pow(1.25 * (want[0] - got[0]), 2) + Math.pow(want[1] - got[1], 2) + Math.pow(want[2] - got[2], 2)));
+                    }
+                }
+                sum += best;
+                n++;
+            }
         }
-        assertTrue(hasBlue && hasWarm && hasPastel, "First 12 OKLab bases must cover warm, blue, and pastel shades");
+        return sum / n;
+    }
+
+    private static double[] oklab(int from, int to, double f) {
+        double[] c = new double[3];
+        for (int i = 0; i < 3; i++) {
+            int a = from >> 16 - 8 * i & 255, b = to >> 16 - 8 * i & 255;
+            double v = Math.round(a + (b - a) * f) / 255.0;
+            c[i] = v > 0.04045 ? Math.pow((v + 0.055) / 1.055, 2.4) : v / 12.92;
+        }
+        double l = Math.cbrt(0.4122214708 * c[0] + 0.5363325363 * c[1] + 0.0514459929 * c[2]);
+        double m = Math.cbrt(0.2119034982 * c[0] + 0.6806995451 * c[1] + 0.1073969566 * c[2]);
+        double s = Math.cbrt(0.0883024619 * c[0] + 0.2817188376 * c[1] + 0.6299787005 * c[2]);
+        return new double[]{0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s, 1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s, 0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s};
     }
 
     @Test

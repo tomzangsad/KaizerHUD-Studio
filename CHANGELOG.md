@@ -2,6 +2,86 @@
 
 > เริ่มไฟล์นี้ 2026-11-23 (ก่อนหน้านี้บันทึกอยู่ใน `HANDOFF.md` และ `docs/*.md`)
 
+## v1.3.1 (2026-12-29)
+
+### English
+
+#### Plugins Updated
+- **Updated `KaizerCore-1.2.1.jar`** and **`KaizerConverter-1.0.9.jar`** (`KaizerExtension-1.0.6.jar` and `KaizerProxy-1.0.3.jar` unchanged)
+- **Upgrade note:** replace the jars and restart. Export a menu set again from the app to get its fixes and to use the new options. Convert again (`/kconvert` or J2B) for 3D armor and the smoother colours.
+
+#### GUI Studio
+- **New — 18 menu sets** (Menu from Template): server shop, warps and homes, ranks, quests, daily rewards and kits, crates, jobs, wardrobe, friends and guilds, pets, game modes, main menu and more. Four of them are whole systems of 12 pages with sign-in, shop, talents and season pages. They use the plugins you have (EssentialsX, Vault, LuckPerms, PlaceholderAPI): look through the commands and prices before you use one.
+- **New — Type inside the menu.** What the player types appears in the box itself.
+  - Bedrock: touch the box and type (needs Smooth pages).
+  - Java: click the box, press `/` and type. Nothing of it runs as a command or shows in chat. Needs PacketEvents.
+  - Java 1.21 to 26.3 without the `/`: merge `plugins/KaizerCore/typing-pack` into your resource pack and set `java.typing-shaders: true`. Played on 26.2; in the other versions the pack was only loaded, not played. Newer versions keep using `/`. Leave it off when you use BetterHud, both change the same text shader.
+- **New — Sign-in pages for AuthMe**: `auth:login`, `auth:register`, `auth:change`, `auth:logout` and a password box. AuthMe keeps the accounts; a typed password is never a menu variable and never in a log.
+- **New — Smooth pages on Bedrock** (menu set properties): pages follow each other faster, lists and skill trees are pulled with a finger, dropdowns open at once.
+- **New — Fill the screen on Bedrock and big letters**: a page grows with every screen, and the large game font can show live values.
+- **New — `save:`** keeps a value on the player (points, claimed rewards), and **`sell:<item>:all:<price>`** sells all of an item at once.
+- **Fixed — a map that lies partly inside its area was cut off in the editor.**
+
+#### Dialogue Studio
+- **New — Layout tab**: put every part of a dialogue where you want it, with five ready-made layouts and a dark see-through backdrop. Players can walk while they talk, and other action bars wait until the talk is over.
+
+#### Menus (KaizerCore 1.2.1)
+- **Fixed — buttons that run the command of another menu** (`player:shop`) **did nothing.**
+- **Fixed — a condition with a value like `{saved:points|0}` was cut at the `|`.**
+- **Fixed — pictures of some vanilla blocks were missing on Bedrock.**
+
+#### Hologram menus on Java (KaizerCore 1.2.1)
+- **Fixed — left clicks were lost** in menus that hide the game's HUD (26.1 and newer).
+- **Fixed — the cursor went behind the button it points at**, and icons on a button disappeared under it.
+- **Fixed — pictures stood beside their places** when a menu opened while the resource pack was still loading.
+- **Fixed — a large map disappeared while it was dragged.**
+- **Fixed — Real mouse pages ran off the screen at GUI scale 4** (thanks to GreenArrowlol).
+
+#### J2B Pack Converter and KaizerConverter 1.0.9
+- **New — 3D armor is worn in 3D on Bedrock** instead of as a flat texture.
+- **Better — hex gradients run smoother on Bedrock**, and letters of other languages keep the game's own font.
+- **Fixed — `/kconvert` replaced the pictures of dialogues made in Dialogue Studio.**
+- **Fixed — Live Sync packs did not reach Bedrock players** when somebody on Bedrock had joined before them.
+
+### ภาษาไทย
+
+#### ปลั๊กอินที่อัปเดตในเวอร์ชันนี้
+- **อัปเดต `KaizerCore-1.2.1.jar`** และ **`KaizerConverter-1.0.9.jar`** (`KaizerExtension-1.0.6.jar` และ `KaizerProxy-1.0.3.jar` ไม่เปลี่ยน)
+- **หมายเหตุการอัปเดต:** เปลี่ยน jar แล้วรีสตาร์ทเซิร์ฟ ชุดเมนูที่มีอยู่ให้ export จากโปรแกรมใหม่เพื่อรับส่วนแก้และใช้ตัวเลือกใหม่ แปลงแพ็กใหม่ (`/kconvert` หรือ J2B) เพื่อได้เกราะ 3D กับสีที่เนียนขึ้น
+
+#### GUI Studio
+- **ใหม่ — เมนูสำเร็จรูป 18 ชุด** (Menu from Template): ร้านค้า วาร์ปและบ้าน ยศ เควส รางวัลรายวันและคิท กล่องสุ่ม อาชีพ ห้องแต่งตัว เพื่อนและกิลด์ สัตว์เลี้ยง เลือกโหมด เมนูหลัก และอื่นๆ โดย 4 ชุดเป็นระบบเต็ม 12 หน้า มีหน้าล็อกอิน ร้าน ทาเลนต์ และซีซัน เมนูใช้ปลั๊กอินที่เซิร์ฟมี (EssentialsX, Vault, LuckPerms, PlaceholderAPI) ตรวจคำสั่งและราคาก่อนใช้จริง
+- **ใหม่ — พิมพ์ในเมนูได้เลย** ตัวหนังสือขึ้นในช่องนั้น
+  - Bedrock: แตะช่องแล้วพิมพ์ (ต้องเปิด Smooth pages)
+  - Java: คลิกช่อง กด `/` แล้วพิมพ์ ข้อความไม่ถูกรันเป็นคำสั่งและไม่ขึ้นแชท ต้องมี PacketEvents
+  - Java 1.21 ถึง 26.3 แบบไม่ต้องกด `/`: รวม `plugins/KaizerCore/typing-pack` เข้ากับ resource pack แล้วตั้ง `java.typing-shaders: true` ลองเล่นจริงแล้วบน 26.2 เวอร์ชันอื่นลองแค่โหลดแพ็กในเกม ยังไม่ได้เล่น เวอร์ชันที่ใหม่กว่านี้ใช้แบบกด `/` ถ้าใช้ BetterHud ให้ปิดไว้ก่อน เพราะแก้ shader ข้อความไฟล์เดียวกัน
+- **ใหม่ — หน้าล็อกอินสำหรับ AuthMe**: `auth:login`, `auth:register`, `auth:change`, `auth:logout` และช่องรหัสผ่าน AuthMe เป็นคนเก็บบัญชี รหัสที่พิมพ์ไม่เป็นตัวแปรของเมนูและไม่ลง log
+- **ใหม่ — Smooth pages บน Bedrock** (คุณสมบัติของชุดเมนู): เปลี่ยนหน้าเร็วขึ้น ลากรายการและผังสกิลด้วยนิ้วได้ ดรอปดาวน์เปิดทันที
+- **ใหม่ — เต็มจอบน Bedrock และตัวอักษรใหญ่**: หน้าเมนูขยายตามทุกขนาดจอ และฟอนต์ใหญ่ของเกมแสดงค่าสดได้
+- **ใหม่ — `save:`** เก็บค่าไว้กับผู้เล่น (แต้ม, รางวัลที่รับแล้ว) และ **`sell:<item>:all:<ราคา>`** ขายไอเทมนั้นทั้งหมดในครั้งเดียว
+- **แก้ไข — แผนที่ที่คาบกรอบถูกตัดหายในหน้าแก้ไข**
+
+#### Dialogue Studio
+- **ใหม่ — แท็บ Layout**: วางทุกชิ้นของบทสนทนาตรงไหนก็ได้ มีแบบสำเร็จรูป 5 แบบ และพื้นหลังมืดโปร่งแสง ผู้เล่นเดินระหว่างคุยได้ และ action bar อื่นรอจนคุยจบ
+
+#### เมนู (KaizerCore 1.2.1)
+- **แก้ไข — ปุ่มที่สั่งคำสั่งของเมนูอื่น** (`player:shop`) **กดแล้วไม่ทำงาน**
+- **แก้ไข — เงื่อนไขที่มีค่าแบบ `{saved:points|0}` ถูกตัดที่ `|`**
+- **แก้ไข — รูปของบล็อกในเกมบางชนิดไม่ขึ้นบน Bedrock**
+
+#### เมนู hologram บน Java (KaizerCore 1.2.1)
+- **แก้ไข — คลิกซ้ายไม่ติด** ในเมนูที่ซ่อน HUD ของเกม (26.1 ขึ้นไป)
+- **แก้ไข — เคอร์เซอร์จมหลังปุ่มที่ชี้** และไอคอนบนปุ่มหายไปหลังปุ่ม
+- **แก้ไข — ภาพเลื่อนไม่ตรงที่** เมื่อเมนูเปิดตอนที่ resource pack ยังโหลดไม่เสร็จ
+- **แก้ไข — แผนที่ใหญ่หายตอนลาก**
+- **แก้ไข — หน้า Real mouse ล้นจอที่ GUI scale 4** (ขอบคุณ GreenArrowlol)
+
+#### J2B Pack Converter และ KaizerConverter 1.0.9
+- **ใหม่ — เกราะ 3D สวมแล้วเป็น 3D บน Bedrock** แทนลายแบน
+- **ดีขึ้น — ไล่เฉดสี hex บน Bedrock เนียนขึ้น** และตัวอักษรของภาษาอื่นใช้ฟอนต์ของเกมตามเดิม
+- **แก้ไข — `/kconvert` เขียนทับรูปของบทสนทนาที่ทำใน Dialogue Studio**
+- **แก้ไข — แพ็กของ Live Sync ไปไม่ถึงผู้เล่น Bedrock** ถ้ามีคนฝั่ง Bedrock เข้ามาก่อนแล้ว
+
 ## v1.3.0 (2026-12-28)
 
 ### English

@@ -305,10 +305,16 @@ elements:
     h: 136
     scroll-group: "skill_map"
     tiles:
-      - { x: 0, y: 0, w: 89, h: 69, glyph: "\uE043", ascent: 7 }
-      - { x: 88, y: 0, w: 88, h: 69, glyph: "\uE044", ascent: 7 }
-      - { x: 0, y: 68, w: 89, h: 68, glyph: "\uE045", ascent: 7 }
-      - { x: 88, y: 68, w: 88, h: 68, glyph: "\uE046", ascent: 7 }
+      - { x: 0, y: 0, w: 89, h: 29, glyph: "\uE043", ascent: 7 }
+      - { x: 88, y: 0, w: 88, h: 29, glyph: "\uE044", ascent: 7 }
+      - { x: 0, y: 28, w: 89, h: 29, glyph: "\uE045", ascent: 7 }
+      - { x: 88, y: 28, w: 88, h: 29, glyph: "\uE046", ascent: 7 }
+      - { x: 0, y: 56, w: 89, h: 29, glyph: "\uE047", ascent: 7 }
+      - { x: 88, y: 56, w: 88, h: 29, glyph: "\uE048", ascent: 7 }
+      - { x: 0, y: 84, w: 89, h: 29, glyph: "\uE049", ascent: 7 }
+      - { x: 88, y: 84, w: 88, h: 29, glyph: "\uE04A", ascent: 7 }
+      - { x: 0, y: 112, w: 89, h: 24, glyph: "\uE04B", ascent: 7 }
+      - { x: 88, y: 112, w: 88, h: 24, glyph: "\uE04C", ascent: 7 }
     motion: {"intro":{"length":0.15,"delay":0.248,"loop":false,"pivot":[0.5,0.5],"tracks":{"y":[[0,12,"out"],[0.15,0,"linear"]],"alpha":[[0,0,"out"],[0.107,100,"linear"]]}}}
   - id: "sk_c1_sl"
     type: image
@@ -318,7 +324,7 @@ elements:
     w: 44
     h: 44
     scroll-group: "skill_map"
-    glyph: "\uE047"
+    glyph: "\uE04D"
     glyph-ascent: 7
     motion: {"intro":{"length":0.15,"delay":0.258,"loop":false,"pivot":[0.5,0.5],"tracks":{"y":[[0,12,"out"],[0.15,0,"linear"]],"alpha":[[0,0,"out"],[0.107,100,"linear"]]}}}
   - id: "sk_c1_ic"
@@ -373,12 +379,12 @@ elements:
     h: 26
     scroll-group: "skill_map"
     tiles:
-      - { x: 0, y: 0, w: 77, h: 26, glyph: "\uE048", ascent: 7 }
-      - { x: 76, y: 0, w: 76, h: 26, glyph: "\uE049", ascent: 7 }
+      - { x: 0, y: 0, w: 77, h: 26, glyph: "\uE04E", ascent: 7 }
+      - { x: 76, y: 0, w: 76, h: 26, glyph: "\uE04F", ascent: 7 }
     motion: {"intro":{"length":0.15,"delay":0.298,"loop":false,"pivot":[0.5,0.5],"tracks":{"y":[[0,12,"out"],[0.15,0,"linear"]],"alpha":[[0,0,"out"],[0.107,100,"linear"]]}},"hover":{"length":0.12,"state":{"scale":106}},"press":{"length":0.18,"delay":0,"loop":false,"pivot":[0.5,0.5],"tracks":{"scale":[[0,100,"out"],[0.06,90,"inout"],[0.18,100,"linear"]]}}}
     hover-tiles:
-      - { x: 0, y: 0, w: 77, h: 26, glyph: "\uE04A", ascent: 7 }
-      - { x: 76, y: 0, w: 76, h: 26, glyph: "\uE04B", ascent: 7 }
+      - { x: 0, y: 0, w: 77, h: 26, glyph: "\uE050", ascent: 7 }
+      - { x: 76, y: 0, w: 76, h: 26, glyph: "\uE051", ascent: 7 }
     label: "UNLOCK $500"
     label-color: "#ffffff"
     label-scale: 0.8
@@ -401,10 +407,16 @@ elements:
     h: 136
     scroll-group: "skill_map"
     tiles:
-      - { x: 0, y: 0, w: 89, h: 69, glyph: "\uE043", ascent: 7 }
-      - { x: 88, y: 0, w: 88, h: 69, glyph: "\uE044", ascent: 7 }
-      - { x: 0, y: 68, w: 89, h: 68, glyph: "\uE045", ascent: 7 }
-      - { x: 88, y: 68, w: 88, h: 68, glyph: "\uE046", ascent: 7 }
+      - { x: 0, y: 0, w: 89, h: 29, glyph: "\uE043", ascent: 7 }
+      - { x: 88, y: 0, w: 88, h: 29, glyph: "\uE044", ascent: 7 }
+      - { x: 0, y: 28, w: 89, h: 29, glyph: "\uE045", ascent: 7 }
+      - { x: 88, y: 28, w: 88, h: 29, glyph: "\uE046", ascent: 7 }
+      - { x: 0, y: 56, w: 89, h: 29, glyph: "\uE047", ascent: 7 }
+      - { x: 88, y: 56, w: 88, h: 29, glyph: "\uE048", ascent: 7 }
+      - { x: 0, y: 84, w: 89, h: 29, glyph: "\uE049", ascent: 7 }
+      - { x: 88, y: 84, w: 88, h: 29, glyph: "\uE04A", ascent: 7 }
+      - { x: 0, y: 112, w: 89, h: 24, glyph: "\uE04B", ascent: 7 }
+      - { x: 88, y: 112, w: 88, h: 24, glyph: "\uE04C", ascent: 7 }
     motion: {"intro":{"length":0.15,"delay":0.308,"loop":false,"pivot":[0.5,0.5],"tracks":{"y":[[0,12,"out"],[0.15,0,"linear"]],"alpha":[[0,0,"out"],[0.107,100,"linear"]]}}}
   - id: "sk_c2_sl"
     type: image
@@ -414,7 +426,7 @@ elements:
     w: 44
     h: 44
     scroll-group: "skill_map"
-    glyph: "\uE047"
+    glyph: "\uE04D"
     glyph-ascent: 7
     motion: {"intro":{"length":0.15,"delay":0.318,"loop":false,"pivot":[0.5,0.5],"tracks":{"y":[[0,12,"out"],[0.15,0,"linear"]],"alpha":[[0,0,"out"],[0.107,100,"linear"]]}}}
   - id: "sk_c2_ic"
@@ -469,12 +481,12 @@ elements:
     h: 26
     scroll-group: "skill_map"
     tiles:
-      - { x: 0, y: 0, w: 77, h: 26, glyph: "\uE048", ascent: 7 }
-      - { x: 76, y: 0, w: 76, h: 26, glyph: "\uE049", ascent: 7 }
+      - { x: 0, y: 0, w: 77, h: 26, glyph: "\uE04E", ascent: 7 }
+      - { x: 76, y: 0, w: 76, h: 26, glyph: "\uE04F", ascent: 7 }
     motion: {"intro":{"length":0.15,"delay":0.358,"loop":false,"pivot":[0.5,0.5],"tracks":{"y":[[0,12,"out"],[0.15,0,"linear"]],"alpha":[[0,0,"out"],[0.107,100,"linear"]]}},"hover":{"length":0.12,"state":{"scale":106}},"press":{"length":0.18,"delay":0,"loop":false,"pivot":[0.5,0.5],"tracks":{"scale":[[0,100,"out"],[0.06,90,"inout"],[0.18,100,"linear"]]}}}
     hover-tiles:
-      - { x: 0, y: 0, w: 77, h: 26, glyph: "\uE04A", ascent: 7 }
-      - { x: 76, y: 0, w: 76, h: 26, glyph: "\uE04B", ascent: 7 }
+      - { x: 0, y: 0, w: 77, h: 26, glyph: "\uE050", ascent: 7 }
+      - { x: 76, y: 0, w: 76, h: 26, glyph: "\uE051", ascent: 7 }
     label: "UNLOCK $1,500"
     label-color: "#ffffff"
     label-scale: 0.8
@@ -497,10 +509,16 @@ elements:
     h: 136
     scroll-group: "skill_map"
     tiles:
-      - { x: 0, y: 0, w: 89, h: 69, glyph: "\uE04C", ascent: 7 }
-      - { x: 88, y: 0, w: 88, h: 69, glyph: "\uE04D", ascent: 7 }
-      - { x: 0, y: 68, w: 89, h: 68, glyph: "\uE04E", ascent: 7 }
-      - { x: 88, y: 68, w: 88, h: 68, glyph: "\uE04F", ascent: 7 }
+      - { x: 0, y: 0, w: 89, h: 29, glyph: "\uE052", ascent: 7 }
+      - { x: 88, y: 0, w: 88, h: 29, glyph: "\uE053", ascent: 7 }
+      - { x: 0, y: 28, w: 89, h: 29, glyph: "\uE054", ascent: 7 }
+      - { x: 88, y: 28, w: 88, h: 29, glyph: "\uE055", ascent: 7 }
+      - { x: 0, y: 56, w: 89, h: 29, glyph: "\uE056", ascent: 7 }
+      - { x: 88, y: 56, w: 88, h: 29, glyph: "\uE057", ascent: 7 }
+      - { x: 0, y: 84, w: 89, h: 29, glyph: "\uE058", ascent: 7 }
+      - { x: 88, y: 84, w: 88, h: 29, glyph: "\uE059", ascent: 7 }
+      - { x: 0, y: 112, w: 89, h: 24, glyph: "\uE05A", ascent: 7 }
+      - { x: 88, y: 112, w: 88, h: 24, glyph: "\uE05B", ascent: 7 }
     motion: {"intro":{"length":0.15,"delay":0.368,"loop":false,"pivot":[0.5,0.5],"tracks":{"y":[[0,12,"out"],[0.15,0,"linear"]],"alpha":[[0,0,"out"],[0.107,100,"linear"]]}}}
   - id: "sk_c3_sl"
     type: image
@@ -510,7 +528,7 @@ elements:
     w: 44
     h: 44
     scroll-group: "skill_map"
-    glyph: "\uE050"
+    glyph: "\uE05C"
     glyph-ascent: 7
     motion: {"intro":{"length":0.15,"delay":0.378,"loop":false,"pivot":[0.5,0.5],"tracks":{"y":[[0,12,"out"],[0.15,0,"linear"]],"alpha":[[0,0,"out"],[0.107,100,"linear"]]}}}
   - id: "sk_c3_ic"
@@ -564,12 +582,12 @@ elements:
     h: 26
     scroll-group: "skill_map"
     tiles:
-      - { x: 0, y: 0, w: 77, h: 26, glyph: "\uE051", ascent: 7 }
-      - { x: 76, y: 0, w: 76, h: 26, glyph: "\uE052", ascent: 7 }
+      - { x: 0, y: 0, w: 77, h: 26, glyph: "\uE05D", ascent: 7 }
+      - { x: 76, y: 0, w: 76, h: 26, glyph: "\uE05E", ascent: 7 }
     motion: {"intro":{"length":0.15,"delay":0.418,"loop":false,"pivot":[0.5,0.5],"tracks":{"y":[[0,12,"out"],[0.15,0,"linear"]],"alpha":[[0,0,"out"],[0.107,100,"linear"]]}},"hover":{"length":0.12,"state":{"scale":106}},"press":{"length":0.18,"delay":0,"loop":false,"pivot":[0.5,0.5],"tracks":{"scale":[[0,100,"out"],[0.06,90,"inout"],[0.18,100,"linear"]]}}}
     hover-tiles:
-      - { x: 0, y: 0, w: 77, h: 26, glyph: "\uE053", ascent: 7 }
-      - { x: 76, y: 0, w: 76, h: 26, glyph: "\uE054", ascent: 7 }
+      - { x: 0, y: 0, w: 77, h: 26, glyph: "\uE05F", ascent: 7 }
+      - { x: 76, y: 0, w: 76, h: 26, glyph: "\uE060", ascent: 7 }
     label: "UNLOCK $5,000"
     label-color: "#ffffff"
     label-scale: 0.8
@@ -592,10 +610,16 @@ elements:
     h: 136
     scroll-group: "skill_map"
     tiles:
-      - { x: 0, y: 0, w: 89, h: 69, glyph: "\uE043", ascent: 7 }
-      - { x: 88, y: 0, w: 88, h: 69, glyph: "\uE044", ascent: 7 }
-      - { x: 0, y: 68, w: 89, h: 68, glyph: "\uE045", ascent: 7 }
-      - { x: 88, y: 68, w: 88, h: 68, glyph: "\uE046", ascent: 7 }
+      - { x: 0, y: 0, w: 89, h: 29, glyph: "\uE043", ascent: 7 }
+      - { x: 88, y: 0, w: 88, h: 29, glyph: "\uE044", ascent: 7 }
+      - { x: 0, y: 28, w: 89, h: 29, glyph: "\uE045", ascent: 7 }
+      - { x: 88, y: 28, w: 88, h: 29, glyph: "\uE046", ascent: 7 }
+      - { x: 0, y: 56, w: 89, h: 29, glyph: "\uE047", ascent: 7 }
+      - { x: 88, y: 56, w: 88, h: 29, glyph: "\uE048", ascent: 7 }
+      - { x: 0, y: 84, w: 89, h: 29, glyph: "\uE049", ascent: 7 }
+      - { x: 88, y: 84, w: 88, h: 29, glyph: "\uE04A", ascent: 7 }
+      - { x: 0, y: 112, w: 89, h: 24, glyph: "\uE04B", ascent: 7 }
+      - { x: 88, y: 112, w: 88, h: 24, glyph: "\uE04C", ascent: 7 }
     motion: {"intro":{"length":0.15,"delay":0.428,"loop":false,"pivot":[0.5,0.5],"tracks":{"y":[[0,12,"out"],[0.15,0,"linear"]],"alpha":[[0,0,"out"],[0.107,100,"linear"]]}}}
   - id: "sk_m1_sl"
     type: image
@@ -605,7 +629,7 @@ elements:
     w: 44
     h: 44
     scroll-group: "skill_map"
-    glyph: "\uE047"
+    glyph: "\uE04D"
     glyph-ascent: 7
     motion: {"intro":{"length":0.15,"delay":0.438,"loop":false,"pivot":[0.5,0.5],"tracks":{"y":[[0,12,"out"],[0.15,0,"linear"]],"alpha":[[0,0,"out"],[0.107,100,"linear"]]}}}
   - id: "sk_m1_ic"
@@ -659,12 +683,12 @@ elements:
     h: 26
     scroll-group: "skill_map"
     tiles:
-      - { x: 0, y: 0, w: 77, h: 26, glyph: "\uE048", ascent: 7 }
-      - { x: 76, y: 0, w: 76, h: 26, glyph: "\uE049", ascent: 7 }
+      - { x: 0, y: 0, w: 77, h: 26, glyph: "\uE04E", ascent: 7 }
+      - { x: 76, y: 0, w: 76, h: 26, glyph: "\uE04F", ascent: 7 }
     motion: {"intro":{"length":0.15,"delay":0.478,"loop":false,"pivot":[0.5,0.5],"tracks":{"y":[[0,12,"out"],[0.15,0,"linear"]],"alpha":[[0,0,"out"],[0.107,100,"linear"]]}},"hover":{"length":0.12,"state":{"scale":106}},"press":{"length":0.18,"delay":0,"loop":false,"pivot":[0.5,0.5],"tracks":{"scale":[[0,100,"out"],[0.06,90,"inout"],[0.18,100,"linear"]]}}}
     hover-tiles:
-      - { x: 0, y: 0, w: 77, h: 26, glyph: "\uE04A", ascent: 7 }
-      - { x: 76, y: 0, w: 76, h: 26, glyph: "\uE04B", ascent: 7 }
+      - { x: 0, y: 0, w: 77, h: 26, glyph: "\uE050", ascent: 7 }
+      - { x: 76, y: 0, w: 76, h: 26, glyph: "\uE051", ascent: 7 }
     label: "UNLOCK $500"
     label-color: "#ffffff"
     label-scale: 0.8
@@ -687,10 +711,16 @@ elements:
     h: 136
     scroll-group: "skill_map"
     tiles:
-      - { x: 0, y: 0, w: 89, h: 69, glyph: "\uE043", ascent: 7 }
-      - { x: 88, y: 0, w: 88, h: 69, glyph: "\uE044", ascent: 7 }
-      - { x: 0, y: 68, w: 89, h: 68, glyph: "\uE045", ascent: 7 }
-      - { x: 88, y: 68, w: 88, h: 68, glyph: "\uE046", ascent: 7 }
+      - { x: 0, y: 0, w: 89, h: 29, glyph: "\uE043", ascent: 7 }
+      - { x: 88, y: 0, w: 88, h: 29, glyph: "\uE044", ascent: 7 }
+      - { x: 0, y: 28, w: 89, h: 29, glyph: "\uE045", ascent: 7 }
+      - { x: 88, y: 28, w: 88, h: 29, glyph: "\uE046", ascent: 7 }
+      - { x: 0, y: 56, w: 89, h: 29, glyph: "\uE047", ascent: 7 }
+      - { x: 88, y: 56, w: 88, h: 29, glyph: "\uE048", ascent: 7 }
+      - { x: 0, y: 84, w: 89, h: 29, glyph: "\uE049", ascent: 7 }
+      - { x: 88, y: 84, w: 88, h: 29, glyph: "\uE04A", ascent: 7 }
+      - { x: 0, y: 112, w: 89, h: 24, glyph: "\uE04B", ascent: 7 }
+      - { x: 88, y: 112, w: 88, h: 24, glyph: "\uE04C", ascent: 7 }
     motion: {"intro":{"length":0.15,"delay":0.488,"loop":false,"pivot":[0.5,0.5],"tracks":{"y":[[0,12,"out"],[0.15,0,"linear"]],"alpha":[[0,0,"out"],[0.107,100,"linear"]]}}}
   - id: "sk_m2_sl"
     type: image
@@ -700,7 +730,7 @@ elements:
     w: 44
     h: 44
     scroll-group: "skill_map"
-    glyph: "\uE047"
+    glyph: "\uE04D"
     glyph-ascent: 7
     motion: {"intro":{"length":0.15,"delay":0.498,"loop":false,"pivot":[0.5,0.5],"tracks":{"y":[[0,12,"out"],[0.15,0,"linear"]],"alpha":[[0,0,"out"],[0.107,100,"linear"]]}}}
   - id: "sk_m2_ic"
@@ -755,12 +785,12 @@ elements:
     h: 26
     scroll-group: "skill_map"
     tiles:
-      - { x: 0, y: 0, w: 77, h: 26, glyph: "\uE048", ascent: 7 }
-      - { x: 76, y: 0, w: 76, h: 26, glyph: "\uE049", ascent: 7 }
+      - { x: 0, y: 0, w: 77, h: 26, glyph: "\uE04E", ascent: 7 }
+      - { x: 76, y: 0, w: 76, h: 26, glyph: "\uE04F", ascent: 7 }
     motion: {"intro":{"length":0.15,"delay":0.538,"loop":false,"pivot":[0.5,0.5],"tracks":{"y":[[0,12,"out"],[0.15,0,"linear"]],"alpha":[[0,0,"out"],[0.107,100,"linear"]]}},"hover":{"length":0.12,"state":{"scale":106}},"press":{"length":0.18,"delay":0,"loop":false,"pivot":[0.5,0.5],"tracks":{"scale":[[0,100,"out"],[0.06,90,"inout"],[0.18,100,"linear"]]}}}
     hover-tiles:
-      - { x: 0, y: 0, w: 77, h: 26, glyph: "\uE04A", ascent: 7 }
-      - { x: 76, y: 0, w: 76, h: 26, glyph: "\uE04B", ascent: 7 }
+      - { x: 0, y: 0, w: 77, h: 26, glyph: "\uE050", ascent: 7 }
+      - { x: 76, y: 0, w: 76, h: 26, glyph: "\uE051", ascent: 7 }
     label: "UNLOCK $1,500"
     label-color: "#ffffff"
     label-scale: 0.8
@@ -783,10 +813,16 @@ elements:
     h: 136
     scroll-group: "skill_map"
     tiles:
-      - { x: 0, y: 0, w: 89, h: 69, glyph: "\uE04C", ascent: 7 }
-      - { x: 88, y: 0, w: 88, h: 69, glyph: "\uE04D", ascent: 7 }
-      - { x: 0, y: 68, w: 89, h: 68, glyph: "\uE04E", ascent: 7 }
-      - { x: 88, y: 68, w: 88, h: 68, glyph: "\uE04F", ascent: 7 }
+      - { x: 0, y: 0, w: 89, h: 29, glyph: "\uE052", ascent: 7 }
+      - { x: 88, y: 0, w: 88, h: 29, glyph: "\uE053", ascent: 7 }
+      - { x: 0, y: 28, w: 89, h: 29, glyph: "\uE054", ascent: 7 }
+      - { x: 88, y: 28, w: 88, h: 29, glyph: "\uE055", ascent: 7 }
+      - { x: 0, y: 56, w: 89, h: 29, glyph: "\uE056", ascent: 7 }
+      - { x: 88, y: 56, w: 88, h: 29, glyph: "\uE057", ascent: 7 }
+      - { x: 0, y: 84, w: 89, h: 29, glyph: "\uE058", ascent: 7 }
+      - { x: 88, y: 84, w: 88, h: 29, glyph: "\uE059", ascent: 7 }
+      - { x: 0, y: 112, w: 89, h: 24, glyph: "\uE05A", ascent: 7 }
+      - { x: 88, y: 112, w: 88, h: 24, glyph: "\uE05B", ascent: 7 }
     motion: {"intro":{"length":0.15,"delay":0.548,"loop":false,"pivot":[0.5,0.5],"tracks":{"y":[[0,12,"out"],[0.15,0,"linear"]],"alpha":[[0,0,"out"],[0.107,100,"linear"]]}}}
   - id: "sk_m3_sl"
     type: image
@@ -796,7 +832,7 @@ elements:
     w: 44
     h: 44
     scroll-group: "skill_map"
-    glyph: "\uE050"
+    glyph: "\uE05C"
     glyph-ascent: 7
     motion: {"intro":{"length":0.15,"delay":0.558,"loop":false,"pivot":[0.5,0.5],"tracks":{"y":[[0,12,"out"],[0.15,0,"linear"]],"alpha":[[0,0,"out"],[0.107,100,"linear"]]}}}
   - id: "sk_m3_ic"
@@ -850,12 +886,12 @@ elements:
     h: 26
     scroll-group: "skill_map"
     tiles:
-      - { x: 0, y: 0, w: 77, h: 26, glyph: "\uE051", ascent: 7 }
-      - { x: 76, y: 0, w: 76, h: 26, glyph: "\uE052", ascent: 7 }
+      - { x: 0, y: 0, w: 77, h: 26, glyph: "\uE05D", ascent: 7 }
+      - { x: 76, y: 0, w: 76, h: 26, glyph: "\uE05E", ascent: 7 }
     motion: {"intro":{"length":0.15,"delay":0.598,"loop":false,"pivot":[0.5,0.5],"tracks":{"y":[[0,12,"out"],[0.15,0,"linear"]],"alpha":[[0,0,"out"],[0.107,100,"linear"]]}},"hover":{"length":0.12,"state":{"scale":106}},"press":{"length":0.18,"delay":0,"loop":false,"pivot":[0.5,0.5],"tracks":{"scale":[[0,100,"out"],[0.06,90,"inout"],[0.18,100,"linear"]]}}}
     hover-tiles:
-      - { x: 0, y: 0, w: 77, h: 26, glyph: "\uE053", ascent: 7 }
-      - { x: 76, y: 0, w: 76, h: 26, glyph: "\uE054", ascent: 7 }
+      - { x: 0, y: 0, w: 77, h: 26, glyph: "\uE05F", ascent: 7 }
+      - { x: 76, y: 0, w: 76, h: 26, glyph: "\uE060", ascent: 7 }
     label: "UNLOCK $5,000"
     label-color: "#ffffff"
     label-scale: 0.8
@@ -878,10 +914,16 @@ elements:
     h: 136
     scroll-group: "skill_map"
     tiles:
-      - { x: 0, y: 0, w: 89, h: 69, glyph: "\uE043", ascent: 7 }
-      - { x: 88, y: 0, w: 88, h: 69, glyph: "\uE044", ascent: 7 }
-      - { x: 0, y: 68, w: 89, h: 68, glyph: "\uE045", ascent: 7 }
-      - { x: 88, y: 68, w: 88, h: 68, glyph: "\uE046", ascent: 7 }
+      - { x: 0, y: 0, w: 89, h: 29, glyph: "\uE043", ascent: 7 }
+      - { x: 88, y: 0, w: 88, h: 29, glyph: "\uE044", ascent: 7 }
+      - { x: 0, y: 28, w: 89, h: 29, glyph: "\uE045", ascent: 7 }
+      - { x: 88, y: 28, w: 88, h: 29, glyph: "\uE046", ascent: 7 }
+      - { x: 0, y: 56, w: 89, h: 29, glyph: "\uE047", ascent: 7 }
+      - { x: 88, y: 56, w: 88, h: 29, glyph: "\uE048", ascent: 7 }
+      - { x: 0, y: 84, w: 89, h: 29, glyph: "\uE049", ascent: 7 }
+      - { x: 88, y: 84, w: 88, h: 29, glyph: "\uE04A", ascent: 7 }
+      - { x: 0, y: 112, w: 89, h: 24, glyph: "\uE04B", ascent: 7 }
+      - { x: 88, y: 112, w: 88, h: 24, glyph: "\uE04C", ascent: 7 }
     motion: {"intro":{"length":0.15,"delay":0.608,"loop":false,"pivot":[0.5,0.5],"tracks":{"y":[[0,12,"out"],[0.15,0,"linear"]],"alpha":[[0,0,"out"],[0.107,100,"linear"]]}}}
   - id: "sk_a1_sl"
     type: image
@@ -891,7 +933,7 @@ elements:
     w: 44
     h: 44
     scroll-group: "skill_map"
-    glyph: "\uE047"
+    glyph: "\uE04D"
     glyph-ascent: 7
     motion: {"intro":{"length":0.15,"delay":0.618,"loop":false,"pivot":[0.5,0.5],"tracks":{"y":[[0,12,"out"],[0.15,0,"linear"]],"alpha":[[0,0,"out"],[0.107,100,"linear"]]}}}
   - id: "sk_a1_ic"
@@ -946,12 +988,12 @@ elements:
     h: 26
     scroll-group: "skill_map"
     tiles:
-      - { x: 0, y: 0, w: 77, h: 26, glyph: "\uE048", ascent: 7 }
-      - { x: 76, y: 0, w: 76, h: 26, glyph: "\uE049", ascent: 7 }
+      - { x: 0, y: 0, w: 77, h: 26, glyph: "\uE04E", ascent: 7 }
+      - { x: 76, y: 0, w: 76, h: 26, glyph: "\uE04F", ascent: 7 }
     motion: {"intro":{"length":0.15,"delay":0.658,"loop":false,"pivot":[0.5,0.5],"tracks":{"y":[[0,12,"out"],[0.15,0,"linear"]],"alpha":[[0,0,"out"],[0.107,100,"linear"]]}},"hover":{"length":0.12,"state":{"scale":106}},"press":{"length":0.18,"delay":0,"loop":false,"pivot":[0.5,0.5],"tracks":{"scale":[[0,100,"out"],[0.06,90,"inout"],[0.18,100,"linear"]]}}}
     hover-tiles:
-      - { x: 0, y: 0, w: 77, h: 26, glyph: "\uE04A", ascent: 7 }
-      - { x: 76, y: 0, w: 76, h: 26, glyph: "\uE04B", ascent: 7 }
+      - { x: 0, y: 0, w: 77, h: 26, glyph: "\uE050", ascent: 7 }
+      - { x: 76, y: 0, w: 76, h: 26, glyph: "\uE051", ascent: 7 }
     label: "UNLOCK $500"
     label-color: "#ffffff"
     label-scale: 0.8
@@ -974,10 +1016,16 @@ elements:
     h: 136
     scroll-group: "skill_map"
     tiles:
-      - { x: 0, y: 0, w: 89, h: 69, glyph: "\uE043", ascent: 7 }
-      - { x: 88, y: 0, w: 88, h: 69, glyph: "\uE044", ascent: 7 }
-      - { x: 0, y: 68, w: 89, h: 68, glyph: "\uE045", ascent: 7 }
-      - { x: 88, y: 68, w: 88, h: 68, glyph: "\uE046", ascent: 7 }
+      - { x: 0, y: 0, w: 89, h: 29, glyph: "\uE043", ascent: 7 }
+      - { x: 88, y: 0, w: 88, h: 29, glyph: "\uE044", ascent: 7 }
+      - { x: 0, y: 28, w: 89, h: 29, glyph: "\uE045", ascent: 7 }
+      - { x: 88, y: 28, w: 88, h: 29, glyph: "\uE046", ascent: 7 }
+      - { x: 0, y: 56, w: 89, h: 29, glyph: "\uE047", ascent: 7 }
+      - { x: 88, y: 56, w: 88, h: 29, glyph: "\uE048", ascent: 7 }
+      - { x: 0, y: 84, w: 89, h: 29, glyph: "\uE049", ascent: 7 }
+      - { x: 88, y: 84, w: 88, h: 29, glyph: "\uE04A", ascent: 7 }
+      - { x: 0, y: 112, w: 89, h: 24, glyph: "\uE04B", ascent: 7 }
+      - { x: 88, y: 112, w: 88, h: 24, glyph: "\uE04C", ascent: 7 }
     motion: {"intro":{"length":0.15,"delay":0.668,"loop":false,"pivot":[0.5,0.5],"tracks":{"y":[[0,12,"out"],[0.15,0,"linear"]],"alpha":[[0,0,"out"],[0.107,100,"linear"]]}}}
   - id: "sk_a2_sl"
     type: image
@@ -987,7 +1035,7 @@ elements:
     w: 44
     h: 44
     scroll-group: "skill_map"
-    glyph: "\uE047"
+    glyph: "\uE04D"
     glyph-ascent: 7
     motion: {"intro":{"length":0.15,"delay":0.678,"loop":false,"pivot":[0.5,0.5],"tracks":{"y":[[0,12,"out"],[0.15,0,"linear"]],"alpha":[[0,0,"out"],[0.107,100,"linear"]]}}}
   - id: "sk_a2_ic"
@@ -1041,12 +1089,12 @@ elements:
     h: 26
     scroll-group: "skill_map"
     tiles:
-      - { x: 0, y: 0, w: 77, h: 26, glyph: "\uE048", ascent: 7 }
-      - { x: 76, y: 0, w: 76, h: 26, glyph: "\uE049", ascent: 7 }
+      - { x: 0, y: 0, w: 77, h: 26, glyph: "\uE04E", ascent: 7 }
+      - { x: 76, y: 0, w: 76, h: 26, glyph: "\uE04F", ascent: 7 }
     motion: {"intro":{"length":0.15,"delay":0.718,"loop":false,"pivot":[0.5,0.5],"tracks":{"y":[[0,12,"out"],[0.15,0,"linear"]],"alpha":[[0,0,"out"],[0.107,100,"linear"]]}},"hover":{"length":0.12,"state":{"scale":106}},"press":{"length":0.18,"delay":0,"loop":false,"pivot":[0.5,0.5],"tracks":{"scale":[[0,100,"out"],[0.06,90,"inout"],[0.18,100,"linear"]]}}}
     hover-tiles:
-      - { x: 0, y: 0, w: 77, h: 26, glyph: "\uE04A", ascent: 7 }
-      - { x: 76, y: 0, w: 76, h: 26, glyph: "\uE04B", ascent: 7 }
+      - { x: 0, y: 0, w: 77, h: 26, glyph: "\uE050", ascent: 7 }
+      - { x: 76, y: 0, w: 76, h: 26, glyph: "\uE051", ascent: 7 }
     label: "UNLOCK $1,500"
     label-color: "#ffffff"
     label-scale: 0.8
@@ -1069,10 +1117,16 @@ elements:
     h: 136
     scroll-group: "skill_map"
     tiles:
-      - { x: 0, y: 0, w: 89, h: 69, glyph: "\uE04C", ascent: 7 }
-      - { x: 88, y: 0, w: 88, h: 69, glyph: "\uE04D", ascent: 7 }
-      - { x: 0, y: 68, w: 89, h: 68, glyph: "\uE04E", ascent: 7 }
-      - { x: 88, y: 68, w: 88, h: 68, glyph: "\uE04F", ascent: 7 }
+      - { x: 0, y: 0, w: 89, h: 29, glyph: "\uE052", ascent: 7 }
+      - { x: 88, y: 0, w: 88, h: 29, glyph: "\uE053", ascent: 7 }
+      - { x: 0, y: 28, w: 89, h: 29, glyph: "\uE054", ascent: 7 }
+      - { x: 88, y: 28, w: 88, h: 29, glyph: "\uE055", ascent: 7 }
+      - { x: 0, y: 56, w: 89, h: 29, glyph: "\uE056", ascent: 7 }
+      - { x: 88, y: 56, w: 88, h: 29, glyph: "\uE057", ascent: 7 }
+      - { x: 0, y: 84, w: 89, h: 29, glyph: "\uE058", ascent: 7 }
+      - { x: 88, y: 84, w: 88, h: 29, glyph: "\uE059", ascent: 7 }
+      - { x: 0, y: 112, w: 89, h: 24, glyph: "\uE05A", ascent: 7 }
+      - { x: 88, y: 112, w: 88, h: 24, glyph: "\uE05B", ascent: 7 }
     motion: {"intro":{"length":0.15,"delay":0.728,"loop":false,"pivot":[0.5,0.5],"tracks":{"y":[[0,12,"out"],[0.15,0,"linear"]],"alpha":[[0,0,"out"],[0.107,100,"linear"]]}}}
   - id: "sk_a3_sl"
     type: image
@@ -1082,7 +1136,7 @@ elements:
     w: 44
     h: 44
     scroll-group: "skill_map"
-    glyph: "\uE050"
+    glyph: "\uE05C"
     glyph-ascent: 7
     motion: {"intro":{"length":0.15,"delay":0.738,"loop":false,"pivot":[0.5,0.5],"tracks":{"y":[[0,12,"out"],[0.15,0,"linear"]],"alpha":[[0,0,"out"],[0.107,100,"linear"]]}}}
   - id: "sk_a3_ic"
@@ -1136,12 +1190,12 @@ elements:
     h: 26
     scroll-group: "skill_map"
     tiles:
-      - { x: 0, y: 0, w: 77, h: 26, glyph: "\uE051", ascent: 7 }
-      - { x: 76, y: 0, w: 76, h: 26, glyph: "\uE052", ascent: 7 }
+      - { x: 0, y: 0, w: 77, h: 26, glyph: "\uE05D", ascent: 7 }
+      - { x: 76, y: 0, w: 76, h: 26, glyph: "\uE05E", ascent: 7 }
     motion: {"intro":{"length":0.15,"delay":0.778,"loop":false,"pivot":[0.5,0.5],"tracks":{"y":[[0,12,"out"],[0.15,0,"linear"]],"alpha":[[0,0,"out"],[0.107,100,"linear"]]}},"hover":{"length":0.12,"state":{"scale":106}},"press":{"length":0.18,"delay":0,"loop":false,"pivot":[0.5,0.5],"tracks":{"scale":[[0,100,"out"],[0.06,90,"inout"],[0.18,100,"linear"]]}}}
     hover-tiles:
-      - { x: 0, y: 0, w: 77, h: 26, glyph: "\uE053", ascent: 7 }
-      - { x: 76, y: 0, w: 76, h: 26, glyph: "\uE054", ascent: 7 }
+      - { x: 0, y: 0, w: 77, h: 26, glyph: "\uE05F", ascent: 7 }
+      - { x: 76, y: 0, w: 76, h: 26, glyph: "\uE060", ascent: 7 }
     label: "UNLOCK $5,000"
     label-color: "#ffffff"
     label-scale: 0.8
@@ -1164,10 +1218,16 @@ elements:
     h: 136
     scroll-group: "skill_map"
     tiles:
-      - { x: 0, y: 0, w: 89, h: 69, glyph: "\uE043", ascent: 7 }
-      - { x: 88, y: 0, w: 88, h: 69, glyph: "\uE044", ascent: 7 }
-      - { x: 0, y: 68, w: 89, h: 68, glyph: "\uE045", ascent: 7 }
-      - { x: 88, y: 68, w: 88, h: 68, glyph: "\uE046", ascent: 7 }
+      - { x: 0, y: 0, w: 89, h: 29, glyph: "\uE043", ascent: 7 }
+      - { x: 88, y: 0, w: 88, h: 29, glyph: "\uE044", ascent: 7 }
+      - { x: 0, y: 28, w: 89, h: 29, glyph: "\uE045", ascent: 7 }
+      - { x: 88, y: 28, w: 88, h: 29, glyph: "\uE046", ascent: 7 }
+      - { x: 0, y: 56, w: 89, h: 29, glyph: "\uE047", ascent: 7 }
+      - { x: 88, y: 56, w: 88, h: 29, glyph: "\uE048", ascent: 7 }
+      - { x: 0, y: 84, w: 89, h: 29, glyph: "\uE049", ascent: 7 }
+      - { x: 88, y: 84, w: 88, h: 29, glyph: "\uE04A", ascent: 7 }
+      - { x: 0, y: 112, w: 89, h: 24, glyph: "\uE04B", ascent: 7 }
+      - { x: 88, y: 112, w: 88, h: 24, glyph: "\uE04C", ascent: 7 }
     motion: {"intro":{"length":0.15,"delay":0.788,"loop":false,"pivot":[0.5,0.5],"tracks":{"y":[[0,12,"out"],[0.15,0,"linear"]],"alpha":[[0,0,"out"],[0.107,100,"linear"]]}}}
   - id: "sk_g1_sl"
     type: image
@@ -1177,7 +1237,7 @@ elements:
     w: 44
     h: 44
     scroll-group: "skill_map"
-    glyph: "\uE047"
+    glyph: "\uE04D"
     glyph-ascent: 7
     motion: {"intro":{"length":0.15,"delay":0.798,"loop":false,"pivot":[0.5,0.5],"tracks":{"y":[[0,12,"out"],[0.15,0,"linear"]],"alpha":[[0,0,"out"],[0.107,100,"linear"]]}}}
   - id: "sk_g1_ic"
@@ -1231,12 +1291,12 @@ elements:
     h: 26
     scroll-group: "skill_map"
     tiles:
-      - { x: 0, y: 0, w: 77, h: 26, glyph: "\uE048", ascent: 7 }
-      - { x: 76, y: 0, w: 76, h: 26, glyph: "\uE049", ascent: 7 }
+      - { x: 0, y: 0, w: 77, h: 26, glyph: "\uE04E", ascent: 7 }
+      - { x: 76, y: 0, w: 76, h: 26, glyph: "\uE04F", ascent: 7 }
     motion: {"intro":{"length":0.15,"delay":0.838,"loop":false,"pivot":[0.5,0.5],"tracks":{"y":[[0,12,"out"],[0.15,0,"linear"]],"alpha":[[0,0,"out"],[0.107,100,"linear"]]}},"hover":{"length":0.12,"state":{"scale":106}},"press":{"length":0.18,"delay":0,"loop":false,"pivot":[0.5,0.5],"tracks":{"scale":[[0,100,"out"],[0.06,90,"inout"],[0.18,100,"linear"]]}}}
     hover-tiles:
-      - { x: 0, y: 0, w: 77, h: 26, glyph: "\uE04A", ascent: 7 }
-      - { x: 76, y: 0, w: 76, h: 26, glyph: "\uE04B", ascent: 7 }
+      - { x: 0, y: 0, w: 77, h: 26, glyph: "\uE050", ascent: 7 }
+      - { x: 76, y: 0, w: 76, h: 26, glyph: "\uE051", ascent: 7 }
     label: "UNLOCK $500"
     label-color: "#ffffff"
     label-scale: 0.8
@@ -1259,10 +1319,16 @@ elements:
     h: 136
     scroll-group: "skill_map"
     tiles:
-      - { x: 0, y: 0, w: 89, h: 69, glyph: "\uE043", ascent: 7 }
-      - { x: 88, y: 0, w: 88, h: 69, glyph: "\uE044", ascent: 7 }
-      - { x: 0, y: 68, w: 89, h: 68, glyph: "\uE045", ascent: 7 }
-      - { x: 88, y: 68, w: 88, h: 68, glyph: "\uE046", ascent: 7 }
+      - { x: 0, y: 0, w: 89, h: 29, glyph: "\uE043", ascent: 7 }
+      - { x: 88, y: 0, w: 88, h: 29, glyph: "\uE044", ascent: 7 }
+      - { x: 0, y: 28, w: 89, h: 29, glyph: "\uE045", ascent: 7 }
+      - { x: 88, y: 28, w: 88, h: 29, glyph: "\uE046", ascent: 7 }
+      - { x: 0, y: 56, w: 89, h: 29, glyph: "\uE047", ascent: 7 }
+      - { x: 88, y: 56, w: 88, h: 29, glyph: "\uE048", ascent: 7 }
+      - { x: 0, y: 84, w: 89, h: 29, glyph: "\uE049", ascent: 7 }
+      - { x: 88, y: 84, w: 88, h: 29, glyph: "\uE04A", ascent: 7 }
+      - { x: 0, y: 112, w: 89, h: 24, glyph: "\uE04B", ascent: 7 }
+      - { x: 88, y: 112, w: 88, h: 24, glyph: "\uE04C", ascent: 7 }
     motion: {"intro":{"length":0.15,"delay":0.848,"loop":false,"pivot":[0.5,0.5],"tracks":{"y":[[0,12,"out"],[0.15,0,"linear"]],"alpha":[[0,0,"out"],[0.107,100,"linear"]]}}}
   - id: "sk_g2_sl"
     type: image
@@ -1272,7 +1338,7 @@ elements:
     w: 44
     h: 44
     scroll-group: "skill_map"
-    glyph: "\uE047"
+    glyph: "\uE04D"
     glyph-ascent: 7
     motion: {"intro":{"length":0.15,"delay":0.858,"loop":false,"pivot":[0.5,0.5],"tracks":{"y":[[0,12,"out"],[0.15,0,"linear"]],"alpha":[[0,0,"out"],[0.107,100,"linear"]]}}}
   - id: "sk_g2_ic"
@@ -1327,12 +1393,12 @@ elements:
     h: 26
     scroll-group: "skill_map"
     tiles:
-      - { x: 0, y: 0, w: 77, h: 26, glyph: "\uE048", ascent: 7 }
-      - { x: 76, y: 0, w: 76, h: 26, glyph: "\uE049", ascent: 7 }
+      - { x: 0, y: 0, w: 77, h: 26, glyph: "\uE04E", ascent: 7 }
+      - { x: 76, y: 0, w: 76, h: 26, glyph: "\uE04F", ascent: 7 }
     motion: {"intro":{"length":0.15,"delay":0.898,"loop":false,"pivot":[0.5,0.5],"tracks":{"y":[[0,12,"out"],[0.15,0,"linear"]],"alpha":[[0,0,"out"],[0.107,100,"linear"]]}},"hover":{"length":0.12,"state":{"scale":106}},"press":{"length":0.18,"delay":0,"loop":false,"pivot":[0.5,0.5],"tracks":{"scale":[[0,100,"out"],[0.06,90,"inout"],[0.18,100,"linear"]]}}}
     hover-tiles:
-      - { x: 0, y: 0, w: 77, h: 26, glyph: "\uE04A", ascent: 7 }
-      - { x: 76, y: 0, w: 76, h: 26, glyph: "\uE04B", ascent: 7 }
+      - { x: 0, y: 0, w: 77, h: 26, glyph: "\uE050", ascent: 7 }
+      - { x: 76, y: 0, w: 76, h: 26, glyph: "\uE051", ascent: 7 }
     label: "UNLOCK $1,500"
     label-color: "#ffffff"
     label-scale: 0.8
@@ -1355,10 +1421,16 @@ elements:
     h: 136
     scroll-group: "skill_map"
     tiles:
-      - { x: 0, y: 0, w: 89, h: 69, glyph: "\uE04C", ascent: 7 }
-      - { x: 88, y: 0, w: 88, h: 69, glyph: "\uE04D", ascent: 7 }
-      - { x: 0, y: 68, w: 89, h: 68, glyph: "\uE04E", ascent: 7 }
-      - { x: 88, y: 68, w: 88, h: 68, glyph: "\uE04F", ascent: 7 }
+      - { x: 0, y: 0, w: 89, h: 29, glyph: "\uE052", ascent: 7 }
+      - { x: 88, y: 0, w: 88, h: 29, glyph: "\uE053", ascent: 7 }
+      - { x: 0, y: 28, w: 89, h: 29, glyph: "\uE054", ascent: 7 }
+      - { x: 88, y: 28, w: 88, h: 29, glyph: "\uE055", ascent: 7 }
+      - { x: 0, y: 56, w: 89, h: 29, glyph: "\uE056", ascent: 7 }
+      - { x: 88, y: 56, w: 88, h: 29, glyph: "\uE057", ascent: 7 }
+      - { x: 0, y: 84, w: 89, h: 29, glyph: "\uE058", ascent: 7 }
+      - { x: 88, y: 84, w: 88, h: 29, glyph: "\uE059", ascent: 7 }
+      - { x: 0, y: 112, w: 89, h: 24, glyph: "\uE05A", ascent: 7 }
+      - { x: 88, y: 112, w: 88, h: 24, glyph: "\uE05B", ascent: 7 }
     motion: {"intro":{"length":0.15,"delay":0.908,"loop":false,"pivot":[0.5,0.5],"tracks":{"y":[[0,12,"out"],[0.15,0,"linear"]],"alpha":[[0,0,"out"],[0.107,100,"linear"]]}}}
   - id: "sk_g3_sl"
     type: image
@@ -1368,7 +1440,7 @@ elements:
     w: 44
     h: 44
     scroll-group: "skill_map"
-    glyph: "\uE050"
+    glyph: "\uE05C"
     glyph-ascent: 7
     motion: {"intro":{"length":0.15,"delay":0.918,"loop":false,"pivot":[0.5,0.5],"tracks":{"y":[[0,12,"out"],[0.15,0,"linear"]],"alpha":[[0,0,"out"],[0.107,100,"linear"]]}}}
   - id: "sk_g3_ic"
@@ -1422,12 +1494,12 @@ elements:
     h: 26
     scroll-group: "skill_map"
     tiles:
-      - { x: 0, y: 0, w: 77, h: 26, glyph: "\uE051", ascent: 7 }
-      - { x: 76, y: 0, w: 76, h: 26, glyph: "\uE052", ascent: 7 }
+      - { x: 0, y: 0, w: 77, h: 26, glyph: "\uE05D", ascent: 7 }
+      - { x: 76, y: 0, w: 76, h: 26, glyph: "\uE05E", ascent: 7 }
     motion: {"intro":{"length":0.15,"delay":0.958,"loop":false,"pivot":[0.5,0.5],"tracks":{"y":[[0,12,"out"],[0.15,0,"linear"]],"alpha":[[0,0,"out"],[0.107,100,"linear"]]}},"hover":{"length":0.12,"state":{"scale":106}},"press":{"length":0.18,"delay":0,"loop":false,"pivot":[0.5,0.5],"tracks":{"scale":[[0,100,"out"],[0.06,90,"inout"],[0.18,100,"linear"]]}}}
     hover-tiles:
-      - { x: 0, y: 0, w: 77, h: 26, glyph: "\uE053", ascent: 7 }
-      - { x: 76, y: 0, w: 76, h: 26, glyph: "\uE054", ascent: 7 }
+      - { x: 0, y: 0, w: 77, h: 26, glyph: "\uE05F", ascent: 7 }
+      - { x: 76, y: 0, w: 76, h: 26, glyph: "\uE060", ascent: 7 }
     label: "UNLOCK $5,000"
     label-color: "#ffffff"
     label-scale: 0.8
@@ -1461,10 +1533,10 @@ elements:
     y: 108
     w: 28
     h: 24
-    glyph: "\uE055"
+    glyph: "\uE061"
     glyph-ascent: 7
     motion: {"intro":{"length":0.15,"delay":0.978,"loop":false,"pivot":[0.5,0.5],"tracks":{"y":[[0,12,"out"],[0.15,0,"linear"]],"alpha":[[0,0,"out"],[0.107,100,"linear"]]}},"hover":{"length":0.12,"state":{"scale":106}},"press":{"length":0.18,"delay":0,"loop":false,"pivot":[0.5,0.5],"tracks":{"scale":[[0,100,"out"],[0.06,90,"inout"],[0.18,100,"linear"]]}}}
-    hover-glyph: "\uE056"
+    hover-glyph: "\uE062"
     hover-glyph-ascent: 7
     label: "↑"
     label-color: "#ffffff"
@@ -1484,10 +1556,10 @@ elements:
     y: 136
     w: 26
     h: 24
-    glyph: "\uE057"
+    glyph: "\uE063"
     glyph-ascent: 7
     motion: {"intro":{"length":0.15,"delay":0.988,"loop":false,"pivot":[0.5,0.5],"tracks":{"y":[[0,12,"out"],[0.15,0,"linear"]],"alpha":[[0,0,"out"],[0.107,100,"linear"]]}},"hover":{"length":0.12,"state":{"scale":106}},"press":{"length":0.18,"delay":0,"loop":false,"pivot":[0.5,0.5],"tracks":{"scale":[[0,100,"out"],[0.06,90,"inout"],[0.18,100,"linear"]]}}}
-    hover-glyph: "\uE058"
+    hover-glyph: "\uE064"
     hover-glyph-ascent: 7
     label: "←"
     label-color: "#ffffff"
@@ -1507,10 +1579,10 @@ elements:
     y: 136
     w: 26
     h: 24
-    glyph: "\uE057"
+    glyph: "\uE063"
     glyph-ascent: 7
     motion: {"intro":{"length":0.15,"delay":0.998,"loop":false,"pivot":[0.5,0.5],"tracks":{"y":[[0,12,"out"],[0.15,0,"linear"]],"alpha":[[0,0,"out"],[0.107,100,"linear"]]}},"hover":{"length":0.12,"state":{"scale":106}},"press":{"length":0.18,"delay":0,"loop":false,"pivot":[0.5,0.5],"tracks":{"scale":[[0,100,"out"],[0.06,90,"inout"],[0.18,100,"linear"]]}}}
-    hover-glyph: "\uE058"
+    hover-glyph: "\uE064"
     hover-glyph-ascent: 7
     label: "→"
     label-color: "#ffffff"
@@ -1530,10 +1602,10 @@ elements:
     y: 164
     w: 28
     h: 24
-    glyph: "\uE055"
+    glyph: "\uE061"
     glyph-ascent: 7
     motion: {"intro":{"length":0.15,"delay":1.008,"loop":false,"pivot":[0.5,0.5],"tracks":{"y":[[0,12,"out"],[0.15,0,"linear"]],"alpha":[[0,0,"out"],[0.107,100,"linear"]]}},"hover":{"length":0.12,"state":{"scale":106}},"press":{"length":0.18,"delay":0,"loop":false,"pivot":[0.5,0.5],"tracks":{"scale":[[0,100,"out"],[0.06,90,"inout"],[0.18,100,"linear"]]}}}
-    hover-glyph: "\uE056"
+    hover-glyph: "\uE062"
     hover-glyph-ascent: 7
     label: "↓"
     label-color: "#ffffff"
@@ -1553,10 +1625,10 @@ elements:
     y: 200
     w: 68
     h: 24
-    glyph: "\uE059"
+    glyph: "\uE065"
     glyph-ascent: 7
     motion: {"intro":{"length":0.15,"delay":1.018,"loop":false,"pivot":[0.5,0.5],"tracks":{"y":[[0,12,"out"],[0.15,0,"linear"]],"alpha":[[0,0,"out"],[0.107,100,"linear"]]}},"hover":{"length":0.12,"state":{"scale":106}},"press":{"length":0.18,"delay":0,"loop":false,"pivot":[0.5,0.5],"tracks":{"scale":[[0,100,"out"],[0.06,90,"inout"],[0.18,100,"linear"]]}}}
-    hover-glyph: "\uE05A"
+    hover-glyph: "\uE066"
     hover-glyph-ascent: 7
     label: "RESET"
     label-color: "#ffffff"

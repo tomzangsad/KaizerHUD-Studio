@@ -197,6 +197,72 @@ public final class BedrockGeometryBuilder {
         return new BuiltGeometry(root, displayObj, cubes.size());
     }
 
+    /**
+     * Worn 3D armor: the cubes hang from the bones of Bedrock's own player armor, so they move with the player
+     * (same as {@code j2b/geometry.rs::build_armor3d_geometry}). The parts have their front at +Z, Bedrock's player at
+     * -Z: every part gets a bone of its own that turns it around.
+     */
+    static BuiltGeometry buildArmor3dGeometry(String geoIdentifier, List<Armor3d.Part> parts, TextureStitcher.StitchedAtlas atlas) {
+        JsonArray bones = new JsonArray();
+        bones.add(bone("waist", null, vec3(0.0, 12.0, 0.0), null));
+        for (Armor3d.Bone b : new Armor3d.Bone[]{Armor3d.Bone.BODY, Armor3d.Bone.HEAD, Armor3d.Bone.RIGHT_ARM,
+                Armor3d.Bone.LEFT_ARM, Armor3d.Bone.RIGHT_LEG, Armor3d.Bone.LEFT_LEG}) {
+            bones.add(bone(b.bedrock, b == Armor3d.Bone.BODY ? "waist" : "body", vec3(b.pivotX, b.pivotY, 0.0), null));
+        }
+        int count = 0;
+        for (int i = 0; i < parts.size(); i++) {
+            Armor3d.Part part = parts.get(i);
+            JsonArray cubes = buildCubes(part.elements(), part.textures(), atlas, true);
+            if (cubes.isEmpty()) continue;
+            count += cubes.size();
+            double[] at = {part.anchor()[0], part.anchor()[1], -part.anchor()[2]};
+            for (JsonElement ce : cubes) {
+                JsonObject c = ce.getAsJsonObject();
+                for (String k : new String[]{"origin", "pivot"}) {
+                    if (!c.has(k)) continue;
+                    double[] v = readVec3(c.getAsJsonArray(k), 0, 0, 0);
+                    c.add(k, vec3(round4(v[0] + at[0]), round4(v[1] + at[1] - 8.0), round4(v[2] + at[2])));
+                }
+            }
+            JsonArray pivot = vec3(round4(at[0]), round4(at[1]), round4(at[2]));
+            String parent = part.bone().bedrock;
+            double[] r = part.rotation();
+            if (Math.abs(r[0]) > 1e-4 || Math.abs(r[1]) > 1e-4 || Math.abs(r[2]) > 1e-4) {
+                bones.add(bone("kz_a" + i + "_r", parent, pivot, vec3(round4(r[0]), round4(-r[1]), round4(-r[2]))));
+                parent = "kz_a" + i + "_r";
+            }
+            JsonObject b = bone("kz_a" + i, parent, pivot.deepCopy(), vec3(0.0, 180.0, 0.0));
+            b.add("cubes", cubes);
+            bones.add(b);
+        }
+
+        JsonObject desc = new JsonObject();
+        desc.addProperty("identifier", geoIdentifier);
+        desc.addProperty("texture_width", atlas.width());
+        desc.addProperty("texture_height", atlas.height());
+        desc.addProperty("visible_bounds_width", 4.0);
+        desc.addProperty("visible_bounds_height", 4.0);
+        desc.add("visible_bounds_offset", vec3(0.0, 1.0, 0.0));
+        JsonObject geo = new JsonObject();
+        geo.add("description", desc);
+        geo.add("bones", bones);
+        JsonArray geoArr = new JsonArray();
+        geoArr.add(geo);
+        JsonObject root = new JsonObject();
+        root.addProperty("format_version", "1.21.0");
+        root.add("minecraft:geometry", geoArr);
+        return new BuiltGeometry(root, null, count);
+    }
+
+    private static JsonObject bone(String name, String parent, JsonArray pivot, JsonArray rotation) {
+        JsonObject b = new JsonObject();
+        b.addProperty("name", name);
+        if (parent != null) b.addProperty("parent", parent);
+        b.add("pivot", pivot);
+        if (rotation != null) b.add("rotation", rotation);
+        return b;
+    }
+
     /** Builds a Bedrock custom block geometry (single centered bone with per-face {@code material_instance} support). */
     public static BuiltGeometry buildBlockGeometryMultiMat(
             String geoIdentifier,
@@ -585,6 +651,12 @@ public final class BedrockGeometryBuilder {
         return (cur == null || cur.startsWith("#")) ? null : cur;
     }
 
+    /** UV of a face, the game's own default when the model gives none */
+    static double[] faceUv(String dir, JsonObject face, double[] from, double[] to) {
+        return face.has("uv") && face.get("uv").isJsonArray()
+                ? readVec4(face.getAsJsonArray("uv")) : defaultFaceUv(dir.toLowerCase(Locale.ROOT), from, to);
+    }
+
     private static double[] defaultFaceUv(String dir, double[] f, double[] t) {
         return switch (dir) {
             case "north" -> new double[]{16 - t[0], 16 - t[1], 16 - f[0], 16 - f[1]};
@@ -597,7 +669,7 @@ public final class BedrockGeometryBuilder {
         };
     }
 
-    private static double[] readVec3(JsonArray a, double dx, double dy, double dz) {
+    static double[] readVec3(JsonArray a, double dx, double dy, double dz) {
         if (a == null || a.size() < 3) return new double[]{dx, dy, dz};
         return new double[]{a.get(0).getAsDouble(), a.get(1).getAsDouble(), a.get(2).getAsDouble()};
     }

@@ -392,7 +392,11 @@ public final class KaizerConverterPlugin extends JavaPlugin {
                             msg(sender, "  [RUN] Converting LuxDialogues -> KaizerCore & Bedrock...", NamedTextColor.YELLOW);
                             int ver = nextPackVersion(pluginsDir, "KaizerDialogue_kzdlg.mcpack");
                             dlgSum = LuxDialogueConverter.convert(
-                                    scan.luxDialoguesDir(), stagedDlgKcDir, stagingDir, ver, report);
+                                    scan.luxDialoguesDir(), stagedDlgKcDir, stagingDir, ver,
+                                    pluginsDir.resolve("KaizerCore").resolve("dialogues"),
+                                    List.of(pluginsDir.resolve("Geyser-Spigot").resolve("packs").resolve("KaizerDialogue_kzdlg.mcpack"),
+                                            pluginsDir.resolve("KaizerCore").resolve("packs").resolve("KaizerDialogue_kzdlg.mcpack"),
+                                            outputDir.resolve("KaizerDialogue_kzdlg.mcpack")), report);
                             if (dlgSum.dialoguesConverted() > 0 && dlgSum.mcpackPath() != null) {
                                 stagedDlgPack = dlgSum.mcpackPath();
                             }

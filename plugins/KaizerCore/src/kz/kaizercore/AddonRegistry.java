@@ -31,7 +31,7 @@ final class AddonRegistry {
             "cmd", "command", "console", "op", "msg", "message", "sound", "title", "server",
             "cooldown", "limit", "require", "points", "currency", "set", "toggle", "add", "mul",
             "pay", "buy", "sell", "sellhand", "trade", "ah", "sk", "input", "spin", "map",
-            "event", "playertime", "playerweather", "delay"
+            "event", "playertime", "playerweather", "delay", "save", "auth"
     );
 
     private static final Set<String> RESERVED_ITEMS = Set.of(

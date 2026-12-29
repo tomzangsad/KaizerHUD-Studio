@@ -276,6 +276,10 @@ body.gs-body { overflow: hidden; }
     -webkit-font-smoothing: none;
 }
 .gs-label.shadow span, .gs-text-inner.shadow span { text-shadow: 1px 1px 0 rgba(0, 0, 0, .75); }
+/* big font (GS.BigFont): capitals only, 7 px high at size 1 and in the middle of the box */
+@font-face { font-family: "KzTen"; src: url("../fonts/mc-ten-lowercase-alt.ttf") format("truetype"); }
+.gs-label.big, .gs-text-inner.big { font-family: "KzTen", "Minecraftia", monospace; text-transform: uppercase; transform: translateY(-0.115em); }
+.gs-label.big.shadow span, .gs-text-inner.big.shadow span { text-shadow: 0.077em 0.077em 0 rgba(40, 40, 40, .95); }
 /* Thai: Minecraftia has no Thai glyphs and draws its own 0.62em above the baseline, so a Thai
    font on the plain baseline looked low (and the English / numbers in the line looked raised) */
 .gs-label .th, .gs-text-inner .th, .gs-input-inner .th { font-family: "Leelawadee UI", Tahoma, "Noto Sans Thai", sans-serif; position: relative; top: -0.62em; }

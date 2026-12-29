@@ -261,6 +261,7 @@
       <section class="dock-panel dock-properties">
         <div class="dock-head" id="dlg-insp-tabs">
           <button class="dock-tab active" data-itab="page"><svg><use href="#d-list"/></svg>Page</button>
+          <button class="dock-tab" data-itab="layout"><svg><use href="#d-layout"/></svg>Layout</button>
           <button class="dock-tab" data-itab="style"><svg><use href="#d-palette"/></svg>Style</button>
         </div>
 
@@ -358,6 +359,9 @@
           </details>
         </div>
 
+        <!-- Layout: every piece where the user wants it (dlg_layout_ui.js) -->
+        <div class="dock-pane dlg-props" data-ipane="layout" id="dlg-layout-pane"></div>
+
         <!-- Tab 2: Easy-Use Style, Custom PNGs & Settings -->
         <div class="dock-pane dlg-props" data-ipane="style">
           <div class="dlg-prop-title"><svg><use href="#d-palette"/></svg><span>Style &amp; Settings</span></div>
@@ -448,17 +452,17 @@
                 <div class="dlg-field">
                   <label for="inp-effect">Movement</label>
                   <select id="inp-effect">
-                    <option value="freeze">Freeze (Locked)</option>
-                    <option value="slowness">Slowness</option>
                     <option value="none">Free movement</option>
+                    <option value="slowness">Slower walking</option>
+                    <option value="freeze">Locked in place</option>
                   </select>
                 </div>
                 <div class="dlg-field">
                   <label for="inp-bedrock-mode">Bedrock mode</label>
                   <select id="inp-bedrock-mode">
-                    <option value="hybrid">Hybrid (HUD + Form)</option>
-                    <option value="hud">HUD only</option>
-                    <option value="form">Form only</option>
+                    <option value="hybrid">Text on HUD, choices as buttons</option>
+                    <option value="hud">All on HUD, pick with hotbar (touch: buttons)</option>
+                    <option value="form">All as a form with buttons</option>
                   </select>
                 </div>
               </div>
@@ -536,6 +540,10 @@
   <script src="js/geyser_platforms.js"></script>
   <script src="js/dialogue_examples.js"></script>
   <script src="js/pixelstudio.js"></script>
+  <script src="js/tooltip_model.js"></script>
+  <script src="js/guistudio/gs_mcrender.js"></script>
+  <script src="js/dlg_layout.js"></script>
+  <script src="js/dlg_layout_ui.js"></script>
   <script src="js/dialogue_app.js"></script>
   <script src="js/dlg_mcp_live.js"></script>
   <script src="js/tour.js"></script>

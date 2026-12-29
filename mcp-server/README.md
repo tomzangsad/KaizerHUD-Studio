@@ -87,6 +87,7 @@ The same picture model as the app's **Pixel Studio** (layers × frames, up to 51
 ### 5. Dialogue Studio (`dlg_*`)
 - `dlg_list_projects`, `dlg_get_project`, `dlg_create_project` (empty or from a bundled example), `dlg_delete_project`, `dlg_open_project`
 - `dlg_list_examples`, `dlg_apply_example` — 6 ready-made dialogue projects (quest giver, shopkeeper, story chain, sci-fi terminal, warlock, fisher), each in a different theme
+- `dlg_set_layout` — arrange a dialogue freely: ready-made layouts (`classic`, `bubble`, `novel`, `subtitle`, `card`), then position and size of every piece (live)
 - `dlg_set_style` — theme (6 built-in procedural themes), colors, sounds, settings, speaker, namespace, dialogue id
 - `dlg_manage_page` (`add`/`update`/`delete`/`rename`/`reorder` — rename re-points all links automatically), `dlg_manage_answer` (choices with `goto`, `condition` perm/PAPI, `reply`, `sound`, `actions`), `dlg_link_pages` (`goto` chains or choice links)
 - `dlg_validate` — same checks as the Studio export dialog (duplicate ids, broken links, unreachable pages, empty text)

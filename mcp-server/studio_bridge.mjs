@@ -43,6 +43,7 @@ export function newMenu(id = 'main', title = 'Main Menu') {
     backdrop: '#000000',
     backdropAlpha: 0.6,
     bedrockBackdrop: false,
+    bedrockFit: false,
     prevPage: '',
     nextPage: '',
     motion: { open: 'none', openMs: 0, cascade: 'none', cascadeMs: 0, cascadeGap: 35 },
@@ -205,7 +206,7 @@ export function normalizeProject(raw) {
       }
       if (ee.type === 'input') {
         ee.varName = String(ee.varName || 'qty').trim();
-        ee.inputType = ['number', 'text', 'slider'].includes(ee.inputType) ? ee.inputType : 'number';
+        ee.inputType = ['number', 'text', 'slider', 'password'].includes(ee.inputType) ? ee.inputType : 'number';
         ee.defaultValue = String(ee.defaultValue == null ? '1' : ee.defaultValue);
         ee.min = num(ee.min, 1);
         ee.max = num(ee.max, 64);
@@ -214,6 +215,8 @@ export function normalizeProject(raw) {
         ee.suffix = String(ee.suffix == null ? '' : ee.suffix);
         ee.promptTitle = String(ee.promptTitle || 'Enter value');
         ee.placeholder = String(ee.placeholder || 'Type value...');
+        ee.bedrockInline = !!ee.bedrockInline;
+        if (ee.inputType === 'password') ee.defaultValue = '';
         ee.textColor = String(ee.textColor || '#ffffff');
         ee.bgColor = String(ee.bgColor || '#161b26');
         ee.borderColor = String(ee.borderColor || '#52a0f0');

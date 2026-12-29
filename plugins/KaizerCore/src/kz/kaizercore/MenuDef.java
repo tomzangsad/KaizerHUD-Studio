@@ -109,6 +109,8 @@ public final class MenuDef {
         public final String label;
         public final String labelColor;
         public final double labelScale;
+        /** The large letters of the set's own font ("big-font" in studio.yml) */
+        public final boolean bigLabel, bigText;
         public final boolean labelShadow;
         public final boolean closeOnClick;
         public final String hoverSound;
@@ -156,6 +158,12 @@ public final class MenuDef {
         public final List<Reward> rewards;
         /** Index of this element among the Bedrock form buttons (-1 = not a form button) */
         public final int bedrockSlot;
+        /** Smooth pages: {slider, first place, last place (0 to 1000) at which this element is seen}, twice in an area with two sliders; or null */
+        public final int[] bedrockBar;
+        /** The dropdown's list opens on the player's own device */
+        public final boolean bedrockOwnList;
+        /** A field the player types in without leaving the page */
+        public final boolean bedrockInline;
         /** Optional hover tooltip text (Java) */
         public final String tooltip;
         /** Bedrock picture Studio packed for this item (bedrock-texture), "" = work it out from the item */
@@ -226,6 +234,8 @@ public final class MenuDef {
             this.label = str(m.get("label"), "");
             this.labelColor = str(m.get("label-color"), "#ffffff");
             this.labelScale = dbl(m.get("label-scale"), 1.0);
+            this.bigLabel = "big".equalsIgnoreCase(str(m.get("label-font"), ""));
+            this.bigText = "big".equalsIgnoreCase(str(m.get("font"), ""));
             this.labelShadow = bool(m.get("label-shadow"), true);
             this.closeOnClick = bool(m.get("close-on-click"), false);
             this.hoverSound = str(m.get("hover-sound"), "");
@@ -332,6 +342,14 @@ public final class MenuDef {
             }
             this.rewards = Collections.unmodifiableList(rws);
             this.bedrockSlot = num(m.get("bedrock-slot"), -1);
+            int[] bar = null;
+            if (m.get("bedrock-bar") instanceof List<?> l && !l.isEmpty() && l.size() % 3 == 0) {
+                bar = new int[l.size()];
+                for (int i = 0; i < bar.length; i++) bar[i] = num(l.get(i), 0);
+            }
+            this.bedrockBar = bar;
+            this.bedrockOwnList = bool(m.get("bedrock-own-list"), false);
+            this.bedrockInline = bool(m.get("bedrock-inline"), false);
             this.bedrockTexture = str(m.get("bedrock-texture"), "").trim();
             this.mapCenter = str(m.get("map-center"), "player").trim();
             this.mapWorld = str(m.get("map-world"), "").trim();
@@ -557,6 +575,18 @@ public final class MenuDef {
     public final String openSound;
     public final String bedrockTitle;
     public final int bedrockSlots;
+    /** Pages of the set follow each other without a flash; sliders: how many lists have their own */
+    public final boolean bedrockSmooth;
+    public final int bedrockBars;
+    /** The page has a field to type in: it is sent as a fill-in form (CustomForm) */
+    public final boolean bedrockFill;
+    /** The button that is the form's own "submit" while the player types: a form without a pressed switch means this one */
+    public final int bedrockSubmit;
+    /** Bedrock: the page is there to type (it asks for a password): it opens as the fill-in form at once */
+    public boolean bedrockTypeFirst() {
+        for (Element e : elements) if (e.type == Type.INPUT && e.bedrockInline && "password".equals(e.inputType)) return true;
+        return false;
+    }
     /** Optional single baked static PNG sheet for Bedrock Dynamic HUD (textures/<ns>_gui/bhud_<menu>). */
     public final String bedrockSheet;
     /** Height of the strips of {@link #bedrockSheet} on a page that scrolls on Bedrock (0 = drawn whole) */
@@ -565,6 +595,8 @@ public final class MenuDef {
     public final boolean bedrockDynamic;
     /** Java: size the menu to (almost) the whole screen and dim everything around it */
     public final boolean fullscreen;
+    /** Full screen without the safe edge around it */
+    public final boolean fillScreen;
     public final boolean fovLock;
     public final boolean hideVanillaHud;
     public final String backdrop;
@@ -622,10 +654,15 @@ public final class MenuDef {
         this.openSound = y.getString("open-sound", "");
         this.bedrockTitle = y.getString("bedrock-title", "kz::" + id + "|" + title);
         this.bedrockSlots = y.getInt("bedrock-slots", 0);
+        this.bedrockSmooth = y.getBoolean("bedrock-smooth", false);
+        this.bedrockBars = y.getInt("bedrock-bars", 0);
+        this.bedrockFill = y.getBoolean("bedrock-fill", false);
+        this.bedrockSubmit = y.getInt("bedrock-submit", -1);
         this.bedrockSheet = y.getString("bedrock-sheet", "").trim();
         this.bedrockScroll = Math.max(0, y.getInt("bedrock-scroll", 0));
         this.bedrockDynamic = y.getBoolean("bedrock-dynamic", false);
         this.fullscreen = y.getBoolean("fullscreen", false);
+        this.fillScreen = fullscreen && y.getBoolean("fill-screen", false);
         this.fovLock = y.getBoolean("fov-lock", false);
         this.hideVanillaHud = y.getBoolean("hide-vanilla-hud", false);
         this.backdrop = y.getString("backdrop", "#000000");
@@ -757,6 +794,9 @@ public final class MenuDef {
         public final String font;
         /** Font of Player Head / Model pixels (see {@link Skins}) */
         public final String skinFont;
+        /** "" when the set has none; widths: advances of the characters 32..126 in font pixels */
+        public final String bigFont;
+        public final int[] bigWidths;
         /** Java map font (64 x 64 pictures and an arrow, see MapText); empty for an export older than it */
         public final String mapFont;
         /** "Real mouse" (Dialog) fonts: pictures, space steps, and ASCII y-shifted text prefix (0..8) */
@@ -774,6 +814,8 @@ public final class MenuDef {
             this.font = y.getString("font", y.getString("namespace", "kaizerui") + ":gui");
             this.namespace = y.getString("namespace", font.contains(":") ? font.substring(0, font.indexOf(':')) : "kaizerui")
                     .trim().toLowerCase(java.util.Locale.ROOT);
+            this.bigFont = y.getString("big-font", "").trim();
+            this.bigWidths = Fonts.widths(y.getString("big-font-widths", ""));
             this.skinFont = y.getString("skin-font", y.getString("namespace", "kaizerui") + ":kz_skin");
             this.mapFont = y.getString("map-font", "");
             this.dialogFont = y.getString("dialog-font", "").trim();

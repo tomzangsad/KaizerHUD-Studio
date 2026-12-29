@@ -477,6 +477,8 @@
             { target: () => [dlgField('Page ID'), dlgField('Run when page opens'), dlgField('Run when page closes')], title: 'Page id and page actions',
               prepare() { const d = $('#dock [data-ipane="page"] details.dlg-adv'); if (d) d.open = true; },
               text: '<p><b>Page ID</b> is what choices link to. Actions can run when the page opens or closes.</p>' },
+            { target: '#dlg-insp-tabs [data-itab="layout"]', title: 'Layout',
+              text: '<p>Tired of the fixed box? Pick a ready-made layout here (speech bubble, visual novel, subtitle, side card), then drag every piece on the canvas where you want it. The NPC can stand there in 3D with the skin you choose.</p>' },
             { target: '#dlg-insp-tabs [data-itab="style"]', title: 'Style',
               text: '<p>How the whole dialogue looks and behaves.</p>',
               action: { hint: 'Click the <b>Style</b> tab.',

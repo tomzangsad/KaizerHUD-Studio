@@ -13,6 +13,150 @@
 
     const SETS = [
         {
+            id: 'kaizer_rally',
+            name: 'Team Rally',
+            pages: 4,
+            ownMotion: true,
+            badge: 'Full screen · Java + Bedrock · 4 Pages',
+            desc: 'A season event with three teams: join one, five new tasks a day for seven days, five ranks with gifts, invite friends and play. Full-screen block worlds, your own figure large on the stage, slanted plates, sticker mascots and chunky gold buttons. Needs Vault + economy, EssentialsX (warp, tpa, eco give), PlaceholderAPI (Player, Statistic). PLAY runs the variable rally_go of the first page (now: warp arena); team totals are the variables rally_total_... of the page rally_teams. Open with /rally'
+        },
+        {
+            id: 'kaizer_servershop',
+            name: 'Server Shop',
+            pages: 5,
+            ownMotion: true,
+            badge: 'Full screen · Java + Bedrock · 5 Pages',
+            desc: 'Server shop: 90 goods in 6 kinds, three deals a day, fast selling, and a bank with 1 % interest a day. Prices are variables of the page shop_list (shop_ores_14_buy, shop_ores_14_sell …); fast selling has its own on shop_sell (shop_fast_1 …): keep both at or under the buying price. The most interest per day is shop_most on shop_bank. OreUI in white: light slabs, black title and counter bars, emerald for buying, coral for selling, block-built market pictures. Needs Vault + economy with /eco give (EssentialsX), PlaceholderAPI (Vault). Open with /shop'
+        },
+        {
+            id: 'kaizer_jobs',
+            name: 'Job Center',
+            pages: 4,
+            ownMotion: true,
+            badge: 'Full screen · Java + Bedrock · 4 Pages',
+            desc: 'Six jobs that count the game\'s own statistics: take two, collect the pay, reach level 20 and use the perks of your jobs. OreUI in grey-brown clay with a black title bar, yellow main buttons and six drawn workers in the dock. Needs Vault + economy, EssentialsX (eco give), PlaceholderAPI (Player, Statistic). Open with /jobs'
+        },
+        {
+            id: 'kaizer_hub',
+            name: 'Sandstone Plaza',
+            pages: 5,
+            ownMotion: true,
+            badge: 'Full screen · Java + Bedrock · 5 Pages',
+            desc: 'Main menu of a server. Ten picture tiles open the other menus by command. All these commands are variables of the page hub_home: hub_go_play = play, hub_go_shop = shop, hub_go_warps = travel, hub_go_quests = quests, hub_go_rewards = daily, hub_go_wardrobe = wardrobe, hub_go_friends = social, hub_go_crates = crates, hub_go_ranks = ranks, hub_go_pets = pets, hub_go_news = warp event. Server name and news: hub_name, hub_news, hub_news_line; the time of the event stands in the text "Countdown". Addresses: variables of the page hub_links. Also: own time, weather, night vision, jukebox, rules, commands, reports to the staff. OreUI in warm sand and light stone with deep teal bars: a mosaic of unequal picture tiles, grass green for the main action. Needs EssentialsX (helpop, spawn, home, kit), Vault + economy, PlaceholderAPI (Player, Server, Statistic, Vault). The tiles need the menus or plugins behind their commands. Open with /menu'
+        },
+        {
+            id: 'kaizer_crate',
+            name: 'Crate Vault',
+            pages: 5,
+            ownMotion: true,
+            badge: 'Full screen · Java + Bedrock · 5 Pages',
+            desc: 'Crates and keys: honest chances, open at once, a top reward within 10 opens, keys for game money, a free key every 20 hours, 5 keys into a better one, the last five rewards. OreUI in steel blue-grey with amber slabs; a wooden box, an iron chest, a crystal case and a golden vault in square frames. Needs Vault + economy, EssentialsX (eco give), PlaceholderAPI (Player, Vault, Statistic). Open with /crates'
+        },
+        {
+            id: 'kaizer_play',
+            name: 'Match Day',
+            pages: 5,
+            ownMotion: true,
+            badge: 'Full screen · Java + Bedrock · 5 Pages',
+            desc: 'Game selector: 7 games with JOIN on the first page, lobbies, leaderboards and your own record. Where each game leads is one variable on the page play_home: play_go_survival = "warp survival" (any player command), its player count is play_n_survival. Behind a proxy set play_proxy to yes: JOIN then sends to the servers survival, skyblock, bedwars and so on (action server:<name>). OreUI in sports colours: cobalt and navy slabs, orange JOIN, block dioramas of every game on diagonal stripes. Needs EssentialsX (warps, spawn) or a BungeeCord / Velocity proxy. PlaceholderAPI (Player, Server, Statistic, Vault). Leaderboards: ajLeaderboards with the boards vault_eco_balance, statistic_player_kills, statistic_hours_played, player_level. VIP lobby: permission play.vip. Open with /play'
+        },
+        {
+            id: 'kaizer_party',
+            name: 'Campfire',
+            pages: 6,
+            ownMotion: true,
+            badge: 'Full screen · Java + Bedrock · 6 Pages',
+            desc: 'Friends, party and guild in one menu: invite in one press, answer invitations, visit, message and pay friends. Commands: open the page "Camp" (party_camp), Variables. Every command is a party_cmd_ line there, without the slash; the typed name or text is put behind it. No party plugin? Write tpahere, tpaccept and tpdeny for invite, yes and no. With a friends plugin set party_use_friends to yes. OreUI in cream, forest green and warm orange: page list on the left, square slabs, a camp at dusk with the players in frames. Needs EssentialsX (msg, pay, tpa, ignore, list), Vault + economy, PlaceholderAPI (Player, Server, Vault). Party and guild buttons need a party / guild plugin of your choice. Open with /social'
+        },
+        {
+            id: 'kaizer_ranks',
+            name: 'Rank Store',
+            pages: 6,
+            ownMotion: true,
+            badge: 'Full screen · Java + Bedrock · 6 Pages',
+            desc: 'Five ranks for in-game money, one after the other, each with a new perk, daily pay and a weekly kit; coin packs with your shop link and voucher codes. Award stage in crimson, gold and cream; five drawn coats of arms, plaques with scooped corners, perks as hanging shields. Needs Vault + economy, PlaceholderAPI (Player, Vault); LuckPerms and EssentialsX (/fly) if you want them. Open with /ranks'
+        },
+        {
+            id: 'kaizer_quest',
+            name: 'Quest Board',
+            pages: 5,
+            ownMotion: true,
+            badge: 'Full screen · Java + Bedrock · 5 Pages',
+            desc: 'Daily quests in three difficulties, weekly quests, a story of 12 steps and a shop for quest points; progress comes from the game\'s own statistics. OreUI in light lilac stone with a dark page list, violet slabs and green claims. Needs Vault + economy, EssentialsX (eco give), PlaceholderAPI (Player, Statistic). Open with /quests'
+        },
+        {
+            id: 'kaizer_ward',
+            name: 'Wardrobe',
+            pages: 7,
+            ownMotion: true,
+            badge: 'Full screen · Java + Bedrock · 7 Pages',
+            desc: 'Dressing room: hats, dyed outfits, trimmed armour looks, name colours, effects and 3 saved looks, all on your own 3D model. A bright boutique with a fitting stage: mint, coral, lemon, stitched labels and a clothes rail. Needs Vault + economy, PlaceholderAPI (Player). Open with /wardrobe'
+        },
+        {
+            id: 'kaizer_travel',
+            name: 'Signpost',
+            pages: 5,
+            ownMotion: true,
+            badge: 'Full screen · Java + Bedrock · 5 Pages',
+            desc: 'Warps with pictures, homes, teleport requests, random teleport and back. An adventure park: big landscape pictures, a white signpost, arrow-shaped signs in sun yellow and coral. Needs EssentialsX (warps, homes, tpa, tpr, back), Vault + economy, PlaceholderAPI (Player, Vault, Statistic). Open with /travel'
+        },
+        {
+            id: 'kaizer_daily',
+            name: 'Present Shop',
+            pages: 5,
+            ownMotion: true,
+            badge: 'Full screen · Java + Bedrock · 5 Pages',
+            desc: 'Daily login presents (7 days), milestones for level, playtime, mining and mobs, six kits with their own waiting times, vote links with a party crate, red marks for what waits. Teal wrapping paper, coral satin ribbons and real presents on a stair: bright, clean, everything waits to be opened. Needs PlaceholderAPI with Player and Statistic. VIP kit: permission kit.vip. Votes: your own vote plugin pays; put your addresses in the variables daily_link1 to daily_link3 of the page daily_vote. Open with /daily'
+        },
+        {
+            id: 'kaizer_pets',
+            name: 'Pet Stable',
+            pages: 6,
+            ownMotion: true,
+            badge: 'Full screen · Java + Bedrock · 6 Pages',
+            desc: 'Collect 12 pets, name them, feed them, take one along for a small bonus, open a gift every day. Sunny yellow and green, big animal stickers, buttons with two ears and a thick foot. Needs Vault + economy, PlaceholderAPI (Player). Open with /pets'
+        },
+        {
+            id: 'kaizer_atlas',
+            name: 'Cartographer\'s Desk',
+            pages: 5,
+            ownMotion: true,
+            badge: 'Full screen · Java + Bedrock · 5 Pages',
+            desc: 'Travel: a large chart with 14 warps, homes on luggage tags, a logbook of visited places, letters to friends and travel goods. A hand-drawn sea chart on a leather desk by a north window: ink, vellum, brass and red wax. Needs EssentialsX (spawn, warp, home, tpa), Vault + economy, PlaceholderAPI (Player, Vault). Open with /atlas'
+        },
+        {
+            id: 'kaizer_oredeck',
+            name: 'Ore Deck',
+            pages: 12,
+            ownMotion: true,
+            badge: 'Full screen · Java + Bedrock · 12 Pages',
+            desc: 'Charcoal and sharp, like the newer Bedrock screens; pages at the top. Sign in (AuthMe), home, season with missions and tiers, 16 talents, store with 60 goods, account. Needs Vault + economy and PlaceholderAPI. Open with /deck'
+        },
+        {
+            id: 'kaizer_candy',
+            name: 'Candy Arcade',
+            pages: 12,
+            ownMotion: true,
+            badge: 'Full screen · Java + Bedrock · 12 Pages',
+            desc: 'Purple, pink and gold with thick round buttons; pages at the bottom. Sign in (AuthMe), home, season with missions and tiers, 16 talents, store with 60 goods, account. Needs Vault + economy and PlaceholderAPI. Open with /arcade'
+        },
+        {
+            id: 'kaizer_skyclub',
+            name: 'Sky Club',
+            pages: 12,
+            ownMotion: true,
+            badge: 'Full screen · Java + Bedrock · 12 Pages',
+            desc: 'Light blue and white, pictures for the pages at the left; as wide as a phone. Sign in (AuthMe), home, season with missions and tiers, 16 talents, store with 60 goods, account. Needs Vault + economy and PlaceholderAPI. Open with /skyclub'
+        },
+        {
+            id: 'kaizer_lantern',
+            name: 'Lantern Harbour',
+            pages: 12,
+            ownMotion: true,
+            badge: 'Full screen · Java + Bedrock · Works right away · 12 Pages',
+            desc: 'A whole server menu at dusk: sign in (AuthMe), main page, 16 perks, season with missions and tiers, bazaar with 60 goods. Needs Vault + economy and PlaceholderAPI. Open with /harbour'
+        },
+        {
             id: 'skill_card_deck',
             name: 'Skill Card Deck (FOV-Lock + Curved Fan)',
             pages: 2,
@@ -363,11 +507,17 @@
         }
         if (replaceAll) {
             p.menus = [];
-            if (p.namespace === 'kaizerui' && set.namespace) p.namespace = set.namespace;
+            if (p.namespace === 'kaizerui' && set.namespace) {
+                p.namespace = set.namespace;
+                if (Number.isInteger(set.settings.bedrockFormSlot)) p.settings.bedrockFormSlot = set.settings.bedrockFormSlot;
+            }
             if (set.cursor && set.cursor.image && imgMap[set.cursor.image]) {
                 p.cursor = Object.assign({}, set.cursor, { image: imgMap[set.cursor.image] });
             }
         }
+
+        // lists to pull, dropdowns that open by themselves and typing in the page need it
+        if (set.settings.bedrockSmooth) p.settings.bedrockSmooth = true;
 
         const taken = new Set();
         const idMap = {};
@@ -375,6 +525,8 @@
 
         const rewriteAction = (act) => {
             const s = String(act || '');
+            const au = /^(auth:[^>]*>\s*)(\S+)\s*$/i.exec(s.trim());
+            if (au) return au[1] + (idMap[au[2]] || au[2]);
             const m2 = /^open:([^?]+)(\?.*)?$/i.exec(s.trim());
             if (!m2) return act;
             const orig = m2[1].trim();
@@ -389,7 +541,9 @@
             if (m.prevPage && idMap[m.prevPage]) m.prevPage = idMap[m.prevPage];
             if (m.nextPage && idMap[m.nextPage]) m.nextPage = idMap[m.nextPage];
             if (!mixedFs) m.fullscreen = !!state.fullscreen;
-            if (state.motion) {
+            if (meta.ownMotion && state.motion) {
+                /* as the set was made */
+            } else if (state.motion) {
                 if (!m.motion || (m.motion.open === 'none' && m.motion.cascade === 'none')) {
                     m.motion = { open: 'pop', openMs: 0, cascade: 'rise', cascadeMs: 0, cascadeGap: 25 };
                 }

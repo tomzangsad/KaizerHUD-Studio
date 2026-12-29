@@ -62,7 +62,7 @@ final class ThaiText {
         return false;
     }
 
-    private static boolean isMarkAbove(char c) {
+    static boolean isMarkAbove(char c) {
         return c == '\u0E31' || c >= '\u0E34' && c <= '\u0E37' || c >= '\u0E47' && c <= '\u0E4E';
     }
 
@@ -75,7 +75,7 @@ final class ThaiText {
                 || before == '\u0E31' || before >= '\u0E34' && before <= '\u0E37' || before == '\u0E47' || before == '\u0E4D';
     }
 
-    private static boolean isTall(char c) {
+    static boolean isTall(char c) {
         return c == '\u0E1B' || c == '\u0E1D' || c == '\u0E1F' || c == '\u0E2C';
     }
 

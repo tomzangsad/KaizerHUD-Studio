@@ -83,7 +83,16 @@ final class GeyserPacks {
             ProxyLink link = ProxyLink.get();
             return link != null && link.sendPack(name, mcpack);
         }
+        return listen(plugin);
+    }
+
+    /**
+     * Has to happen before the first Bedrock player joins: Geyser's event bus remembers who listens when an event is
+     * fired for the first time, and somebody who comes later is never called.
+     */
+    static synchronized boolean listen(KaizerCorePlugin plugin) {
         if (subscribed) return true;
+        if (!available()) return false;
         try {
             Impl.subscribe(plugin);
             subscribed = true;

@@ -4,7 +4,7 @@ namespace: "modern_realm"
 font: "modern_realm:gui"
 skin-font: "modern_realm:kz_skin"
 pack-version: 0
-pack-signature: "bf88356bcaf798c9"
+pack-signature: "beca911934d0d81b"
 cursor:
   glyph: "\uE000"
   glyph-ascent: 7

@@ -238,6 +238,7 @@ public final class J2BPackBuilder {
         // ──────────────── 1. CUSTOM ITEMS (1.21.4+ client items + live inspected items) ────────────────
         report.stage("Items");
         IaArmorIndex iaArmors = IaArmorIndex.scan(pluginsDir);
+        Armor3d armor3d = Armor3d.build(assets);
         reportDatapack(liveByModel, report);
         for (ItemTarget target : itemTargets(liveByModel)) {
             String itemId = target.itemId();
@@ -345,7 +346,11 @@ public final class J2BPackBuilder {
                 // Handle Custom Armor attachable (1.21.4+ equipment/*.json OR ItemsAdder armors_rendering!)
                 boolean mappedArmor = false;
                 String modernEquipSlot = (live != null && live.equipSlot() != null) ? live.equipSlot() : slotFromBaseMaterial(baseItem);
-                if (options.armorElytra() && !isElytra && modernEquipSlot != null) {
+                // 3D armor keeps its item model for the hand and gets the same cubes on the player's bones
+                boolean wornArmor = false;
+                boolean worn3D = options.armorElytra() && !isElytra && is3D && modernEquipSlot != null
+                        && armor3d.matches(live != null ? live.equipmentAsset() : null, primaryModelRef);
+                if (options.armorElytra() && !isElytra && modernEquipSlot != null && !worn3D) {
                     String armorTex = null;
                     if (live != null && live.equipmentAsset() != null) {
                         String layer = "legs".equals(modernEquipSlot) ? "humanoid_leggings" : "humanoid";
@@ -438,6 +443,11 @@ public final class J2BPackBuilder {
                                 bedrockId, geoId, texFrames, rcId,
                                 tpM, tpO, tpH, fpM, fpO, fpBp, tpTrM, tpTrO, fpTr,
                                 tpSpM, tpSpO, fpSp, tpDF);
+                        if (worn3D) {
+                            addWornArmor(att, armor3d, kzId, primaryModelRef, modernEquipSlot, rmd, atlas, texFrames.size(), geoByHash, writtenAnimRcs, zipFiles);
+                            armors++;
+                            wornArmor = true;
+                        }
                         zipFiles.put("attachables/" + kzId + ".attachable.json",
                                 COMPACT.toJson(att).getBytes(StandardCharsets.UTF_8));
                         if (!isElytra) items3D++;
@@ -508,7 +518,7 @@ public final class J2BPackBuilder {
                     opts.add("tags", tags);
                     entry.add("components", buildSpearComponents());
                 }
-                if (mappedArmor && modernEquipSlot != null) {
+                if ((mappedArmor || wornArmor) && modernEquipSlot != null) {
                     opts.addProperty("armor_type", switch (modernEquipSlot) {
                         case "head" -> "helmet";
                         case "chest" -> "chestplate";
@@ -521,7 +531,7 @@ public final class J2BPackBuilder {
                 entry.addProperty("model", itemId);
                 addGeyserItemEntry(geyserItemsByBase, baseItem, entry);
                 report.detail("Items", itemId + " on " + baseItem + (live == null ? " (guessed)" : "") + " -> "
-                        + (isElytra ? "elytra" : mappedArmor ? "armor " + modernEquipSlot : is3D ? "3D" : "2D") + ", " + kzId);
+                        + (isElytra ? "elytra" : mappedArmor ? "armor " + modernEquipSlot : wornArmor ? "3D armor " + modernEquipSlot : is3D ? "3D" : "2D") + ", " + kzId);
             } catch (Exception | StackOverflowError e) {
                 // one broken item must not cost the others
                 report.failure(e);
@@ -706,7 +716,11 @@ public final class J2BPackBuilder {
 
                     // Handle Custom Armor attachable (1.21.4+ equipment/*.json OR ItemsAdder armors_rendering leather-shader!)
                     String resolvedEquipSlot = (live != null && live.equipSlot() != null) ? live.equipSlot() : slotFromBaseMaterial(baseItem);
-                    if (options.armorElytra() && !isElytra && resolvedEquipSlot != null) {
+                    // 3D armor keeps its item model for the hand and gets the same cubes on the player's bones
+                    boolean wornArmor = false;
+                    boolean worn3D = options.armorElytra() && !isElytra && is3D && resolvedEquipSlot != null
+                            && armor3d.matches(live != null ? live.equipmentAsset() : null, targetModel);
+                    if (options.armorElytra() && !isElytra && resolvedEquipSlot != null && !worn3D) {
                         String armorTex = null;
                         if (live != null && live.equipmentAsset() != null) {
                             String layer = "legs".equals(resolvedEquipSlot) ? "humanoid_leggings" : "humanoid";
@@ -783,6 +797,11 @@ public final class J2BPackBuilder {
                                     bedrockId, geoId, texFrames, rcId,
                                     tpM, tpO, tpH, fpM, fpO, fpBp, tpTrM, tpTrO, fpTr,
                                     tpSpM, tpSpO, fpSp, tpDF);
+                            if (worn3D) {
+                                addWornArmor(att, armor3d, kzId, targetModel, resolvedEquipSlot, rmd, atlas, texFrames.size(), geoByHash, writtenAnimRcs, zipFiles);
+                                armors++;
+                                wornArmor = true;
+                            }
                             zipFiles.put("attachables/" + kzId + ".attachable.json",
                                     COMPACT.toJson(att).getBytes(StandardCharsets.UTF_8));
                             if (!isElytra) items3D++;
@@ -851,7 +870,7 @@ public final class J2BPackBuilder {
                         opts.add("tags", tags);
                         entry.add("components", buildSpearComponents());
                     }
-                    if (mappedArmor && resolvedEquipSlot != null) {
+                    if ((mappedArmor || wornArmor) && resolvedEquipSlot != null) {
                         opts.addProperty("armor_type", switch (resolvedEquipSlot) {
                             case "head" -> "helmet";
                             case "chest" -> "chestplate";
@@ -863,7 +882,7 @@ public final class J2BPackBuilder {
                     entry.add("bedrock_options", opts);
                     addGeyserItemEntry(geyserItemsByBase, baseItem, entry);
                     report.detail("Items by CustomModelData", baseItem + " " + cmd + " " + targetModel + " -> "
-                            + (isElytra ? "elytra" : mappedArmor ? "armor " + resolvedEquipSlot : is3D ? "3D" : "2D") + ", " + kzId);
+                            + (isElytra ? "elytra" : mappedArmor ? "armor " + resolvedEquipSlot : wornArmor ? "3D armor " + resolvedEquipSlot : is3D ? "3D" : "2D") + ", " + kzId);
                 } catch (Exception | StackOverflowError e) {
                     report.failure(e);
                     cmdExported = exported0;
@@ -1851,6 +1870,39 @@ public final class J2BPackBuilder {
         return preferredGeoId;
     }
 
+    /** Worn 3D armor: geometry on the player's bones and its render controller, added to the item's attachable. */
+    private void addWornArmor(
+            JsonObject attachable,
+            Armor3d armor3d,
+            String kzId,
+            String modelRef,
+            String slot,
+            ResolvedModelData model,
+            TextureStitcher.StitchedAtlas atlas,
+            int frameCount,
+            Map<String, String> geoByHash,
+            Set<String> writtenRcs,
+            Map<String, byte[]> zipFiles
+    ) {
+        List<Armor3d.Part> parts = armor3d.parts(modelRef, slot, new Armor3d.Model(model.elements, model.textures), ref -> {
+            ResolvedModelData m = resolveModelData(ref);
+            return new Armor3d.Model(m.elements, m.textures);
+        });
+        String geoId = registerItemGeometry(
+                "geometry.kaizer_j2b.worn_" + kzId,
+                "models/entity/worn_" + kzId + ".geo.json",
+                BedrockGeometryBuilder.buildArmor3dGeometry("geometry.kaizer_j2b.worn_" + kzId, parts, atlas),
+                geoByHash, zipFiles);
+        String rcKey = frameCount > 1
+                ? "kaizer_j2b_worn_af_" + frameCount + "_" + atlas.frametimeTicks() : "kaizer_j2b_item_worn";
+        if (writtenRcs.add(rcKey)) {
+            zipFiles.put("render_controllers/" + rcKey + ".render_controllers.json",
+                    COMPACT.toJson(AttachableBuilder.wornRenderController(
+                            "controller.render." + rcKey, frameCount, atlas.frametimeTicks())).getBytes(StandardCharsets.UTF_8));
+        }
+        AttachableBuilder.addWornGeometry(attachable, geoId, "controller.render." + rcKey);
+    }
+
     private static String registerDisplayAnim(
             String prefix,
             JsonObject animObj,
@@ -1896,7 +1948,8 @@ public final class J2BPackBuilder {
         }
         String[] tNs = PackAssetSource.splitId(texRef);
         byte[] bytes = assets.readTextureBytes(texRef);
-        if (bytes == null) return null;
+        // a picture that holds a 3D model is no armor art
+        if (bytes == null || Armor3d.isModelData(bytes)) return null;
         String dst = "textures/zarmor/" + tNs[0] + "/" + tNs[1];
         if ((dst + ".png").length() >= 76) {
             dst = "textures/zarmor/a_" + IconPackBuilder.shortHash(tNs[0] + ":" + tNs[1]);
@@ -2721,6 +2774,7 @@ public final class J2BPackBuilder {
             if (src == null || !Files.isRegularFile(src)) return null;
             try {
                 byte[] bytes = Files.readAllBytes(src);
+                if (Armor3d.isModelData(bytes)) return null;
                 String tag = "legs".equals(slot) ? "l2" : "l1";
                 String dst = "textures/zarmor/ia_" + tag + "_" + IconPackBuilder.shortHash(src.toString());
                 zipFiles.putIfAbsent(dst + ".png", bytes);

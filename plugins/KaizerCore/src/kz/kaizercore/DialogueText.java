@@ -8,8 +8,10 @@ import net.kyori.adventure.text.format.TextColor;
 import net.kyori.adventure.text.format.TextDecoration;
 import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
 
+import java.text.BreakIterator;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 /**
  * Rich text for Dialogue Studio lines, speaker names and choices.
@@ -151,34 +153,60 @@ final class DialogueText {
 
     /** Pixel width on the default-metrics bitmap font; bold adds 1px per character. */
     static double width(List<Glyph> glyphs) {
+        return width(glyphs, null);
+    }
+
+    /** @param thai widths of the Thai letters in the dialogue's own font ({@link DialogueLayout#thai}), or null */
+    static double width(List<Glyph> glyphs, float[] thai) {
         if (glyphs.isEmpty()) return 0;
         double w = 0;
-        for (Glyph g : glyphs) {
-            // one char at a time so a visible '&' / '§' is never read as a colour code
-            w += Fonts.width(String.valueOf(g.ch())) + 1;
-            if ((g.deco() & BOLD) != 0) w += 1;
-        }
+        for (Glyph g : glyphs) w += advance(g, thai);
         return Math.max(0, w - 1);
+    }
+
+    static double advance(Glyph g, float[] thai) {
+        if (thai != null && ThaiText.isThai(g.ch())) return thai[g.ch() - ThaiText.FIRST];
+        // narrower in the dialogue packs' own letters (dialogue.rs, build_java_ascii_cells) than in the table of Fonts;
+        // one char at a time so a visible '&' / '§' is never read as a colour code
+        return ("\"(){}*".indexOf(g.ch()) >= 0 ? 4 : Fonts.width(String.valueOf(g.ch())) + 1) + ((g.deco() & BOLD) != 0 ? 1 : 0);
+    }
+
+    /** End of the word that starts at {@code i} (one leading space belongs to it). Thai has no spaces: a dictionary tells. */
+    private static int wordEnd(List<Glyph> line, int i, BreakIterator words) {
+        int j = i;
+        if (line.get(j).ch() == ' ') j++;
+        while (j < line.size() && line.get(j).ch() != ' ') {
+            j++;
+            if (words != null && j < line.size() && ThaiText.isThai(line.get(j).ch()) && ThaiText.isThai(line.get(j - 1).ch())
+                    && words.isBoundary(j)) break;
+        }
+        return j;
     }
 
     /** Word-wraps already-sliced lines to {@code maxPx}, keeping each glyph's colour. */
     static List<List<Glyph>> wrap(List<String> rawLines, double maxPx, int maxLines) {
+        return wrap(rawLines, maxPx, maxLines, null);
+    }
+
+    static List<List<Glyph>> wrap(List<String> rawLines, double maxPx, int maxLines, float[] thai) {
         List<List<Glyph>> out = new ArrayList<>();
         for (String raw : rawLines) {
             if (out.size() >= maxLines) break;
             List<Glyph> line = parse(raw);
             if (line.isEmpty()) { out.add(line); continue; }
+            BreakIterator words = null;
+            if (thai != null && ThaiText.in(plain(line))) {
+                words = BreakIterator.getLineInstance(Locale.forLanguageTag("th"));
+                words.setText(plain(line));
+            }
             List<Glyph> cur = new ArrayList<>();
             int i = 0;
             while (i < line.size()) {
-                // next word = optional leading space + non-space run
-                int j = i;
-                if (line.get(j).ch() == ' ') j++;
-                while (j < line.size() && line.get(j).ch() != ' ') j++;
+                int j = wordEnd(line, i, words);
                 List<Glyph> word = line.subList(i, j);
                 List<Glyph> cand = new ArrayList<>(cur);
                 cand.addAll(word);
-                if (!cur.isEmpty() && width(cand) > maxPx) {
+                if (!cur.isEmpty() && width(cand, thai) > maxPx) {
                     out.add(cur);
                     if (out.size() >= maxLines) return out;
                     cur = new ArrayList<>();
@@ -187,9 +215,9 @@ final class DialogueText {
                     cur = cand;
                 }
                 // a single word wider than the line (e.g. "aaaaaaaa…") is broken between characters
-                while (cur.size() > 1 && width(cur) > maxPx) {
+                while (cur.size() > 1 && width(cur, thai) > maxPx) {
                     int k = 1;
-                    while (k < cur.size() && width(cur.subList(0, k + 1)) <= maxPx) k++;
+                    while (k < cur.size() && width(cur.subList(0, k + 1), thai) <= maxPx) k++;
                     out.add(new ArrayList<>(cur.subList(0, k)));
                     if (out.size() >= maxLines) return out;
                     cur = new ArrayList<>(cur.subList(k, cur.size()));
@@ -203,14 +231,18 @@ final class DialogueText {
 
     /** Trims glyphs to {@code maxPx}, adding ".." when cut. */
     static List<Glyph> trim(List<Glyph> glyphs, double maxPx) {
-        if (width(glyphs) <= maxPx) return glyphs;
+        return trim(glyphs, maxPx, null);
+    }
+
+    static List<Glyph> trim(List<Glyph> glyphs, double maxPx, float[] thai) {
+        if (width(glyphs, thai) <= maxPx) return glyphs;
         List<Glyph> out = new ArrayList<>();
         for (Glyph g : glyphs) {
             List<Glyph> cand = new ArrayList<>(out);
             cand.add(g);
             cand.add(new Glyph('.', g.rgb(), 0));
             cand.add(new Glyph('.', g.rgb(), 0));
-            if (width(cand) > maxPx) break;
+            if (width(cand, thai) > maxPx) break;
             out.add(g);
         }
         int rgb = out.isEmpty() ? DEFAULT_RGB : out.get(out.size() - 1).rgb();
@@ -272,7 +304,11 @@ final class DialogueText {
      * lines (colours kept). Players click to continue from one part to the next.
      */
     static List<List<String>> paginate(List<String> rawLines, double maxPx, int linesPerPart) {
-        List<List<Glyph>> wrapped = wrap(rawLines, maxPx, Integer.MAX_VALUE);
+        return paginate(rawLines, maxPx, linesPerPart, null);
+    }
+
+    static List<List<String>> paginate(List<String> rawLines, double maxPx, int linesPerPart, float[] thai) {
+        List<List<Glyph>> wrapped = wrap(rawLines, maxPx, Integer.MAX_VALUE, thai);
         List<List<String>> parts = new ArrayList<>();
         for (int i = 0; i < wrapped.size(); i += linesPerPart) {
             List<String> part = new ArrayList<>();

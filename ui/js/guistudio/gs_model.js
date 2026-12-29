@@ -110,6 +110,8 @@
             backdrop: '#000000',
             backdropAlpha: 0.6,
             bedrockBackdrop: false,
+            // Bedrock: the page grows and shrinks with the screen (GS.Fit) instead of keeping its size
+            bedrockFit: false,
             prevPage: '',
             nextPage: '',
             // opening + cascade animation (GS.Motion presets)
@@ -140,6 +142,8 @@
                 mouseHideWarning: true,
                 // Bedrock Dynamic HUD hover tooltip frame style: kaizer_slate | amethyst_dark | emerald_dark | crimson_dark | frosted_slate | custom
                 bedrockTooltipStyle: 'kaizer_slate',
+                // Bedrock: pages of this set follow each other without a flash, sliders, own dropdowns (GS.Smooth)
+                bedrockSmooth: false,
                 bedrockTooltipImage: '',
                 bedrockTooltipSlice: 4
             },
@@ -163,14 +167,14 @@
             Object.assign(base, {
                 w: 80, h: 20, image: null, hoverImage: null, frames: [], fps: 8,
                 boxBg: '', boxBgAlpha: 0.94, boxBorder: '', hoverBorder: '', boxBorderWidth: 1.5,
-                label: 'Button', labelColor: '#ffffff', labelScale: 1, labelShadow: true, live: false,
+                label: 'Button', labelColor: '#ffffff', labelScale: 1, labelShadow: true, labelFont: '', live: false,
                 actions: ['message:&aYou clicked a button!'], hoverActions: [], unhoverActions: [],
                 closeOnClick: false, hoverSound: '', tooltip: '',
                 toggleVar: '', togglePapi: '', toggleOnValue: '', toggleDefault: true,
                 offImage: null, offHoverImage: null, onActions: [], offActions: []
             });
         } else if (type === 'text') {
-            Object.assign(base, { w: 120, h: 12, text: 'Hello %player_name%', color: '#ffffff', scale: 1, shadow: true, align: 'center', live: false });
+            Object.assign(base, { w: 120, h: 12, text: 'Hello %player_name%', color: '#ffffff', scale: 1, shadow: true, align: 'center', font: '', live: false });
         } else if (type === 'player_head' || type === 'player_model') {
             // same idea as the HUD's Player Head: Bedrock = the game's paper doll (only the player
             // looking at the menu), Java = KaizerUI draws the skin. player = whose skin (PAPI ok).
@@ -237,7 +241,9 @@
             // Scrollable / 2D Pannable viewport container inside a menu
             Object.assign(base, {
                 w: 360, h: 200, scrollMode: 'pan2d', contentW: 720, contentH: 480,
-                stepPx: 28, bgColor: '#0e131f', borderColor: '#3a8ee6', showScrollbar: true, tooltip: ''
+                stepPx: 28, bgColor: '#0e131f', bgAlpha: 0.85, borderColor: '#3a8ee6', showScrollbar: true, tooltip: '',
+                // the slider of smooth pages on Bedrock: its size, colours, and own pictures
+                barSize: 12, barTrack: '#5b5b63', barHandle: '#3fae5a', barTrackImage: '', barHandleImage: ''
             });
         }
         if (menu) {
@@ -277,6 +283,7 @@
             mm.id = slug(mm.id, 'menu');
             mm.javaMode = mm.javaMode === 'mouse' ? 'mouse' : 'hologram';
             mm.fullscreen = !!mm.fullscreen;
+            mm.bedrockFit = !!mm.bedrockFit;
             mm.fovLock = !!mm.fovLock;
             mm.hideVanillaHud = !!mm.hideVanillaHud;
             mm.vars = cleanVars(mm.vars);
@@ -318,6 +325,8 @@
                         if (!Array.isArray(ee.offActions)) ee.offActions = [];
                     }
                     ee.visibility = normVisibility(ee.visibility);
+                    if (ee.type === 'text') ee.font = ee.font === 'big' ? 'big' : '';
+                    if (ee.type === 'button') ee.labelFont = ee.labelFont === 'big' ? 'big' : '';
                     ee.group = String(ee.group || '');
                     if (['button', 'item', 'player_head', 'player_model', 'custom_model', 'input', 'control', 'roulette', 'scroll_area'].includes(ee.type)) {
                         ee.tooltip = String(ee.tooltip || '');
@@ -357,7 +366,7 @@
                         ee.bedrockTexture = String(ee.bedrockTexture || '');
                     } else if (ee.type === 'input') {
                         ee.varName = String(ee.varName || 'qty').trim();
-                        ee.inputType = ['number', 'text', 'slider'].includes(ee.inputType) ? ee.inputType : 'number';
+                        ee.inputType = ['number', 'text', 'slider', 'password'].includes(ee.inputType) ? ee.inputType : 'number';
                         ee.defaultValue = String(ee.defaultValue == null ? '1' : ee.defaultValue);
                         ee.min = num(ee.min, 1);
                         ee.max = num(ee.max, 64);
@@ -366,6 +375,8 @@
                         ee.suffix = String(ee.suffix == null ? '' : ee.suffix);
                         ee.promptTitle = String(ee.promptTitle || 'Enter value');
                         ee.placeholder = String(ee.placeholder || 'Type value...');
+                        ee.bedrockInline = !!ee.bedrockInline;
+                        if (ee.inputType === 'password') ee.defaultValue = '';
                         ee.textColor = String(ee.textColor || '#ffffff');
                         ee.bgColor = String(ee.bgColor || '#161b26');
                         ee.borderColor = String(ee.borderColor || '#52a0f0');
@@ -462,6 +473,11 @@
                         ee.bgColor = String(ee.bgColor || '#0e131f');
                         ee.borderColor = String(ee.borderColor || '#3a8ee6');
                         ee.showScrollbar = ee.showScrollbar !== false;
+                        ee.bgAlpha = clamp(num(ee.bgAlpha, 0.85), 0, 1);
+                        ee.barSize = clamp(int(ee.barSize, 12), 6, 40);
+                        ee.barTrack = String(ee.barTrack || '#5b5b63');
+                        ee.barHandle = String(ee.barHandle || '#3fae5a');
+                        ['barTrackImage', 'barHandleImage'].forEach(k => { ee[k] = typeof ee[k] === 'string' ? ee[k] : ''; });
                     } else if (ee.type === 'text') {
                         ee.live = !!ee.live;
                     } else {
@@ -772,11 +788,36 @@
         return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4] || 0), Number(m[5] || 0), Number(m[6] || 0)).getTime();
     }
 
-    /** {bar:value/max:length:fill:empty} and {countdown:target|done text} — run after placeholders are filled */
+    /** {calc:…}: numbers, + - * / ( ) and floor, ceil, round, min, max (same as KaizerCore's TextTokens.Calc) */
+    function calcText(text) {
+        const s = String(text).replace(/(\d),(?=\d{3}(\D|$))/g, '$1').replace(/[\s$]/g, '');
+        let i = 0;
+        const eat = (c) => s[i] === c && ++i > 0, need = (c) => { if (!eat(c)) throw new Error(c); };
+        const one = () => {
+            if (eat('-')) return -one();
+            if (eat('(')) { const v = sum(); need(')'); return v; }
+            const w = (/^[A-Za-z0-9.]+/.exec(s.slice(i)) || [''])[0];
+            if (!w) throw new Error('number');
+            i += w.length;
+            if (!/^[A-Za-z]/.test(w)) return Number(w);
+            need('(');
+            const a = sum(), b = eat(',') ? sum() : 0;
+            need(')');
+            const fn = { floor: Math.floor(a), ceil: Math.ceil(a), round: Math.round(a), min: Math.min(a, b), max: Math.max(a, b) }[w];
+            if (fn == null) throw new Error(w);
+            return fn;
+        };
+        const product = () => { let v = one(); for (;;) { if (eat('*')) v *= one(); else if (eat('/')) { const d = one(); v = d === 0 ? 0 : v / d; } else return v; } };
+        const sum = () => { let v = product(); for (;;) { if (eat('+')) v += product(); else if (eat('-')) v -= product(); else return v; } };
+        try { const v = sum(); return i < s.length || !Number.isFinite(v) ? '0' : String(Math.round(v * 100) / 100); } catch (err) { return '0'; }
+    }
+
+    /** {calc:sum}, {bar:value/max:length:fill:empty} and {countdown:target|done text} — run after placeholders are filled */
     function applyTextTokens(s, nowMs) {
         s = String(s == null ? '' : s);
         if (!s.includes('{')) return s;
         const now = nowMs == null ? Date.now() : nowMs;
+        if (s.includes('{calc:')) s = s.replace(/\{calc:([^{}]+)\}/g, (full, sum) => calcText(sum));
         if (s.includes('{bar:')) s = s.replace(/\{bar:([^{}]+)\}/g, (full, spec) => barText(spec));
         if (s.includes('{countdown:')) {
             s = s.replace(/\{countdown:([^{}|]+)(?:\|([^{}]*))?\}/g, (full, target, done) => {
@@ -1007,6 +1048,7 @@
             if (e.hoverImage) used.add(e.hoverImage);
             if (e.offImage) used.add(e.offImage);
             if (e.offHoverImage) used.add(e.offHoverImage);
+            [e.barTrackImage, e.barHandleImage].forEach(id => { if (id) used.add(id); });
             (e.frames || []).forEach(f => used.add(f));
             Object.values(e.stateImages || {}).forEach(id => used.add(id));
         }));

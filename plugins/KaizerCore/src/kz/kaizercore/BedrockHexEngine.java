@@ -81,6 +81,7 @@ final class BedrockHexEngine {
     ) {}
 
     private static final double DEFAULT_LUMINANCE_WEIGHT = 1.25;
+    private static final int NEAREST = 24;
 
     // Exact Minecraft Bedrock 1.21+ rendered RGB values (calibrated against real Bedrock screenshots)
     static final Tint[] TINTS_16 = {
@@ -171,6 +172,8 @@ final class BedrockHexEngine {
     private volatile List<ColorEntry> plainTable = List.of();
     private volatile List<Map<Integer, MatchResult>> tierCaches = List.of();
     private final Map<Integer, MatchResult> plainCache = new ConcurrentHashMap<>();
+    /** Colours worth trying per wanted colour, one map per tier and the last one for plain text; new on every rebuild */
+    private volatile List<Map<Integer, ColorEntry[]>> candidateCaches = List.of();
     private volatile char[] glyphToOrigChar = new char[65536];
     private volatile int[] glyphToBaseRgb = new int[65536];
 
@@ -480,6 +483,9 @@ final class BedrockHexEngine {
         this.tierTables = builtTierTables;
         this.tierCaches = builtTierCaches;
         this.plainCache.clear();
+        List<Map<Integer, ColorEntry[]>> candidates = new ArrayList<>();
+        for (int i = 0; i <= builtTierTables.size(); i++) candidates.add(new ConcurrentHashMap<>());
+        this.candidateCaches = candidates;
 
         // Build reverse decode table (BedrockHex Unicode glyph -> original char + base RGB) so already-encoded items heal cleanly on Java
         char[] revCh = new char[65536];
@@ -656,53 +662,74 @@ final class BedrockHexEngine {
         return computed;
     }
 
-    /**
-     * Tint-sticky glyph match used by Bedrock {@code DebugText} 128-byte per-line budget fitting:
-     * penalizes switching away from {@code currentTintCode} by {@code switchPenalty} (squared OKLab distance)
-     * so adjacent gradient letters reuse the active tint across all 69 base colors at 0 extra UTF-8 bytes.
-     */
-    MatchResult matchGlyphForCharSticky(int rgb, char c, char currentTintCode, double switchPenalty) {
-        if (switchPenalty <= 0.0 || currentTintCode == 0) {
-            return matchGlyphForChar(rgb, c);
-        }
-        Layout l = this.layout;
-        int tierIdx = l.charToTier()[c];
-        List<List<ColorEntry>> tables = this.tierTables;
-        if (tierIdx < 0 || tierIdx >= tables.size()) {
-            return matchPlainSticky(rgb, currentTintCode, switchPenalty);
-        }
-        return computeBestSticky(rgb & 0xFFFFFF, tables.get(tierIdx), l.luminanceWeight(), currentTintCode, switchPenalty);
+    /** Best match for one letter on its own. */
+    MatchResult match(int rgb, char c, boolean glyphs) {
+        return glyphs ? matchGlyphForChar(rgb, c) : matchPlain(rgb);
     }
 
-    MatchResult matchPlainSticky(int rgb, char currentTintCode, double switchPenalty) {
-        if (switchPenalty <= 0.0 || currentTintCode == 0) {
-            return matchPlain(rgb);
+    double luminanceWeight() { return this.layout.luminanceWeight(); }
+
+    /** Changes whenever the palette was built again. */
+    Object paletteVersion() { return candidateCaches; }
+
+    /**
+     * The colours worth trying for a letter: the nearest one of every tint (so a line can stay with one colour code)
+     * and the {@link #NEAREST} nearest of all.
+     */
+    ColorEntry[] candidates(int rgb, char c, boolean glyphs) {
+        List<List<ColorEntry>> tables = this.tierTables;
+        List<Map<Integer, ColorEntry[]>> caches = this.candidateCaches;
+        int tier = glyphs ? this.layout.charToTier()[c] : -1;
+        boolean plain = tier < 0 || tier >= tables.size() || tier >= caches.size() - 1;
+        List<ColorEntry> table = plain ? plainTable : tables.get(tier);
+        Map<Integer, ColorEntry[]> cache = caches.get(plain ? caches.size() - 1 : tier);
+        int key = rgb & 0xFFFFFF;
+        ColorEntry[] known = cache.get(key);
+        if (known != null) return known;
+
+        double wL = luminanceWeight();
+        double[] target = rgbToLab(key >> 16, key >> 8 & 0xFF, key & 0xFF);
+        ColorEntry[] near = new ColorEntry[NEAREST];
+        double[] nearDist = new double[NEAREST];
+        Arrays.fill(nearDist, Double.MAX_VALUE);
+        Map<Tint, ColorEntry> perTint = new java.util.LinkedHashMap<>();
+        Map<Tint, Double> perTintDist = new java.util.HashMap<>();
+        for (ColorEntry e : table) {
+            double dl = (target[0] - e.l()) * wL, da = target[1] - e.a(), db = target[2] - e.b();
+            double d = dl * dl + da * da + db * db;
+            Double best = perTintDist.get(e.tint());
+            if (best == null || d < best) {
+                perTintDist.put(e.tint(), d);
+                perTint.put(e.tint(), e);
+            }
+            if (d >= nearDist[NEAREST - 1]) continue;
+            int p = NEAREST - 1;
+            while (p > 0 && nearDist[p - 1] > d) {
+                nearDist[p] = nearDist[p - 1];
+                near[p] = near[p - 1];
+                p--;
+            }
+            nearDist[p] = d;
+            near[p] = e;
         }
-        return computeBestSticky(rgb & 0xFFFFFF, plainTable, this.layout.luminanceWeight(), currentTintCode, switchPenalty);
+        java.util.LinkedHashSet<ColorEntry> all = new java.util.LinkedHashSet<>();
+        for (ColorEntry e : near) if (e != null) all.add(e);
+        all.addAll(perTint.values());
+        ColorEntry[] out = all.toArray(new ColorEntry[0]);
+        if (cache.size() > 4096) cache.clear();
+        cache.put(key, out);
+        return out;
     }
 
     private static MatchResult computeBest(int rgb, List<ColorEntry> table, double wL) {
-        return computeBestSticky(rgb, table, wL, (char) 0, 0.0);
-    }
-
-    private static MatchResult computeBestSticky(int rgb, List<ColorEntry> table, double wL, char currentTintCode, double switchPenalty) {
-        int r = (rgb >> 16) & 0xFF;
-        int g = (rgb >> 8) & 0xFF;
-        int b = rgb & 0xFF;
-        double[] target = rgbToLab(r, g, b);
-
+        double[] target = rgbToLab((rgb >> 16) & 0xFF, (rgb >> 8) & 0xFF, rgb & 0xFF);
         ColorEntry best = table.get(0);
         double bestDist = Double.MAX_VALUE;
-
-        for (int i = 0, n = table.size(); i < n; i++) {
-            ColorEntry e = table.get(i);
+        for (ColorEntry e : table) {
             double dl = (target[0] - e.l()) * wL;
             double da = target[1] - e.a();
             double db = target[2] - e.b();
             double dist = dl * dl + da * da + db * db;
-            if (switchPenalty > 0.0 && currentTintCode != 0 && e.tint().code() != currentTintCode) {
-                dist += switchPenalty;
-            }
             if (dist < bestDist) {
                 bestDist = dist;
                 best = e;
@@ -739,7 +766,7 @@ final class BedrockHexEngine {
     }
 
     /** Convert sRGB (0..255) to perceptual OKLab (Björn Ottosson 2020) — fixes CIE76 blue-turns-purple distortion. */
-    private static double[] rgbToLab(int r8, int g8, int b8) {
+    static double[] rgbToLab(int r8, int g8, int b8) {
         double r = pivotRgb(r8 / 255.0);
         double g = pivotRgb(g8 / 255.0);
         double b = pivotRgb(b8 / 255.0);

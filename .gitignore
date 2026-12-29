@@ -13,6 +13,7 @@ build*_log.txt
 *.msi
 *.nsis
 *.zip
+!plugins/KaizerConverter/resources/dialogue_base.zip
 
 # Secrets & local license files (never commit)
 *.kzlic

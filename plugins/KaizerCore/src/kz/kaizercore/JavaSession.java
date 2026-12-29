@@ -64,6 +64,7 @@ final class JavaSession {
 
     private static final double TEXT_PX = 0.025;      // blocks per text pixel at scale 1
     private static final double LAYER = 0.0008;       // gap between layers at the menu's normal distance
+    private static final double HOVER_LIFT = 0.018;   // a button under the cursor comes forward by this much
     private static final double CAMERA_FORWARD = 0.4; // camera sits in front of the head model
     private static final double NEAR_CLIP = 0.06;     // the client draws nothing closer to the camera than 0.05
 
@@ -74,6 +75,7 @@ final class JavaSession {
     private final Key fontKey;
     private final Key mapFontKey;
     private final Key skinFontKey;
+    private final Key bigFontKey;
     MenuDef menu;
 
     private final World world;
@@ -85,6 +87,8 @@ final class JavaSession {
     private double menuDist = 1.2;
     private double near = 1;     // menuDist / the normal distance: below 1 when blocks are close, the whole menu shrinks with it
     private double gap = LAYER;  // gap between layers, towards the camera
+    /** Where the cursor is: in front of everything, also of a button that comes forward and of 3D items */
+    private double cursorDepth;
     private double pxPerDeg;
     private double cx, cy;       // cursor, GUI pixels
     /** Where the cursor may go (GUI px): the menu, or with Full screen the whole visible screen */
@@ -153,7 +157,7 @@ final class JavaSession {
     private final Map<String, DisplayHandle> items = new HashMap<>();
     private final Map<String, DisplayHandle> inputLabels = new HashMap<>();
     private final Map<String, RoulettePart> roulettes = new HashMap<>();
-    private record ScrollNode(DisplayHandle visual, double ox, double oy, double depth, float yaw, float pitch, MenuDef.Element el, MenuDef.Element area) {}
+    private record ScrollNode(DisplayHandle visual, double ox, double oy, double depth, float yaw, float pitch, MenuDef.Element el, MenuDef.Element area, double midX, double midY) {}
     private final List<ScrollNode> scrollNodes = new ArrayList<>();
     private final Map<String, double[]> scrollOffsets = new HashMap<>();
     private volatile String panGrabbed;
@@ -252,6 +256,7 @@ final class JavaSession {
         this.fontKey = Key.key(studio.font);
         this.mapFontKey = studio.mapFont.isEmpty() ? null : Key.key(studio.mapFont);
         this.skinFontKey = studio.skinFont.isEmpty() ? null : Key.key(studio.skinFont);
+        this.bigFontKey = studio.bigFont.isEmpty() ? null : Key.key(studio.bigFont);
         this.world = player.getWorld();
         this.lock = player.getLocation().clone();
         Location eye = player.getEyeLocation();
@@ -309,7 +314,7 @@ final class JavaSession {
             double free = ViewSpace.free(ViewSpace.boxes(world, cam, f, r, hw, hh, normal * 1.1), cam.getX(), cam.getY(), cam.getZ(),
                     f.getX(), f.getZ(), hw, hh, normal * 1.1);
             // the parts nearest to the camera must stay in front of the client's near plane
-            double front = ((m.elements.size() + 4) * LAYER + 0.018) / normal;   // 0.018: a hovered card comes forward
+            double front = ((m.elements.size() + 5) * LAYER + HOVER_LIFT) / normal;
             double px = 2 * Math.tan(Math.toRadians(35)) * studio.fill / Math.max(1, m.height);
             for (MenuDef.Element e : m.elements) {
                 if (e.type == MenuDef.Type.ITEM && e.item3d) front = Math.max(front, Math.min(e.w, e.h) * px);
@@ -395,6 +400,7 @@ final class JavaSession {
     /** Shows another menu in the same session (camera and cursor stay). */
     void switchTo(MenuDef next) {
         plugin.fireCloseEvent(player, this.menu.id, MenuCloseEvent.Reason.SWITCH_MENU, false);
+        if (plugin.typing() != null) plugin.typing().stop(player);
         clearMenu();
         this.menu = next;
         build(next);
@@ -434,6 +440,7 @@ final class JavaSession {
     private void teardown(MenuCloseEvent.Reason reason, boolean clearSessionData) {
         closed = true;
         closing = true;
+        if (plugin.typing() != null) plugin.typing().stop(player);
         cancelSneakHold();
         if (rotationTask != null) { rotationTask.cancel(); rotationTask = null; }
         clearMenu();
@@ -498,6 +505,13 @@ final class JavaSession {
     }
 
     Entity vehicle() { return vehicle; }
+
+    /** Tells the client's shaders that the player types (see TypingPack): the camera moves by less than 1/512 of a block */
+    void markTyping(boolean on) {
+        if (closed || !locked || camera == null || !camera.isValid()) return;
+        Vector c = on ? TypingPack.mark(cam) : cam;
+        CameraHook.teleportEntity(player, camera.entityId(), c.getX(), c.getY(), c.getZ(), yaw0, 0f);
+    }
 
     boolean sneakHoldReady() { return sneakHoldComplete; }
 
@@ -597,6 +611,7 @@ final class JavaSession {
         scrollOffsets.clear();
         items.clear();
         inputLabels.clear();
+        inputDepths.clear();
         dragYaw.clear();
         dragShown.clear();
         anims.clear();
@@ -657,8 +672,9 @@ final class JavaSession {
         double visH = 2 * d * Math.tan(Math.toRadians(fov / 2));
         double visW = visH * 16.0 / 9.0;
         // full screen: as big as a 16:9 screen allows, keeping a small safe edge
-        double fill = m.fullscreen ? plugin.fullscreenFill() : studio.fill;
-        double widthCap = m.fullscreen ? Math.min(0.99, fill + 0.04) : 0.95;
+        double fill = m.fillScreen ? 1.0 : m.fullscreen ? plugin.fullscreenFill() : studio.fill;
+        // edge to edge: a page a little wider than 16:9 may lose a hair at its sides rather than leave a gap above and below
+        double widthCap = m.fillScreen ? 1.025 : m.fullscreen ? Math.min(0.99, fill + 0.04) : 0.95;
         s = visH * fill / m.height;
         if (m.width * s > visW * widthCap) s = visW * widthCap / m.width;
         if (m.fullscreen) {
@@ -688,9 +704,12 @@ final class JavaSession {
                 fanStates.put(e.id, new FanState());
             }
         }
+        findRiders(m);
         double halfDeg = Math.toDegrees(Math.atan((m.height * s / 2) / d));
         double sensScale = plugin.autoSensitivity() ? plugin.sensitivity().scaleFor(player.getUniqueId()) : 1.0;
         pxPerDeg = (m.height / 2.0) / Math.max(1, halfDeg) * plugin.speedOf(player) * studio.sensitivity * sensScale;
+
+        cursorDepth = cursorDepthOf(m);
 
         PacketDisplays.beginBatch(player);
         PacketDisplays.setFovLockContext(m.fovLock);
@@ -702,7 +721,8 @@ final class JavaSession {
             int layer = 1;
             for (MenuDef.Element e : m.elements) {
                 double depth = layer++ * gap;
-                Anim a = !e.parent.isEmpty() && animById.containsKey(e.parent) ? animById.get(e.parent) : animById.get(e.id);
+                String carrier = !e.parent.isEmpty() ? e.parent : riders.getOrDefault(e.id, "");
+                Anim a = !carrier.isEmpty() && animById.containsKey(carrier) ? animById.get(carrier) : animById.get(e.id);
                 int startIdx = menuVisuals.size();
                 switch (e.type) {
                     case IMAGE -> {
@@ -717,14 +737,14 @@ final class JavaSession {
                         if (rawLabel == null) rawLabel = e.label;
                         if (!rawLabel.isEmpty()) {
                             labels.put(e.id, text(a, plugin.resolveText(player, rawLabel), e.labelColor, e.labelScale, e.labelShadow, "center",
-                                    e.x, e.y, e.w, e.h, depth + gap / 2));
+                                    e.x, e.y, e.w, e.h, depth + gap / 2, e.bigLabel));
                         }
                     }
                     case TEXT -> {
                         String rawText = plugin.dynamicText(player, e.id);
                         if (rawText == null) rawText = e.text;
                         texts.put(e.id, text(a, plugin.resolveText(player, rawText), e.color, e.scale, e.shadow, e.align,
-                                e.x, e.y, e.w, e.h, depth));
+                                e.x, e.y, e.w, e.h, depth, e.bigText));
                     }
                     case PLAYER_HEAD -> playerPart(a, e, depth);
                     case PLAYER_MODEL -> {
@@ -756,7 +776,10 @@ final class JavaSession {
                             double sd = sAt(eDepth);
                             double ox = rel.dot(r) / sd + m.width / 2.0;
                             double oy = m.height / 2.0 - rel.dot(u) / sd;
-                            scrollNodes.add(new ScrollNode(vh, ox, oy, eDepth, vLoc.getYaw(), vLoc.getPitch(), e, area));
+                            // each piece of a large picture comes and goes on its own
+                            MenuDef.Tile piece = e.type == MenuDef.Type.IMAGE && e.tiles.size() > 1 && ei - startIdx < e.tiles.size() ? e.tiles.get(ei - startIdx) : null;
+                            scrollNodes.add(new ScrollNode(vh, ox, oy, eDepth, vLoc.getYaw(), vLoc.getPitch(), e, area,
+                                    piece == null ? e.x + e.w / 2.0 : e.x + piece.x() + piece.w() / 2.0, piece == null ? e.y + e.h / 2.0 : e.y + piece.y() + piece.h() / 2.0));
                         }
                     }
                 }
@@ -778,7 +801,6 @@ final class JavaSession {
                 if (!cursorPlaced) { cx = m.width / 2.0; cy = m.height / 2.0; cursorPlaced = true; }
                 cx = clamp(cx, minX, maxX);
                 cy = clamp(cy, minY, maxY);
-                double cursorDepth = (menu.elements.size() + 3) * gap;
                 if (studio.cursorGlyph != null) {
                     cursor = spawnText(cursorOrigin(), glyphComponent(studio.cursorGlyph), (float) (sAt(cursorDepth) / TEXT_PX), false);
                 } else {
@@ -826,7 +848,7 @@ final class JavaSession {
                     String dyn = plugin.dynamicText(player, e.id);
                     String raw = dyn != null ? dyn : e.text;
                     if (t != null && (dyn != null || raw.indexOf('%') >= 0 || raw.indexOf('{') >= 0)) {
-                        t.setText(Texts.component(plugin.resolveText(player, raw), e.color));
+                        t.setText(styled(plugin.resolveText(player, raw), e.color, e.bigText));
                     }
                 } else if (e.type == MenuDef.Type.BUTTON) {
                     if (e.isToggle()) {
@@ -840,15 +862,10 @@ final class JavaSession {
                     String dyn = plugin.dynamicText(player, e.id);
                     String raw = dyn != null ? dyn : e.label;
                     if (t != null && (dyn != null || raw.indexOf('%') >= 0 || raw.indexOf('{') >= 0)) {
-                        t.setText(Texts.component(plugin.resolveText(player, raw), e == hovered && !e.hasHover() ? plugin.labelHoverColor() : e.labelColor));
+                        t.setText(styled(plugin.resolveText(player, raw), e == hovered && !e.hasHover() ? plugin.labelHoverColor() : e.labelColor, e.bigLabel));
                     }
                 } else if (e.type == MenuDef.Type.INPUT) {
-                    DisplayHandle t = inputLabels.get(e.id);
-                    if (t != null) {
-                        String curVal = plugin.getSessionVar(player.getUniqueId(), e.varName, e.defaultValue);
-                        String disp = (e.prefix != null ? e.prefix : "") + curVal + (e.suffix != null ? e.suffix : "") + " &7✎";
-                        t.setText(Texts.component(plugin.resolveText(player, disp), e.textColor));
-                    }
+                    drawInput(e);
                 } else if (e.type == MenuDef.Type.PLAYER_MODEL && models.containsKey(e.id)) {
                     models.get(e.id).refreshOutfit(player);
                 } else if (e.type == MenuDef.Type.ITEM && items.containsKey(e.id)) {
@@ -1397,6 +1414,13 @@ final class JavaSession {
         }
     }
 
+    /** What an input box shows: its value, or the hint while it is empty */
+    private String inputText(MenuDef.Element e) {
+        String now = plugin.getSessionVar(player.getUniqueId(), e.varName, e.defaultValue);
+        if ((now == null || now.isEmpty()) && e.placeholder != null && !e.placeholder.isBlank()) return "&7" + e.placeholder + " ✎";
+        return (e.prefix != null ? e.prefix : "") + (now == null ? "" : now) + (e.suffix != null ? e.suffix : "") + " &7✎";
+    }
+
     private void inputPart(Anim a, MenuDef.Element e, double depth) {
         Color bgCol = parseArgb(e.bgColor, 220);
         Color brCol = parseArgb(e.borderColor, 240);
@@ -1427,9 +1451,60 @@ final class JavaSession {
                 (byte) -1, brCol, false, TextDisplay.TextAlignment.CENTER, 200, 0, true);
         menuVisuals.add(bar);
 
-        String curVal = plugin.getSessionVar(player.getUniqueId(), e.varName, e.defaultValue);
-        String disp = (e.prefix != null ? e.prefix : "") + curVal + (e.suffix != null ? e.suffix : "") + " &7✎";
-        inputLabels.put(e.id, text(a, plugin.resolveText(player, disp), e.textColor, e.scale, e.shadow, e.align, e.x, e.y, e.w, e.h, depth + gap / 2));
+        inputDepths.put(e.id, depth + gap / 2);
+        inputLabels.put(e.id, text(a, plugin.resolveText(player, inputText(e)), e.textColor, e.scale, e.shadow, e.align, e.x + INPUT_PAD, e.y, e.w - 2 * INPUT_PAD, e.h, depth + gap / 2, false));
+        if (plugin.typing() != null && plugin.typing().view(player, e) != null) drawInput(e);
+    }
+
+    /** Room left and right of what stands in a field (GUI px) */
+    private static final int INPUT_PAD = 4;
+    private final Map<String, Double> inputDepths = new HashMap<>();
+
+    /**
+     * What stands in the field, or what is being typed. A text display is drawn around its middle: a text that starts at
+     * the left edge has to be moved when it gets longer.
+     */
+    void drawInput(MenuDef.Element e) {
+        DisplayHandle d = inputLabels.get(e.id);
+        Double depth = inputDepths.get(e.id);
+        if (closed || d == null || depth == null || !d.isValid()) return;
+        double k = Math.max(0.1, e.scale), width;
+        Component c;
+        JavaTyping.View v = plugin.typing() == null ? null : plugin.typing().view(player, e);
+        if (v == null) {
+            String s = plugin.resolveText(player, inputText(e));
+            c = Texts.component(s, e.textColor);
+            width = Fonts.width(s);
+        } else {
+            net.kyori.adventure.text.format.TextColor ink = net.kyori.adventure.text.format.TextColor.fromHexString(e.textColor == null ? "" : e.textColor);
+            net.kyori.adventure.text.format.TextColor back = net.kyori.adventure.text.format.TextColor.fromHexString(e.bgColor == null ? "" : e.bgColor);
+            if (ink == null) ink = NamedTextColor.WHITE;
+            // the end of a long text stays in sight
+            String s = v.text();
+            double room = Math.max(12, (e.w - 2 * INPUT_PAD) / k - 6);
+            while (s.length() > 1 && TextWidth.measure(s, false) > room) s = s.substring(1);
+            // the caret is always there, so the text does not jump when it blinks
+            c = Component.text(s, v.hint() ? NamedTextColor.YELLOW : ink)
+                    .append(Component.text("_", v.caret() ? ink : back == null ? NamedTextColor.BLACK : back)).shadowColor(net.kyori.adventure.text.format.ShadowColor.none());
+            width = TextWidth.measure(s, false) + 5;
+        }
+        double x = e.x + INPUT_PAD, w = e.w - 2 * INPUT_PAD, px = width * k;
+        double centreX = switch (e.align == null ? "center" : e.align) {
+            case "left" -> x + px / 2.0;
+            case "right" -> x + w - px / 2.0;
+            default -> x + w / 2.0;
+        };
+        PacketDisplays.beginBatch(player);
+        try {
+            d.setText(c);
+            // a scrolled field is moved by its list
+            if (e.scrollGroup.isEmpty()) {
+                Location l = toLocation(world(centreX - 0.5 * k, e.y + e.h / 2.0 + (6 - plugin.offsetY()) * k, depth));
+                d.teleport(l.getX(), l.getY(), l.getZ(), l.getYaw(), l.getPitch());
+            }
+        } finally {
+            PacketDisplays.endBatch(player);
+        }
     }
 
     private void scrollAreaPart(MenuDef.Element e, double depth) {
@@ -1551,12 +1626,13 @@ final class JavaSession {
         try {
             for (ScrollNode n : scrollNodes) {
                 if (!area.id.equals(n.area.id) || !n.visual.isValid()) continue;
+                if (!inArea(n, off)) {
+                    n.visual.hide();
+                    continue;
+                }
                 Vector p = world(n.ox - off[0], n.oy - off[1], n.depth);
                 n.visual.teleport(p.getX(), p.getY(), p.getZ(), n.yaw, n.pitch);
-                boolean vis = isVisibleInArea(n.el, area, off[0], off[1]);
-                if (!vis) {
-                    n.visual.hide();
-                } else if (visualsShown || !deferredVisuals.contains(n.visual)) {
+                if (visualsShown || !deferredVisuals.contains(n.visual)) {
                     n.visual.show();
                 }
             }
@@ -1565,9 +1641,9 @@ final class JavaSession {
         }
     }
 
-    private static boolean isVisibleInArea(MenuDef.Element el, MenuDef.Element area, double sx, double sy) {
-        double cxEl = el.x - sx + el.w / 2.0;
-        double cyEl = el.y - sy + el.h / 2.0;
+    private static boolean inArea(ScrollNode n, double[] off) {
+        MenuDef.Element area = n.area;
+        double cxEl = n.midX - off[0], cyEl = n.midY - off[1];
         return cxEl >= area.x && cxEl <= area.x + area.w && cyEl >= area.y && cyEl <= area.y + area.h;
     }
 
@@ -1575,7 +1651,7 @@ final class JavaSession {
         for (ScrollNode n : scrollNodes) {
             if (n.visual == ent) {
                 double[] off = scrollOffsets.getOrDefault(n.area.id, new double[]{0, 0});
-                return !isVisibleInArea(n.el, n.area, off[0], off[1]);
+                return !inArea(n, off);
             }
         }
         return false;
@@ -1735,8 +1811,23 @@ final class JavaSession {
                 .subtract(u.clone().multiply(up * sd));
     }
 
+    /**
+     * The last button of a page, once it came forward, was in front of a cursor that only stood a few layers above the
+     * page. 3D things reach further: see where each of them ends.
+     */
+    private double cursorDepthOf(MenuDef m) {
+        double top = m.elements.size() * gap, front = top + HOVER_LIFT * near;
+        for (MenuDef.Element e : m.elements) {
+            double reach = e.type == MenuDef.Type.ITEM && e.item3d ? Math.min(e.w, e.h)
+                    : e.type == MenuDef.Type.CUSTOM_MODEL ? Math.min(e.w, e.h) * 0.6
+                    : e.type == MenuDef.Type.PLAYER_MODEL && e.java3d ? e.h * 0.2 : 0;
+            if (reach > 0) front = Math.max(front, top + reach * s);
+        }
+        // never so close to the eye that the client stops drawing it
+        return Math.max(top, Math.min(front, menuDist - NEAR_CLIP - 4 * gap)) + 3 * gap;
+    }
+
     private Vector cursorOrigin() {
-        double cursorDepth = (menu.elements.size() + 3) * gap;
         if (studio.cursorGlyph == null) {
             return world(cx + 3.0, cy + 5.0, cursorDepth);
         }
@@ -1831,11 +1922,41 @@ final class JavaSession {
         return real;
     }
 
-    /** A line of normal text inside the box x,y,w,h (vertically centred; aligned left / centre / right) */
+    /** Pictures, texts, items and heads that lie on a button: element id -> button id */
+    private final Map<String, String> riders = new HashMap<>();
+    private static final Set<MenuDef.Type> RIDES = java.util.EnumSet.of(MenuDef.Type.IMAGE, MenuDef.Type.TEXT, MenuDef.Type.ITEM, MenuDef.Type.PLAYER_HEAD);
+
+    /**
+     * A button under the cursor grows and comes forward. What was put on top of it (a title, an icon) has to come along,
+     * or the button covers it.
+     */
+    private void findRiders(MenuDef m) {
+        riders.clear();
+        for (int i = 0; i < m.elements.size(); i++) {
+            MenuDef.Element e = m.elements.get(i);
+            if (!RIDES.contains(e.type) || !e.parent.isEmpty() || !e.fanGroup.isEmpty() || e.animated()) continue;
+            double mx = e.x + e.w / 2.0, my = e.y + e.h / 2.0;
+            for (int k = i - 1; k >= 0; k--) {
+                MenuDef.Element b = m.elements.get(k);
+                if (b.type != MenuDef.Type.BUTTON || b.hover == null && b.press == null || !b.scrollGroup.equals(e.scrollGroup)) continue;
+                // a text's box may be wider than its words: only its start and its height count
+                boolean on = e.type == MenuDef.Type.TEXT && "left".equals(e.align) ? b.contains(e.x + 1, my) : b.contains(mx, my) && e.w <= b.w * 1.3 && e.h <= b.h * 1.3;
+                if (on) { riders.put(e.id, b.id); break; }
+            }
+        }
+    }
+
+    private Component styled(String content, String color, boolean big) {
+        Component c = Texts.component(content, color);
+        return big && bigFontKey != null ? c.font(bigFontKey) : c;
+    }
+
+    /** A line of text inside the box x,y,w,h (vertically centred; aligned left / centre / right) */
     private DisplayHandle text(Anim a, String content, String color, double scale, boolean shadow, String align,
-                               int x, int y, int w, int h, double depth) {
-        double k = Math.max(0.1, scale);
-        double width = Fonts.width(content) * k;      // GUI px, approximate for unusual characters
+                               int x, int y, int w, int h, double depth, boolean big) {
+        boolean large = big && bigFontKey != null;
+        double k = Math.max(0.1, scale) * (large ? Fonts.BIG_PX : 1);
+        double width = Fonts.width(content, large ? studio.bigWidths : null) * k;      // GUI px, approximate for unusual characters
         double centreX = switch (align == null ? "center" : align) {
             case "left" -> x + width / 2.0;
             case "right" -> x + w - width / 2.0;
@@ -1843,8 +1964,9 @@ final class JavaSession {
         };
         // default font: 8 px glyphs, ascent 7 → centre 6 px above the origin (in text px)
         double ox = centreX - 0.5 * k;
-        double oy = y + h / 2.0 + (6 - plugin.offsetY()) * k;
-        return spawnPart(a, ox, oy, depth, Texts.component(content, color), (float) (s * k / TEXT_PX), shadow).d;
+        // big font: the base line is the same 3 px above the origin, capitals are 10 px high → centre 8 px above it
+        double oy = y + h / 2.0 + ((large ? 8 : 6) - plugin.offsetY()) * k;
+        return spawnPart(a, ox, oy, depth, styled(content, color, large), (float) (s * k / TEXT_PX), shadow).d;
     }
 
     /**
@@ -1983,7 +2105,7 @@ final class JavaSession {
                         int dur = fast ? 1 : 2;
                         int op = opacity(es, ms);
                         double alphaFactor = Math.max(0.0, Math.min(1.0, es[Motion.ALPHA] * ms[Motion.ALPHA] / 10000.0));
-                        double hoverZ = (e.hover != null && a.hoverW > 0) ? 0.018 * near * a.hoverW : 0.0;
+                        double hoverZ = (e.hover != null && a.hoverW > 0) ? HOVER_LIFT * near * a.hoverW : 0.0;
                         for (Part p : a.parts) push(p, transform(p, e, es, ms, hoverZ), op, dur, alphaFactor);
                     }
                 }
@@ -2359,7 +2481,7 @@ final class JavaSession {
                 } else {
                     Component txt = Texts.component(plugin.resolveText(player, tip.tooltip));
                     if (tooltipDisplay == null || !tooltipDisplay.isValid()) {
-                        float scale = (float) (sAt((menu.elements.size() + 2) * gap) * 0.85 / TEXT_PX);
+                        float scale = (float) (sAt(cursorDepth - gap) * 0.85 / TEXT_PX);
                         Vector pos = tooltipWorldPos();
                         PacketDisplays.setFovLockContext(menu != null && menu.fovLock);
                         try {
@@ -2387,7 +2509,7 @@ final class JavaSession {
         if (tx > maxX - 95) tx = Math.max(minX + 4, cx - 95);
         double ty = cy + 6;
         if (ty > maxY - 40) ty = Math.max(minY + 4, cy - 30);
-        return world(tx, ty, (menu.elements.size() + 2) * gap);
+        return world(tx, ty, cursorDepth - gap);
     }
 
     private void updateTooltipPosition() {
@@ -2446,7 +2568,7 @@ final class JavaSession {
         if (lab != null && !e.hasHover()) {
             String dyn = plugin.dynamicText(player, e.id);
             String raw = dyn != null ? dyn : e.label;
-            lab.setText(Texts.component(plugin.resolveText(player, raw), on ? plugin.labelHoverColor() : e.labelColor));
+            lab.setText(styled(plugin.resolveText(player, raw), on ? plugin.labelHoverColor() : e.labelColor, e.bigLabel));
         }
     }
 
@@ -2456,6 +2578,12 @@ final class JavaSession {
         long now = System.currentTimeMillis();
         if (now - lastClick < plugin.clickCooldownMs()) return;
         lastClick = now;
+        if (plugin.dialogs() != null) plugin.dialogs().typingOver(player);
+        if (plugin.typing() != null) {
+            // a click somewhere else ends typing and does what it always does; one on the field only ends it
+            MenuDef.Element was = plugin.typing().leave(player);
+            if (was != null && was == hovered) return;
+        }
         if (panGrabbed != null) {
             // letting go of a map that did not move: back to the player
             MenuDef.Element map = mapById(panGrabbed);
@@ -2519,6 +2647,11 @@ final class JavaSession {
             plugin.beginJavaChatInput(player, menu, b);
             return;
         }
+        runButton(b);
+    }
+
+    /** What the button does, then the page again or gone */
+    void runButton(MenuDef.Element b) {
         Actions.After after = Actions.run(plugin, player, menu, b, false);
         if (after == Actions.After.CLOSE) plugin.java().close(player, MenuCloseEvent.Reason.BUTTON_CLOSE);
         else if (after == Actions.After.STAY) {

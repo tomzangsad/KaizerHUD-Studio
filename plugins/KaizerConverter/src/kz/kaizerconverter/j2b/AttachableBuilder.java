@@ -307,6 +307,32 @@ public final class AttachableBuilder {
     }
 
     /**
+     * Worn 3D armor: a finished item attachable shows {@code geometry.worn} instead of the item in hand while the
+     * piece is worn (nothing in first person, where it would cover the view).
+     */
+    public static void addWornGeometry(JsonObject attachable, String wornGeoIdentifier, String wornRenderControllerId) {
+        JsonObject desc = attachable.getAsJsonObject("minecraft:attachable").getAsJsonObject("description");
+        desc.getAsJsonObject("geometry").addProperty("worn", wornGeoIdentifier);
+        String held = "c.item_slot == 'main_hand' || c.item_slot == 'off_hand'";
+        JsonArray rcs = new JsonArray();
+        rcs.add(condObj(desc.getAsJsonArray("render_controllers").get(0).getAsString(), held));
+        rcs.add(condObj(wornRenderControllerId, "!(" + held + ") && !c.is_first_person"));
+        desc.add("render_controllers", rcs);
+    }
+
+    /** The item render controller (static, or animated with more than one frame) drawing {@code geometry.worn}. */
+    public static JsonObject wornRenderController(String rcId, int frameCount, int frametimeTicks) {
+        JsonObject root = frameCount > 1
+                ? animatedItemRenderController(rcId, frameCount, frametimeTicks) : defaultItemRenderController();
+        JsonObject rc = root.getAsJsonObject("render_controllers").entrySet().iterator().next().getValue().getAsJsonObject();
+        rc.addProperty("geometry", "geometry.worn");
+        JsonObject rcs = new JsonObject();
+        rcs.add(rcId, rc);
+        root.add("render_controllers", rcs);
+        return root;
+    }
+
+    /**
      * Builds a Bedrock {@code format_version: "1.10.0"} attachable for a 2D custom Spear ({@code kaizer:spear_2d} tag)
      * using the 32x32 {@code texture_meshes} spear geometry and vanilla-matching hold / spin-charge / jab / recoil animations.
      */

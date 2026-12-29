@@ -10,7 +10,9 @@ import net.kyori.adventure.text.format.TextColor;
 import net.kyori.adventure.text.format.TextDecoration;
 
 import java.util.ArrayList;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Converts Adventure Component trees and embedded Birdflop hex formats
@@ -23,11 +25,13 @@ import java.util.List;
 final class BedrockHexConverter {
 
     private final BedrockHexEngine engine;
+    private final BedrockHexSmoother smoother;
     private volatile boolean parseLegacySectionHex = true;
     private volatile boolean parseAmpersandHex = true;
 
     BedrockHexConverter(BedrockHexEngine engine) {
         this.engine = engine;
+        this.smoother = new BedrockHexSmoother(engine);
     }
 
     void setParseOptions(boolean parseLegacySectionHex, boolean parseAmpersandHex) {
@@ -40,9 +44,8 @@ final class BedrockHexConverter {
     /** Bedrock native DebugText (TEXT_DISPLAY hologram) truncates any single line past 128 UTF-8 bytes; keep 4B safety margin. */
     private static final int MAX_DEBUG_TEXT_LINE_BYTES = 124;
 
-    private static final double[] GLYPH_PENALTIES = {0.0008, 0.0025, 0.008, 0.025, 0.08, 0.30, 1.0e6};
-    private static final double[] GLYPH_NOBOLD_PENALTIES = {0.0025, 0.015, 0.08, 1.0e6};
-    private static final double[] PLAIN_PENALTIES = {0.0, 0.002, 0.01, 0.05, 0.25, 1.0e6};
+    private static final int NO_LIMIT = Integer.MAX_VALUE;
+    private static final double CHEAPEST_SWITCH = 1.0e-5, DEAREST_SWITCH = 1.0;
 
     ConvertResult convert(Component root) {
         if (root == null) return new ConvertResult(null, false);
@@ -51,12 +54,9 @@ final class BedrockHexConverter {
         // MiniMessage per-character gradient children, cutting Bedrock UTF-8 length by 2-3x and
         // preventing Bedrock DebugText per-line truncation!
         if (canFlatten(root) && containsHexInTree(root, Style.empty())) {
-            StringBuilder out = new StringBuilder(64);
-            FlatState state = new FlatState();
-            flattenWalk(root, Style.empty(), out, state);
-            return new ConvertResult(Component.text(out.toString()), true);
+            return encode(root, NO_LIMIT);
         }
-        return walk(root, Style.empty());
+        return walk(root, Style.empty(), planTree(root));
     }
 
     /**
@@ -66,72 +66,95 @@ final class BedrockHexConverter {
     ConvertResult convertForDebugText(Component root) {
         if (root == null) return new ConvertResult(null, false);
         if (!canFlatten(root) || !containsHexInTree(root, Style.empty())) {
-            return walk(root, Style.empty());
+            return walk(root, Style.empty(), planTree(root));
         }
+        return encode(root, MAX_DEBUG_TEXT_LINE_BYTES);
+    }
+
+    /** Writes a pure text tree as one string with colour codes, each line at most {@code maxBytes} long if possible. */
+    private ConvertResult encode(Component root, int maxBytes) {
         List<List<FlatAtom>> lines = new ArrayList<>();
         lines.add(new ArrayList<>());
         collectAtoms(root, Style.empty(), lines);
 
         StringBuilder out = new StringBuilder(128);
         FlatState state = new FlatState();
-        BedrockHexEngine.Mode mode = engine.getMode();
-        boolean glyphsAllowed = (mode == BedrockHexEngine.Mode.HYBRID_GLYPH);
-
+        // Bedrock keeps bold after a colour code, so a line with a limit writes §l once; elsewhere it is repeated,
+        // because the text may still pass a plugin that reads the codes the Java way.
+        state.keepsStyle = maxBytes != NO_LIMIT;
+        boolean glyphs = engine.getMode() == BedrockHexEngine.Mode.HYBRID_GLYPH;
         for (int li = 0; li < lines.size(); li++) {
+            // The colour is not reset at a line break: Bedrock carries it over, so the next line writes its own code
             if (li > 0) out.append('\n');
-            List<FlatAtom> line = lines.get(li);
-
-            // Stage 0: full quality (69 base colors × 26 tints + bold)
-            FlatState trialState = state.copy();
-            String bestLine = encodeLine(line, trialState, glyphsAllowed, true, 0.0);
-            FlatState bestEndState = trialState;
-            int bestBytes = utf8Length(bestLine);
-
-            // Stage 1: tint-sticky glyphs (keeps full 69-color OKLab + bold while eliminating ping-pong tint switches)
-            if (bestBytes > MAX_DEBUG_TEXT_LINE_BYTES && glyphsAllowed) {
-                for (double pen : GLYPH_PENALTIES) {
-                    FlatState s = state.copy();
-                    String cand = encodeLine(line, s, true, true, pen);
-                    int b = utf8Length(cand);
-                    if (b < bestBytes) { bestLine = cand; bestEndState = s; bestBytes = b; }
-                    if (bestBytes <= MAX_DEBUG_TEXT_LINE_BYTES) break;
-                }
-            }
-            // Stage 2: drop §l re-emission on ultra-dense glyph lines while keeping 69-color OKLab glyphs
-            if (bestBytes > MAX_DEBUG_TEXT_LINE_BYTES && glyphsAllowed) {
-                for (double pen : GLYPH_NOBOLD_PENALTIES) {
-                    FlatState s = state.copy();
-                    String cand = encodeLine(line, s, true, false, pen);
-                    int b = utf8Length(cand);
-                    if (b < bestBytes) { bestLine = cand; bestEndState = s; bestBytes = b; }
-                    if (bestBytes <= MAX_DEBUG_TEXT_LINE_BYTES) break;
-                }
-            }
-            // Stage 3: 1-byte plain chars + 26 Bedrock tints (for 42+ char lines where 3-byte glyphs physically cannot fit)
-            if (bestBytes > MAX_DEBUG_TEXT_LINE_BYTES) {
-                for (double pen : PLAIN_PENALTIES) {
-                    FlatState s = state.copy();
-                    String cand = encodeLine(line, s, false, true, pen);
-                    int b = utf8Length(cand);
-                    if (b < bestBytes) { bestLine = cand; bestEndState = s; bestBytes = b; }
-                    if (bestBytes <= MAX_DEBUG_TEXT_LINE_BYTES) break;
-                }
-            }
-            // Stage 4: plain chars without bold + max sticky
-            if (bestBytes > MAX_DEBUG_TEXT_LINE_BYTES) {
-                FlatState s = state.copy();
-                String cand = encodeLine(line, s, false, false, 1.0e6);
-                int b = utf8Length(cand);
-                if (b < bestBytes) { bestLine = cand; bestEndState = s; bestBytes = b; }
-            }
-
-            out.append(bestLine);
-            state = bestEndState;
+            Encoded line = encodeLine(lines.get(li), state, glyphs, maxBytes);
+            out.append(line.text());
+            state = line.end();
         }
         return new ConvertResult(Component.text(out.toString()), true);
     }
 
-    private record FlatAtom(char ch, int rgb, char named, boolean bold, boolean italic, boolean obf) {}
+    private record Encoded(String text, FlatState end, int bytes) {}
+
+    /**
+     * The best looking version of a line that fits: coloured letters (3 bytes each), without bold, then the client's
+     * font (1 byte each) with Bedrock's own colours. In each, colour codes are only made as rare as needed.
+     */
+    private Encoded encodeLine(List<FlatAtom> line, FlatState state, boolean glyphsAllowed, int maxBytes) {
+        Encoded shortest = null;
+        for (int way = glyphsAllowed ? 0 : 2; way < 4; way++) {
+            boolean glyphs = way < 2, bold = way % 2 == 0;
+            Encoded full = encodeLine(line, state, glyphs, bold, 0);
+            if (full.bytes() <= maxBytes) return full;
+            Encoded fits = encodeLine(line, state, glyphs, bold, DEAREST_SWITCH);
+            if (shortest == null || fits.bytes() < shortest.bytes()) shortest = fits;
+            if (fits.bytes() > maxBytes) continue;
+            double low = Math.log(CHEAPEST_SWITCH), high = Math.log(DEAREST_SWITCH);
+            for (int i = 0; i < 6; i++) {
+                double mid = (low + high) / 2;
+                Encoded e = encodeLine(line, state, glyphs, bold, Math.exp(mid));
+                if (e.bytes() <= maxBytes) { fits = e; high = mid; } else { low = mid; }
+            }
+            return fits;
+        }
+        return shortest;
+    }
+
+    private BedrockHexEngine.MatchResult[] planLine(List<FlatAtom> line, boolean glyphs, double switchCost) {
+        int n = line.size();
+        char[] chars = new char[n];
+        int[] rgb = new int[n];
+        boolean[] skip = new boolean[n];
+        for (int i = 0; i < n; i++) {
+            FlatAtom a = line.get(i);
+            chars[i] = a.ch();
+            skip[i] = isSpace(a.ch());
+            rgb[i] = BedrockHexEngine.isPrivateUseChar(a.ch()) ? -1 : a.rgb();
+        }
+        return smoother.plan(chars, rgb, skip, glyphs, switchCost);
+    }
+
+    private static boolean isSpace(char c) { return c == ' ' || c == '\u00A0'; }
+
+    /** Matches for every letter of a tree with click or hover parts, by the component it is in and its place there. */
+    private Map<Component, BedrockHexEngine.MatchResult[]> planTree(Component root) {
+        Map<Component, BedrockHexEngine.MatchResult[]> plan = new IdentityHashMap<>();
+        if (!containsHexInTree(root, Style.empty())) return plan;
+        List<List<FlatAtom>> lines = new ArrayList<>();
+        lines.add(new ArrayList<>());
+        collectAtoms(root, Style.empty(), lines);
+        boolean glyphs = engine.getMode() == BedrockHexEngine.Mode.HYBRID_GLYPH;
+        for (List<FlatAtom> line : lines) {
+            BedrockHexEngine.MatchResult[] m = planLine(line, glyphs, 0);
+            for (int i = 0; i < m.length; i++) {
+                if (m[i] == null) continue;
+                FlatAtom a = line.get(i);
+                plan.computeIfAbsent(a.owner(), k -> new BedrockHexEngine.MatchResult[((TextComponent) k).content().length()])[a.index()] = m[i];
+            }
+        }
+        return plan;
+    }
+
+    private record FlatAtom(char ch, int rgb, char named, boolean bold, boolean italic, boolean obf, Component owner, int index) {}
 
     private void collectAtoms(Component comp, Style inheritedStyle, List<List<FlatAtom>> lines) {
         Style effective = comp.style().merge(inheritedStyle, Style.Merge.Strategy.IF_ABSENT_ON_TARGET);
@@ -181,9 +204,14 @@ final class BedrockHexConverter {
                         i++;
                         continue;
                     }
-                    lines.get(lines.size() - 1).add(new FlatAtom(c, activeRgb, activeNamed, curBold, curItalic, curObf));
+                    lines.get(lines.size() - 1).add(new FlatAtom(c, activeRgb, activeNamed, curBold, curItalic, curObf, comp, i));
                     i++;
                 }
+            }
+        }
+        if (comp instanceof TranslatableComponent tc) {
+            for (TranslationArgument arg : tc.arguments()) {
+                if (arg.value() instanceof Component a) collectAtoms(a, effective, lines);
             }
         }
         for (Component child : comp.children()) {
@@ -191,41 +219,33 @@ final class BedrockHexConverter {
         }
     }
 
-    private String encodeLine(List<FlatAtom> atoms, FlatState state, boolean useGlyphs, boolean allowBold, double switchPenalty) {
+    private Encoded encodeLine(List<FlatAtom> atoms, FlatState start, boolean useGlyphs, boolean allowBold, double switchCost) {
+        FlatState state = start.copy();
+        BedrockHexEngine.MatchResult[] plan = planLine(atoms, useGlyphs, switchCost);
         StringBuilder sb = new StringBuilder(atoms.size() * 4);
-        boolean firstRgbOfLine = true;
-        for (FlatAtom a : atoms) {
+        for (int i = 0; i < plan.length; i++) {
+            FlatAtom a = atoms.get(i);
             char c = a.ch();
             boolean wantBold = allowBold && a.bold();
-            if (c == ' ' || c == '\u00A0') {
+            if (isSpace(c)) {
+                // Spaces show no colour: keep the current run instead of writing codes around every word gap
                 if (state.bold != wantBold || state.italic != a.italic() || state.obf != a.obf()) {
                     state.transition(sb, state.color != 0 ? state.color : a.named(), wantBold, a.italic(), a.obf());
                 }
                 sb.append(c);
                 continue;
             }
-            if (a.rgb() < 0 || BedrockHexEngine.isPrivateUseChar(c)) {
+            BedrockHexEngine.MatchResult match = plan[i];
+            if (match == null) {
                 state.transition(sb, a.named(), wantBold, a.italic(), a.obf());
                 sb.append(c);
                 continue;
             }
-            char stickyTint = firstRgbOfLine ? 0 : state.color;
-            firstRgbOfLine = false;
-            char tintCode;
-            char outChar;
-            if (useGlyphs && engine.isMappable(c)) {
-                BedrockHexEngine.MatchResult match = engine.matchGlyphForCharSticky(a.rgb(), c, stickyTint, switchPenalty);
-                tintCode = match.tint().code();
-                outChar = engine.toColoredGlyphChar(c, match.baseIndex());
-            } else {
-                BedrockHexEngine.MatchResult match = engine.matchPlainSticky(a.rgb(), stickyTint, switchPenalty);
-                tintCode = match.tint().code();
-                outChar = c;
-            }
-            state.transition(sb, tintCode, wantBold, a.italic(), a.obf());
-            sb.append(outChar);
+            state.transition(sb, match.tint().code(), wantBold, a.italic(), a.obf());
+            sb.append(match.usesGlyph() ? engine.toColoredGlyphChar(c, match.baseIndex()) : c);
         }
-        return sb.toString();
+        String text = sb.toString();
+        return new Encoded(text, state, utf8Length(text));
     }
 
     private static int utf8Length(CharSequence s) {
@@ -256,6 +276,11 @@ final class BedrockHexConverter {
 
     private boolean containsHexInTree(Component comp, Style inheritedStyle) {
         Style effective = comp.style().merge(inheritedStyle, Style.Merge.Strategy.IF_ABSENT_ON_TARGET);
+        if (comp instanceof TranslatableComponent tc) {
+            for (TranslationArgument arg : tc.arguments()) {
+                if (arg.value() instanceof Component a && containsHexInTree(a, effective)) return true;
+            }
+        }
         if (comp instanceof TextComponent tc) {
             String content = tc.content();
             if (!content.isEmpty()) {
@@ -276,12 +301,8 @@ final class BedrockHexConverter {
         boolean italic;
         boolean obf;
 
-        void resetLine() {
-            color = 0;
-            bold = false;
-            italic = false;
-            obf = false;
-        }
+        /** Bold and the like stay on after a colour code */
+        boolean keepsStyle;
 
         FlatState copy() {
             FlatState c = new FlatState();
@@ -289,6 +310,7 @@ final class BedrockHexConverter {
             c.bold = this.bold;
             c.italic = this.italic;
             c.obf = this.obf;
+            c.keepsStyle = this.keepsStyle;
             return c;
         }
 
@@ -316,10 +338,11 @@ final class BedrockHexConverter {
                 } else {
                     out.append('§').append(effectiveTarget);
                     color = effectiveTarget;
-                    // Bedrock resets decorations whenever any color code is emitted
-                    bold = false;
-                    italic = false;
-                    obf = false;
+                    if (!keepsStyle) {
+                        bold = false;
+                        italic = false;
+                        obf = false;
+                    }
                 }
             }
             if (wantBold && !bold) {
@@ -358,134 +381,7 @@ final class BedrockHexConverter {
         return 0;
     }
 
-    private void flattenWalk(Component comp, Style inheritedStyle, StringBuilder out, FlatState state) {
-        Style effective = comp.style().merge(inheritedStyle, Style.Merge.Strategy.IF_ABSENT_ON_TARGET);
-        if (comp instanceof TextComponent tc) {
-            String content = tc.content();
-            if (!content.isEmpty()) {
-                TextColor tcColor = effective.color();
-                int activeRgb = (tcColor != null && !(tcColor instanceof NamedTextColor)) ? tcColor.value() : -1;
-                char activeNamed = (tcColor instanceof NamedTextColor n) ? legacyCodeForNamed(n) : 0;
-                boolean curBold = effective.decoration(TextDecoration.BOLD) == TextDecoration.State.TRUE;
-                boolean curItalic = effective.decoration(TextDecoration.ITALIC) == TextDecoration.State.TRUE;
-                boolean curObf = effective.decoration(TextDecoration.OBFUSCATED) == TextDecoration.State.TRUE;
-
-                BedrockHexEngine.Mode mode = engine.getMode();
-                int len = content.length();
-                int i = 0;
-                while (i < len) {
-                    char c = content.charAt(i);
-
-                    if (parseLegacySectionHex && c == '§' && i + 13 < len
-                            && (content.charAt(i + 1) == 'x' || content.charAt(i + 1) == 'X')) {
-                        int parsed = parseSpigotHex(content, i, '§');
-                        if (parsed >= 0) {
-                            activeRgb = parsed;
-                            activeNamed = 0;
-                            i += 14;
-                            continue;
-                        }
-                    }
-                    if (parseAmpersandHex && c == '&' && i + 13 < len
-                            && (content.charAt(i + 1) == 'x' || content.charAt(i + 1) == 'X')) {
-                        int parsed = parseSpigotHex(content, i, '&');
-                        if (parsed >= 0) {
-                            activeRgb = parsed;
-                            activeNamed = 0;
-                            i += 14;
-                            continue;
-                        }
-                    }
-                    if (parseAmpersandHex && c == '&' && i + 7 < len && content.charAt(i + 1) == '#') {
-                        int parsed = parseSixHex(content, i + 2);
-                        if (parsed >= 0) {
-                            activeRgb = parsed;
-                            activeNamed = 0;
-                            i += 8;
-                            continue;
-                        }
-                    }
-                    if ((c == '§' || (parseAmpersandHex && c == '&')) && i + 1 < len) {
-                        char code = Character.toLowerCase(content.charAt(i + 1));
-                        if (isStandardLegacyColorOrReset(code)) {
-                            activeRgb = -1;
-                            activeNamed = (code == 'r') ? 'f' : code;
-                            if (code == 'r') {
-                                curBold = false;
-                                curItalic = false;
-                                curObf = false;
-                            }
-                            i += 2;
-                            continue;
-                        } else if (code == 'l') {
-                            curBold = true;
-                            i += 2;
-                            continue;
-                        } else if (code == 'o') {
-                            curItalic = true;
-                            i += 2;
-                            continue;
-                        } else if (code == 'k') {
-                            curObf = true;
-                            i += 2;
-                            continue;
-                        } else if (code == 'n' || code == 'm') {
-                            // Bedrock has no §n/§m formatting (they map to Copper/Redstone colors); strip safely
-                            i += 2;
-                            continue;
-                        }
-                    }
-
-                    if (c == '\n') {
-                        out.append('\n');
-                        // Do NOT reset state.color on '\n': Bedrock DebugText carries the previous
-                        // line's active color/style across newlines, so keeping state intact ensures
-                        // the next line emits §r / §<code> whenever its color differs!
-                        i++;
-                        continue;
-                    }
-
-                    if (c == ' ' || c == '\u00A0') {
-                        // Spaces / NBSP are invisible in foreground color: keep current color run intact
-                        // so we don't emit pointless §r / §color codes around every word gap.
-                        if (state.bold != curBold || state.italic != curItalic || state.obf != curObf) {
-                            state.transition(out, state.color != 0 ? state.color : activeNamed, curBold, curItalic, curObf);
-                        }
-                        out.append(c);
-                        i++;
-                        continue;
-                    }
-
-                    if (activeRgb < 0 || BedrockHexEngine.isPrivateUseChar(c)) {
-                        state.transition(out, activeNamed, curBold, curItalic, curObf);
-                        out.append(c);
-                        i++;
-                        continue;
-                    }
-
-                    char tintCode;
-                    char outChar;
-                    if (mode == BedrockHexEngine.Mode.HYBRID_GLYPH && engine.isMappable(c)) {
-                        BedrockHexEngine.MatchResult match = engine.matchGlyphForChar(activeRgb, c);
-                        tintCode = match.tint().code();
-                        outChar = engine.toColoredGlyphChar(c, match.baseIndex());
-                    } else {
-                        BedrockHexEngine.MatchResult match = engine.matchPlain(activeRgb);
-                        tintCode = match.tint().code();
-                        outChar = c;
-                    }
-                    state.transition(out, tintCode, curBold, curItalic, curObf);
-                    out.append(outChar);
-                    i++;
-                }
-            }
-        }
-        for (Component child : comp.children()) {
-            flattenWalk(child, effective, out, state);
-        }
-    }
-
-    private ConvertResult walk(Component comp, Style inheritedStyle) {
+    private ConvertResult walk(Component comp, Style inheritedStyle, Map<Component, BedrockHexEngine.MatchResult[]> plan) {
         Style ownStyle = comp.style();
         Style effectiveStyle = ownStyle.merge(inheritedStyle, Style.Merge.Strategy.IF_ABSENT_ON_TARGET);
 
@@ -496,7 +392,7 @@ final class BedrockHexConverter {
         if (!origChildren.isEmpty()) {
             newChildren = new ArrayList<>(origChildren.size());
             for (Component child : origChildren) {
-                ConvertResult childRes = walk(child, effectiveStyle);
+                ConvertResult childRes = walk(child, effectiveStyle, plan);
                 newChildren.add(childRes.component());
                 if (childRes.changed()) changed = true;
             }
@@ -511,7 +407,7 @@ final class BedrockHexConverter {
                 newArgs = new ArrayList<>(origArgs.size());
                 for (TranslationArgument arg : origArgs) {
                     if (arg.value() instanceof Component argComp) {
-                        ConvertResult argRes = walk(argComp, effectiveStyle);
+                        ConvertResult argRes = walk(argComp, effectiveStyle, plan);
                         if (argRes.changed()) {
                             newArgs.add(TranslationArgument.component(argRes.component()));
                             argsChanged = true;
@@ -547,7 +443,7 @@ final class BedrockHexConverter {
             return new ConvertResult(textComp.children(newChildren), true);
         }
 
-        List<Component> convertedParts = convertStringContent(content, effectiveStyle, isCustomRgb ? effectiveColor.value() : -1);
+        List<Component> convertedParts = convertStringContent(content, effectiveStyle, isCustomRgb ? effectiveColor.value() : -1, plan.get(comp));
 
         TextComponent.Builder wrapper = Component.text();
         Style wrapperStyle = stripRgbColor(ownStyle);
@@ -578,7 +474,7 @@ final class BedrockHexConverter {
         return false;
     }
 
-    private List<Component> convertStringContent(String content, Style baseStyle, int initialRgb) {
+    private List<Component> convertStringContent(String content, Style baseStyle, int initialRgb, BedrockHexEngine.MatchResult[] plan) {
         List<Component> out = new ArrayList<>();
         if (content.isEmpty()) return out;
 
@@ -671,19 +567,10 @@ final class BedrockHexConverter {
                 continue;
             }
 
-            BedrockHexEngine.Mode mode = engine.getMode();
-            BedrockHexEngine.Tint tint;
-            char outChar;
-
-            if (mode == BedrockHexEngine.Mode.HYBRID_GLYPH && engine.isMappable(c)) {
-                BedrockHexEngine.MatchResult match = engine.matchGlyphForChar(activeRgb, c);
-                tint = match.tint();
-                outChar = engine.toColoredGlyphChar(c, match.baseIndex());
-            } else {
-                BedrockHexEngine.MatchResult match = engine.matchPlain(activeRgb);
-                tint = match.tint();
-                outChar = c;
-            }
+            BedrockHexEngine.MatchResult match = plan != null ? plan[i] : null;
+            if (match == null) match = engine.match(activeRgb, c, engine.getMode() == BedrockHexEngine.Mode.HYBRID_GLYPH);
+            BedrockHexEngine.Tint tint = match.tint();
+            char outChar = match.usesGlyph() ? engine.toColoredGlyphChar(c, match.baseIndex()) : c;
 
             if (batchActive && batchTint == tint && batchStyle.equals(currentDeco)) {
                 batchText.append(outChar);

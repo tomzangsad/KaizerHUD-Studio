@@ -79,7 +79,10 @@ final class JavaDialogs implements Listener {
         }
     }
 
-    private record CustomInputPending(String nonce, java.util.function.Consumer<String> onSubmit) {}
+    private record CustomInputPending(String nonce, java.util.function.Consumer<String> onSubmit, Runnable onCancel, java.util.function.Consumer<List<String>> onAll) {}
+
+    /** One line to type in */
+    record TypeField(String label, String initial, int max) {}
 
     private final Map<UUID, CustomInputPending> customInputs = new ConcurrentHashMap<>();
 
@@ -705,16 +708,62 @@ final class JavaDialogs implements Listener {
     void openCustomInputDialog(Player p, String titleRaw, String initial, java.util.function.Consumer<String> onSubmit) {
         if (p == null || !p.isOnline() || onSubmit == null) return;
         String nonce = newNonce();
-        customInputs.put(p.getUniqueId(), new CustomInputPending(nonce, onSubmit));
+        customInputs.put(p.getUniqueId(), new CustomInputPending(nonce, onSubmit, null, null));
+        typingWindow(p, nonce, titleRaw, initial, "Value:", 160, true);
+    }
+
+    /** What a hologram menu asks for: always answered, by OK or Cancel (Esc would leave the player without the menu) */
+    void openTyping(Player p, String titleRaw, String initial, String label, int max, java.util.function.Consumer<String> onSubmit, Runnable onCancel) {
+        if (p == null || !p.isOnline()) return;
+        String nonce = newNonce();
+        customInputs.put(p.getUniqueId(), new CustomInputPending(nonce, onSubmit, onCancel, null));
+        typingWindow(p, nonce, titleRaw, initial, label == null || label.isBlank() ? "Value:" : label, max, false);
+    }
+
+    boolean typing(Player p) { return customInputs.containsKey(p.getUniqueId()); }
+
+    /**
+     * The window over a hologram menu that stays open behind it: one line for each field, and ok with the words of the
+     * button it stands for. Esc is Cancel.
+     */
+    void openFields(Player p, String titleRaw, List<TypeField> fields, String okRaw, java.util.function.Consumer<List<String>> onOk) {
+        if (p == null || !p.isOnline() || fields.isEmpty()) return;
+        String nonce = newNonce();
+        customInputs.put(p.getUniqueId(), new CustomInputPending(nonce, null, null, onOk));
+        List<DialogInput> inputs = new ArrayList<>();
+        for (int i = 0; i < fields.size(); i++) {
+            TypeField f = fields.get(i);
+            String now = f.initial() == null ? "" : f.initial().length() > f.max() ? f.initial().substring(0, f.max()) : f.initial();
+            inputs.add(DialogInput.text("v" + i, Texts.component(plugin.resolveText(p, f.label()))).width(220).initial(now).maxLength(f.max()).build());
+        }
+        ActionButton ok = ActionButton.builder(Texts.component(plugin.resolveText(p, okRaw))).width(110)
+                .action(DialogAction.customClick(CLICK, tag(nonce, 400000))).build();
+        ActionButton cancel = ActionButton.builder(Component.text("Cancel")).width(110)
+                .action(DialogAction.customClick(CLICK, tag(nonce, 400001))).build();
+        Component title = Texts.component(plugin.resolveText(p, titleRaw == null || titleRaw.isBlank() ? " " : titleRaw));
+        p.showDialog(Dialog.create(f -> f.empty()
+                .base(DialogBase.builder(title).canCloseWithEscape(true).pause(false)
+                        .afterAction(DialogBase.DialogAfterAction.CLOSE).inputs(inputs).build())
+                .type(DialogType.confirmation(ok, cancel))));
+    }
+
+    /** The player is back in the menu (a click arrived): the window is gone, whatever became of it */
+    void typingOver(Player p) {
+        CustomInputPending ci = customInputs.get(p.getUniqueId());
+        if (ci != null && ci.onAll() != null) customInputs.remove(p.getUniqueId(), ci);
+    }
+
+    private void typingWindow(Player p, String nonce, String titleRaw, String initial, String label, int max, boolean esc) {
         Component title = Texts.component(plugin.resolveText(p, titleRaw == null || titleRaw.isBlank() ? "Input" : titleRaw));
-        DialogInput input = DialogInput.text("v", Component.text("Value:", NamedTextColor.WHITE))
-                .width(200).initial(initial == null ? "" : initial).maxLength(160).build();
+        String now = initial == null ? "" : initial.length() > max ? initial.substring(0, max) : initial;
+        DialogInput input = DialogInput.text("v", Component.text(label, NamedTextColor.WHITE))
+                .width(200).initial(now).maxLength(max).build();
         ActionButton ok = ActionButton.builder(Component.text("OK")).width(100)
                 .action(DialogAction.customClick(CLICK, tag(nonce, 400000))).build();
         ActionButton cancel = ActionButton.builder(Component.text("Cancel")).width(100)
                 .action(DialogAction.customClick(CLICK, tag(nonce, 400001))).build();
         Dialog d = Dialog.create(f -> f.empty()
-                .base(DialogBase.builder(title).canCloseWithEscape(true).pause(false)
+                .base(DialogBase.builder(title).canCloseWithEscape(esc).pause(false)
                         .afterAction(DialogBase.DialogAfterAction.NONE)
                         .inputs(List.of(input)).build())
                 .type(DialogType.confirmation(ok, cancel)));
@@ -752,11 +801,11 @@ final class JavaDialogs implements Listener {
         Component title = Texts.component(plugin.resolveText(p, titleRaw));
         String labelRaw = el.name != null && !el.name.isBlank() ? el.name : el.varName;
         Component label = Texts.component(plugin.resolveText(p, labelRaw));
-        String curVal = plugin.getSessionVar(p.getUniqueId(), el.varName, el.defaultValue);
+        String curVal = "password".equals(el.inputType) ? "" : plugin.getSessionVar(p.getUniqueId(), el.varName, el.defaultValue);
         if (curVal == null) curVal = "";
 
         DialogInput input;
-        boolean useRange = !"text".equals(el.inputType)
+        boolean useRange = !"text".equals(el.inputType) && !"password".equals(el.inputType)
                 && el.inputMax > el.inputMin
                 && el.inputStep > 0
                 && ((el.inputMax - el.inputMin) / el.inputStep) <= 200.0;
@@ -828,19 +877,21 @@ final class JavaDialogs implements Listener {
         // Read dialog input response inside the event BEFORE crossing threads
         String inputText = null;
         Float inputFloat = null;
+        final List<String> all = new ArrayList<>();
         if ((index >= 100000 && index < 200000) || index == 300000 || index == 400000) {
             DialogResponseView view = e.getDialogResponseView();
             if (view != null) {
                 inputText = view.getText("v");
                 inputFloat = view.getFloat("v");
+                for (String t; index == 400000 && all.size() < 8 && (t = view.getText("v" + all.size())) != null; ) all.add(t);
             }
         }
         final String fText = inputText;
         final Float fFloat = inputFloat;
-        Sched.entity(plugin, p, () -> clicked(p, nonce, index, fText, fFloat));
+        Sched.entity(plugin, p, () -> clicked(p, nonce, index, fText, fFloat, all));
     }
 
-    private void clicked(Player p, String nonce, int index, String inputText, Float inputFloat) {
+    private void clicked(Player p, String nonce, int index, String inputText, Float inputFloat, List<String> all) {
         if (!p.isOnline()) return;
 
         TestSession ts = testSessions.get(p.getUniqueId());
@@ -852,6 +903,17 @@ final class JavaDialogs implements Listener {
         CustomInputPending ci = customInputs.get(p.getUniqueId());
         if (ci != null && ci.nonce().equals(nonce)) {
             customInputs.remove(p.getUniqueId(), ci);
+            if (ci.onAll() != null) {
+                if (index == 400000) ci.onAll().accept(all);
+                return;
+            }
+            if (ci.onCancel() != null) {
+                // a hologram menu follows: the window has to be gone first
+                try { p.closeDialog(); } catch (Throwable ignored) {}
+                if (index == 400000) ci.onSubmit().accept(inputText != null ? inputText : "");
+                else ci.onCancel().run();
+                return;
+            }
             if (index == 400000) {
                 try { ci.onSubmit().accept(inputText != null ? inputText : ""); }
                 catch (Throwable t) { plugin.getLogger().warning("openInput callback error: " + t.getMessage()); }
@@ -1040,6 +1102,7 @@ final class JavaDialogs implements Listener {
     @EventHandler
     public void onQuit(PlayerQuitEvent e) {
         markDismissed(e.getPlayer(), MenuCloseEvent.Reason.QUIT, true);
+        customInputs.remove(e.getPlayer().getUniqueId());
     }
 
     /* ───────────── Phase 0 test harness (/kcore mousetest) ───────────── */

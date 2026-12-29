@@ -2,6 +2,22 @@
 
 > เริ่มไฟล์นี้ 2026-11-23 (ก่อนหน้านี้บันทึกอยู่ใน `HANDOFF.md` และ `docs/*.md`)
 
+## Unreleased
+
+### English
+
+#### GUI Studio
+- **New — 15 menu sets** (Menu from Template). Full screen: Dungeon Gate, Cloud Isle, Deep Line, World Map, Season Express, Adventurer's Tavern, Lucky Arcade, Hero Sheet, Blacksmith, Grand Arena. Real mouse: Land Office, Post Office, Record Shop, Harvest Market, Control Room. Look through the commands and prices before you use one.
+- **New — the live World map is pulled with a finger or the mouse on Bedrock** (with Smooth pages; the bars are gone there). The view reaches about 4 cells beyond the edge, zoom out to see further. Not played in game yet.
+- **Better — previews of templates** show a map that looks like land, the items of a spinner, and labels without shadow as they are.
+
+### ภาษาไทย
+
+#### GUI Studio
+- **ใหม่ — เมนูสำเร็จรูป 15 ชุด** (Menu from Template) เต็มจอ: Dungeon Gate, Cloud Isle, Deep Line, World Map, Season Express, Adventurer's Tavern, Lucky Arcade, Hero Sheet, Blacksmith, Grand Arena · Real mouse: Land Office, Post Office, Record Shop, Harvest Market, Control Room ตรวจคำสั่งและราคาก่อนใช้จริง
+- **ใหม่ — แผนที่โลกสดลากด้วยนิ้วหรือเมาส์ได้บน Bedrock** (ต้องเปิด Smooth pages แถบเลื่อนจะหายไป) ลากออกไปได้ราว 4 ช่องจากขอบ ดูไกลกว่านั้นให้ซูมออก ยังไม่ได้ลองในเกม
+- **ดีขึ้น — ภาพตัวอย่างเทมเพลต** แสดงแผนที่เหมือนจริงขึ้น ไอเทมในวงล้อ และตัวอักษรแบบไม่มีเงา
+
 ## v1.3.1 (2026-12-29)
 
 ### English

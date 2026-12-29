@@ -13,6 +13,30 @@
 
     const SETS = [
         {
+            id: 'kaizer_smith',
+            name: 'Blacksmith',
+            pages: 3,
+            ownMotion: true,
+            badge: 'Full screen · Java + Bedrock · 3 Pages',
+            desc: 'A forge with a real fire: armour, weapons and tools in iron, diamond and netherite, eight ores into money, and a repair of what you hold every 30 minutes. Mace and wind charges need Minecraft 1.21. Needs Vault + economy, PlaceholderAPI (Vault), EssentialsX with the permission essentials.repair for the repair. Open with /smith'
+        },
+        {
+            id: 'kaizer_arena',
+            name: 'Grand Arena',
+            pages: 3,
+            ownMotion: true,
+            badge: 'Full screen · Java + Bedrock · 3 Pages',
+            desc: 'A colosseum at sunset: challenge a player by name, four fighter kits in one press, and four statues for your wins. The duel commands are variables of the page arena_home (ar_cmd_duel = duel, ar_cmd_yes = duel accept, ar_cmd_no = duel deny, ar_cmd_arena = warp arena): write the ones of your duel plugin. Needs a duel plugin, Vault + economy, EssentialsX (warp, eco give), PlaceholderAPI (Statistic, Vault). Open with /arena'
+        },
+        {
+            id: 'kaizer_harvest',
+            name: 'Harvest Market',
+            pages: 4,
+            ownMotion: true,
+            badge: 'Real mouse · Java + Bedrock · 4 Pages',
+            desc: 'A farm stall: sell eight crops by 64 or all at once, buy seeds, saplings and animals, and take money for the animals you bred. Needs Vault + economy, EssentialsX (eco give), PlaceholderAPI (Statistic). Open with /harvest'
+        },
+        {
             id: 'kaizer_season',
             name: 'Season Express',
             pages: 3,

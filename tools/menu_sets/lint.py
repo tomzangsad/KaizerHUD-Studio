@@ -73,7 +73,7 @@ bad=0;cmds={}
 ITEMS=None;f=Path(sys.argv[0]).resolve().parent/'items.txt'
 def err(*a):
     global bad;bad+=1;print('  !!',*a)
-names=[a for a in sys.argv[1:]] or [p.stem for p in sorted(ROOT.glob('*.json')) if json.loads(p.read_text(encoding='utf-8'))['namespace'] in('dungeongate','cloudisle','deepline','realmmap','landoffice','postoffice','seasonline','jukebox','controlroom','tavern','luckyarcade','herosheet')]
+names=[a for a in sys.argv[1:]] or [p.stem for p in sorted(ROOT.glob('*.json')) if json.loads(p.read_text(encoding='utf-8'))['namespace'] in('dungeongate','cloudisle','deepline','realmmap','landoffice','postoffice','seasonline','jukebox','controlroom','tavern','luckyarcade','herosheet','blacksmith','harvestmarket','grandarena')]
 for p in ROOT.glob('*.json'):
     for m in json.loads(p.read_text(encoding='utf-8'))['menus']:
         if m.get('command'):cmds.setdefault(m['command'],[]).append(p.stem)

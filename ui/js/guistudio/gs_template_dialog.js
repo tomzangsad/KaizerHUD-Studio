@@ -13,6 +13,54 @@
 
     const SETS = [
         {
+            id: 'kaizer_dungeon',
+            name: 'Dungeon Gate',
+            pages: 6,
+            ownMotion: true,
+            badge: 'Full screen · Java + Bedrock · 6 Pages',
+            desc: 'Five halls under a graveyard, one boss in each: pick a room and it lights up. Boss pages, team calls, supplies, a soul altar (one soul for five monsters) and trophies. ENTER takes the fee and runs the variable dg_go_1 … dg_go_5 of the page dungeon_home with the difficulty behind it (now: warp cellar_normal, warp cellar_hard, warp cellar_nightmare …): make these warps or write the command of your dungeon plugin. Levels and fees: dg_lv_1, dg_fee_1 …. What a boss drops is shown only, your dungeon plugin gives it. Needs Vault + economy, EssentialsX (warp, tpa, eco give), PlaceholderAPI (Player, Statistic, Vault). Open with /dungeons'
+        },
+        {
+            id: 'kaizer_isle',
+            name: 'Cloud Isle',
+            pages: 5,
+            ownMotion: true,
+            badge: 'Full screen · Java + Bedrock · 5 Pages',
+            desc: 'A skyblock menu. Twelve missions climb four beanstalks and bring stars; the island on the first page grows with them, from one tree to a castle. Crew, visits with three kept names, and a shop of things that never fall from the sky. All island commands are variables of the page isle_home (isle_cmd_home = is, isle_cmd_invite = is invite …): write the ones of your skyblock plugin. Needs a skyblock plugin, Vault + economy, EssentialsX (eco give), PlaceholderAPI (Statistic, Vault). Open with /isle'
+        },
+        {
+            id: 'kaizer_fishing',
+            name: 'Deep Line',
+            pages: 5,
+            ownMotion: true,
+            badge: 'Full screen · Java + Bedrock · 5 Pages',
+            desc: 'The sea cut open: every depth lights up as your catch grows. A book of twelve fish in portholes, a market for fish, bait (luck and water effects), gear, and a fishing day of your own with three medals. GO FISHING runs the variable fish_go of the page fish_home (now: warp fishing). Needs Vault + economy, EssentialsX (warp, eco give), PlaceholderAPI (Statistic, Vault). Open with /fishing'
+        },
+        {
+            id: 'kaizer_worldmap',
+            name: 'World Map',
+            pages: 2,
+            ownMotion: true,
+            badge: 'Full screen · Java + Bedrock · live map · 2 Pages',
+            desc: 'The live map of your world in a midnight observatory: pull it with the mouse or a finger, zoom, three worlds in crystal balls, and your homes with GO, delete and set. Needs minimap.enabled: true in the config of KaizerCore, EssentialsX (home, sethome, delhome, spawn), PlaceholderAPI (Player). Only places somebody has walked past show. Open with /worldmap and /homesmap'
+        },
+        {
+            id: 'kaizer_land',
+            name: 'Land Office',
+            pages: 4,
+            ownMotion: true,
+            badge: 'Real mouse · Java + Bedrock · 4 Pages',
+            desc: 'Claims of GriefPrevention with a model of your plot: buy the tool, three keys for friends (build, chests, doors), buy and sell claim blocks, a drawn guide. The price in the variable land_price of the page land_home must be the one in the config of GriefPrevention. Needs GriefPrevention with its PlaceholderAPI expansion, Vault + economy. Open with /land'
+        },
+        {
+            id: 'kaizer_mail',
+            name: 'Post Office',
+            pages: 4,
+            ownMotion: true,
+            badge: 'Real mouse · Java + Bedrock · 4 Pages',
+            desc: 'Letters and money for friends: read, write a postcard, send a money order, keep four friends, collect a stamp a day for the album. Needs EssentialsX (mail, pay, eco give), Vault + economy, PlaceholderAPI (Vault). Open with /mails'
+        },
+        {
             id: 'kaizer_rally',
             name: 'Team Rally',
             pages: 4,

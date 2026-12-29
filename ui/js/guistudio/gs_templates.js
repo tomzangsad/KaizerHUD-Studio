@@ -1207,6 +1207,8 @@
         .replace(/%ajlb_lb_[a-z_]+?_(\d+)_[a-z]+_value%/g, (m, n) => String(Math.max(40, 980 - n * 115))).replace(/%ajlb_position_[a-z_]+%/g, '24')
         .replace(/%player_health_rounded%/g, '20').replace(/%player_food_level%/g, '18').replace(/%vault_rank%/g, 'VIP').replace(/%player_ping%/g, '32')
         .replace(/%statistic_hours_played%/g, '48').replace(/%statistic_time_played%/g, '4h 20m').replace(/%statistic_mine_block%/g, '512').replace(/%statistic_[a-z_]+%/g, '7')
+        .replace(/%griefprevention_remainingclaims%/g, '2480').replace(/%griefprevention_claims%/g, '3').replace(/%player_x%/g, '128').replace(/%player_z%/g, '-352').replace(/%player_world%/g, 'world')
+        .replace(/%server_tps_1%/g, '20.0').replace(/%server_ram_used%/g, '2310').replace(/%server_ram_max%/g, '8192').replace(/%server_uptime%/g, '2d 4h')
         .replace(/%server_online%/g, '8').replace(/%server_max_players%/g, '100');
 
     /** A text of a page as a player would first see it: its starting variables, nothing saved yet */
@@ -1317,7 +1319,7 @@
                     g.strokeStyle = 'rgba(255,255,255,.25)';
                     g.strokeRect(e.x * scale + 0.5, e.y * scale + 0.5, e.w * scale - 1, e.h * scale - 1);
                 }
-                if (e.type === 'button' && e.label) drawText(g, say(e.label), e.labelColor, e.x, e.y, e.w, e.h, 'center', scale, e.labelScale || 1, e.labelFont === 'big');
+                if (e.type === 'button' && e.label) drawText(g, say(e.label), e.labelColor, e.x, e.y, e.w, e.h, 'center', scale, e.labelScale || 1, e.labelFont === 'big', e.labelShadow === false);
             } else if (e.type === 'item') {
                 if (String(e.item || '').trim().toLowerCase() === 'air') { /* empty slot */ }
                 else {
@@ -1342,15 +1344,24 @@
                     g.strokeRect(e.x * scale + 0.5, e.y * scale + 0.5, e.w * scale - 1, e.h * scale - 1); g.setLineDash([]);
                 }
             } else if (e.type === 'map') {
-                const n = 24, cs = (e.w - (e.mapMode === 'world' ? 9 : 0)) / n;
+                // a made-up land: height from a few waves, coloured as the game's maps are
+                const n = e.mapMode === 'world' ? 120 : 48, cs = e.w / n, chs = e.h / n;
+                const wave = (x, y, k) => Math.sin(x * k + 1.7) * Math.cos(y * k * 1.13 + 0.6) + Math.sin((x + y) * k * 0.71 + 2.1) * 0.7;
+                const high = (x, y) => wave(x, y, 0.055) + wave(x + 40, y + 9, 0.13) * 0.45 + wave(x, y + 77, 0.31) * 0.16;
                 for (let yy = 0; yy < n; yy++) for (let xx = 0; xx < n; xx++) {
-                    const lake = (xx - 7) ** 2 + (yy - 15) ** 2 < 22, path = Math.abs(yy - (xx * 0.6 + 3)) < 0.8;
-                    const tree = Math.abs(Math.sin(xx * 12.9898 + yy * 78.233) * 43758.5453 % 1) < 0.12;
-                    g.fillStyle = lake ? '#4040ff' : path ? '#a0825a' : tree ? '#006400' : ((xx + yy) & 1 ? '#6d9930' : '#7aa83a');
-                    g.fillRect((e.x + xx * cs) * scale, (e.y + yy * cs) * scale, Math.ceil(cs * scale), Math.ceil(cs * scale));
+                    const x = xx * 120 / n, y = yy * 120 / n, h = high(x, y), up = h - high(x, y - 1.2);
+                    const c = h < -0.55 ? [52, 74, 190] : h < -0.38 ? [64, 92, 214] : h < -0.24 ? [214, 201, 140] : h < 0.75 ? (Math.sin(x * 12.99 + y * 78.2) * 43758.5 % 1 > 0.55 ? [44, 104, 36] : [96, 146, 48]) : h < 1.25 ? [112, 112, 112] : [236, 240, 244];
+                    const li = up > 0.03 ? 1.12 : up < -0.03 ? 0.84 : 1;
+                    g.fillStyle = `rgb(${c.map(v => Math.min(255, Math.round(v * li))).join(',')})`;
+                    g.fillRect((e.x + xx * cs) * scale, (e.y + yy * chs) * scale, Math.ceil(cs * scale), Math.ceil(chs * scale));
+                }
+                if (e.mapCenter !== 'point') {
+                    const mx = (e.x + e.w / 2) * scale, my = (e.y + e.h / 2) * scale, r = 5 * scale;
+                    g.beginPath(); g.moveTo(mx, my - r); g.lineTo(mx + r * 0.75, my + r * 0.8); g.lineTo(mx, my + r * 0.35); g.lineTo(mx - r * 0.75, my + r * 0.8); g.closePath();
+                    g.fillStyle = '#ffffff'; g.fill(); g.lineWidth = scale; g.strokeStyle = '#1e1e1e'; g.stroke(); g.lineWidth = 1;
                 }
                 g.strokeStyle = e.mapBorderColor || '#d9d9d9';
-                g.strokeRect(e.x * scale + 0.5, e.y * scale + 0.5, n * cs * scale - 1, n * cs * scale - 1);
+                g.strokeRect(e.x * scale + 0.5, e.y * scale + 0.5, e.w * scale - 1, e.h * scale - 1);
             } else if (e.type === 'scroll_area' && e.bgAlpha === 0) {
                 /* nothing behind the list */
             } else if (e.type === 'scroll_area') {
@@ -1390,7 +1401,7 @@
                 g.strokeStyle = e.borderColor || '#52a0f0';
                 g.strokeRect(e.x * scale + 0.5, e.y * scale + 0.5, e.w * scale - 1, e.h * scale - 1);
                 const disp = e.inputType === 'password' || e.defaultValue === '' ? '&7' + (e.placeholder || '') : `${e.prefix || ''}${e.defaultValue == null ? '1' : e.defaultValue}${e.suffix || ''}`;
-                drawText(g, disp, e.textColor || '#ffffff', e.x + (e.align === 'left' ? 5 : 0), e.y, e.w, e.h, e.align || 'center', scale, e.scale || 1);
+                drawText(g, disp, e.textColor || '#ffffff', e.x + (e.align === 'left' ? 5 : 0), e.y, e.w, e.h, e.align || 'center', scale, e.scale || 1, false, e.shadow === false);
             } else if (e.type === 'control' && GS.Controls) {
                 await GS.Controls.loadFonts();
                 g.save(); g.translate(e.x * scale, e.y * scale); g.scale(scale, scale);

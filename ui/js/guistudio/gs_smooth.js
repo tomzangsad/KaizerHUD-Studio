@@ -498,5 +498,5 @@
         return out;
     }
 
-    GS.Smooth = { on, typed, fills, field, mainButton, toFill, keepReading, fillRouter, lazyPage, numbered, slide, windowOf, placesOf, barOf, dropdown, slotOf, HEAD, STEP };
+    GS.Smooth = { pulled, on, typed, fills, field, mainButton, toFill, keepReading, fillRouter, lazyPage, numbered, slide, windowOf, placesOf, barOf, dropdown, slotOf, HEAD, STEP };
 })();

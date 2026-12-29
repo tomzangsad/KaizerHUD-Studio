@@ -1006,13 +1006,15 @@
      * Big map ("world" mode): the plugin sends n x n cells (rows of n + 1) around the player, or the world's spawn
      * when the page shows another world, homes painted in as pins. The form shows a view x view window of it;
      * two bars of 5 radio toggles (under and right of the map) move that window on the player's screen only — no
-     * form reopens. The data is read like the area map (one panel reads the button text); each row panel cuts its
+     * form reopens. With Smooth pages there are no bars: the map is pulled with a finger or the mouse, as a free
+     * scroll area is. The data is read like the area map (one panel reads the button text); each row panel cuts its
      * own row, and each cell cuts its two letters from that short row (cheap every frame).
      */
     function bedrockWorldMap(el, slot, pos, commonNs, ns, menuId) {
         const { view, n } = bigMapSize(M().int(el.mapViewCells, 24));
         const data = n + 1, step = (n - view) / 4;
-        const barW = 7, gap = 2;
+        const drag = !!bedrockElement.dragMap && !!GS.Smooth;   // smooth pages: pulled with a finger, no bars
+        const barW = drag ? 0 : 7, gap = drag ? 0 : 2;
         const boxW = Math.max(40, M().num(el.w, 160) - barW - gap), boxH = Math.max(40, M().num(el.h, 160) - barW - gap);
         const kx = r3(boxW / view), ky = r3(boxH / view);
         const slug = M().slug(el.id, 'm');
@@ -1057,13 +1059,19 @@
             offset: [r3(-4 * step * kx), r3(-4 * step * ky)], size: [r3((data + 4 * step) * kx), r3((data + 4 * step) * ky)],
             controls: spacers('x').concat([sy])
         } };
+        // pulled around on the player's own device; it starts with the player in the middle of the window
+        const mid = (n / 2 + 0.5) - view / 2;
+        const held = { held: {
+            type: 'panel', anchor_from: 'top_left', anchor_to: 'top_left', offset: [r3(-mid * kx), r3(-mid * ky)], size: [r3(data * kx), r3(data * ky)],
+            controls: [{ pull: drag ? GS.Smooth.pulled('both', { size: ['100%', '100%'], controls: [grid] }) : {} }]
+        } };
         const rgb = (hex) => hexToRgb(hex || '#000000');
         const bgA = M().clamp(M().num(el.mapBgAlpha, 0.45), 0, 1);
         const inner = [
             { bg: { type: 'image', texture: 'textures/ui/white_background', keep_ratio: false, color: rgb(el.mapBgColor), alpha: bgA > 0 ? bgA : 1, size: [boxW, boxH], anchor_from: 'top_left', anchor_to: 'top_left', layer: 0 } },
             { clip: {
-                type: 'panel', size: [boxW, boxH], anchor_from: 'top_left', anchor_to: 'top_left', clips_children: true, layer: 1, controls: [sx],
-                bindings: ['x', 'y'].flatMap(axis => [0, 1, 2, 3, 4].map(j => ({ binding_type: 'view', binding_condition: 'always_when_visible', source_control_name: tg(axis, j), source_property_name: '#toggle_state', target_property_name: `#m${axis}${j}` })))
+                type: 'panel', size: [boxW, boxH], anchor_from: 'top_left', anchor_to: 'top_left', clips_children: true, layer: 1, controls: [drag ? held : sx],
+                bindings: drag ? [] : ['x', 'y'].flatMap(axis => [0, 1, 2, 3, 4].map(j => ({ binding_type: 'view', binding_condition: 'always_when_visible', source_control_name: tg(axis, j), source_property_name: '#toggle_state', target_property_name: `#m${axis}${j}` })))
             } }
         ];
         if (el.mapBorder !== false) inner.push({ frame: { type: 'image', texture: `${MAP_TEX}/square_frame`, keep_ratio: false, color: rgb(el.mapBorderColor || '#d9d9d9'), size: [boxW + 4, boxH + 4], anchor_from: 'top_left', anchor_to: 'top_left', offset: [-2, -2], layer: 3 } });
@@ -1091,7 +1099,7 @@
         return { type: 'panel', ...pos, controls: [{ kzb: {
             type: 'panel', size: ['100%', '100%'], anchor_from: 'top_left', anchor_to: 'top_left',
             bindings: [COLLECTION_TEXT, { binding_type: 'view', binding_condition: 'always_when_visible', source_property_name: `(#form_button_text - '${slotMarker(slot)}')`, target_property_name: '#s' }],
-            controls: inner.concat(bar('x'), bar('y'))
+            controls: drag ? inner : inner.concat(bar('x'), bar('y'))
         } }] };
     }
 
@@ -1944,7 +1952,7 @@
                 const key = `${e.type}_${M().slug(e.id, 'el')}`;
                 bedrockElement.fillDoc = fill ? mDoc : null;
                 bedrockElement.typedLook = lazy && GS.Smooth.typed(e);
-                bedrockElement.ns = ns; bedrockElement.menuId = menu.id; bedrockElement.ctrlMeta = slots._ctrlMeta;   // for big map & inline controls
+                bedrockElement.ns = ns; bedrockElement.menuId = menu.id; bedrockElement.dragMap = !!lazy; bedrockElement.ctrlMeta = slots._ctrlMeta;   // for big map & inline controls
                 // a dropdown that opens on the player's own device: the closed box is only a picture
                 const ownList = lazy && !scEntry && e.type === 'control' && slots._ctrlMeta && slots._ctrlMeta.get(e.id) && slots._ctrlMeta.get(e.id).popup;
                 if (ownList) bedrockElement.ctrlMeta = new Map([[e.id, Object.assign({}, slots._ctrlMeta.get(e.id), { singleSlot: false })]]);

@@ -1546,7 +1546,7 @@
             h += sub('How players use it');
             h += `<div class="gs-map-use">${big
                 ? `<div><b>Java</b> click the map to grab it → move the mouse to drag → click to let go (a click without moving = back to you) · scroll = zoom</div>
-                   <div><b>Bedrock</b> the bars under and right of the map move the view</div>
+                   <div><b>Bedrock</b> ${this.project && this.project.settings && this.project.settings.bedrockSmooth ? 'pull the map with a finger or the mouse (Smooth pages)' : 'the bars under and right of the map move the view (turn on Smooth pages to pull it with a finger)'}</div>
                    <div><b>Homes</b> show as orange pins · list them with <code>{home_1}</code> … and <code>player:home {home_1}</code></div>`
                 : `<div><b>Java &amp; Bedrock</b> shows the land around the player when the page opens (a button that reopens the page refreshes it)</div>`}
                    <div class="gs-hint">Only places someone has walked past show. Needs KaizerCore on Paper.</div></div>`;

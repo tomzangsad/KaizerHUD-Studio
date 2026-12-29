@@ -2,6 +2,7 @@ import numpy as np, random, math
 from PIL import Image, ImageDraw
 from scipy import ndimage as nd
 BAY=np.array([[0,8,2,10],[12,4,14,6],[3,11,1,9],[15,7,13,5]])/16-.47
+TEX=nd.gaussian_filter(np.random.RandomState(7).randn(512,512),1)
 def hx(s): s=s.lstrip('#'); return np.array([int(s[i:i+2],16) for i in (0,2,4)],float)
 def ramp(s): return np.array([hx(x) for x in s.split()])
 R=dict(
@@ -31,41 +32,57 @@ class Cv:
         s.w,s.h,s.ox,s.oy,s.S=w,h,ox,oy,S
         s.rgb=np.zeros((h,w,3));s.a=np.zeros((h,w),bool);s.em=np.zeros((h,w,3))
     def at(s,ox,oy,S=1): s.ox,s.oy,s.S=ox,oy,S; return s
-    def mask(s,shapes):
-        k=4;im=Image.new('L',(s.w*k,s.h*k));d=ImageDraw.Draw(im);T=lambda p:((p[0]*s.S+s.ox)*k,(p[1]*s.S+s.oy)*k)
+    def win(s,shapes):
+        """the shapes as a mask of only the part of the picture they touch: (slices, mask)"""
+        k=4;T=lambda p:(p[0]*s.S+s.ox,p[1]*s.S+s.oy);xs=[];ys=[]
         for q in shapes:
-            if q[0]=='e': d.ellipse([T((q[1]-q[3],q[2]-q[4])),T((q[1]+q[3],q[2]+q[4]))],fill=255)
-            elif q[0]=='p': d.polygon([T(p) for p in q[1]],fill=255)
+            if q[0]=='e':P=[(q[1]-q[3],q[2]-q[4]),(q[1]+q[3],q[2]+q[4])];w=0
+            else:P=q[1];w=q[2] if q[0]=='l' else 0
+            for p in P:
+                x,y=T(p);m=w*abs(s.S)+4;xs+=[x-m,x+m];ys+=[y-m,y+m]
+        x0,x1=max(0,int(min(xs))),min(s.w,int(max(xs))+1);y0,y1=max(0,int(min(ys))),min(s.h,int(max(ys))+1)
+        if x1<=x0 or y1<=y0:return None,None
+        im=Image.new('L',((x1-x0)*k,(y1-y0)*k));d=ImageDraw.Draw(im);U=lambda p:((T(p)[0]-x0)*k,(T(p)[1]-y0)*k)
+        for q in shapes:
+            if q[0]=='e': d.ellipse([U((q[1]-q[3],q[2]-q[4])),U((q[1]+q[3],q[2]+q[4]))],fill=255)
+            elif q[0]=='p': d.polygon([U(p) for p in q[1]],fill=255)
             else:
-                w=max(q[2]*s.S*k,k*1.05);P=[T(p) for p in q[1]];d.line(P,fill=255,width=round(w))
+                w=max(q[2]*s.S*k,k*1.05);P=[U(p) for p in q[1]];d.line(P,fill=255,width=round(w))
                 for x,y in P: d.ellipse([x-w/2,y-w/2,x+w/2,y+w/2],fill=255)
-        return np.asarray(im.resize((s.w,s.h),Image.BOX))>120
+        return (slice(y0,y1),slice(x0,x1)),np.asarray(im.resize((x1-x0,y1-y0),Image.BOX))>120
+    def full(s,z,m):
+        f=np.zeros((s.h,s.w),bool)
+        if z:f[z]=m
+        return f
+    def mask(s,shapes):return s.full(*s.win(shapes))
     def part(s,shapes,rm,out=True,k=1,bias=0,tex=0,clip=None):
         if isinstance(rm,str): rm=R[rm]
-        m=s.mask(shapes)
-        if clip is not None: m&=clip
-        if not m.any(): return m
+        z,m=s.win(shapes)
+        if z is None:return s.full(None,None)
+        if clip is not None: m=m&clip[z]
+        if not m.any(): return s.full(None,None)
         dt=nd.distance_transform_edt(np.pad(m,1))[1:-1,1:-1];r=max(dt.max()*k,1.2)
         hgt=np.sqrt(np.clip(1-(1-np.minimum(dt/r,1))**2,0,1))*r
         hgt=nd.gaussian_filter(hgt,min(1.2,r/4)) if r>2 else hgt
         gy,gx=np.gradient(hgt);n=np.sqrt(gx**2+gy**2+1)
         lum=(gx*.5+gy*.68+.55)/n
-        yy,xx=np.mgrid[:s.h,:s.w]
+        yy,xx=np.mgrid[z]
         t=.12+lum*.8+bias+BAY[yy%4,xx%4]*.11
-        if tex: t=t+nd.gaussian_filter(np.random.RandomState(7).randn(s.h,s.w),1)*tex
-        i=np.clip((t*len(rm)).astype(int),0,len(rm)-1)
+        if tex: t=t+TEX[yy%512,xx%512]*tex
+        i=np.clip((t*len(rm)).astype(int),0,len(rm)-1);rgb,a,em=s.rgb[z],s.a[z],s.em[z]
         if out:
             ring=nd.binary_dilation(m)&~m
-            if clip is not None: ring&=clip
-            s.rgb[ring]=rm[0]*.42;s.a|=ring;s.em[ring]=0
-        s.rgb[m]=rm[i][m];s.a|=m;s.em[m]=0
-        return m
+            if clip is not None: ring&=clip[z]
+            rgb[ring]=rm[0]*.42;a|=ring;em[ring]=0
+        rgb[m]=rm[i][m];a|=m;em[m]=0
+        return s.full(z,m)
     def flat(s,shapes,c,em=0,clip=None):
         c=hx(c) if isinstance(c,str) else c
-        m=s.mask(shapes)
-        if clip is not None: m&=clip
-        s.rgb[m]=c;s.a|=m;s.em[m]=c*em
-        return m
+        z,m=s.win(shapes)
+        if z is None:return s.full(None,None)
+        if clip is not None: m=m&clip[z]
+        s.rgb[z][m]=c;s.a[z]|=m;s.em[z][m]=c*em
+        return s.full(z,m)
     def sym(s,shapes,*a,**k): 
         s.part([flip(q) for q in shapes],*a,**k); return s.part(shapes,*a,**k)
     def img(s):

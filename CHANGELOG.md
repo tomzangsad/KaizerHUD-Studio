@@ -7,14 +7,16 @@
 ### English
 
 #### GUI Studio
-- **New — 15 menu sets** (Menu from Template). Full screen: Dungeon Gate, Cloud Isle, Deep Line, World Map, Season Express, Adventurer's Tavern, Lucky Arcade, Hero Sheet, Blacksmith, Grand Arena. Real mouse: Land Office, Post Office, Record Shop, Harvest Market, Control Room. Look through the commands and prices before you use one.
+- **New — 50 menu sets** (Menu from Template). The first 15: Full screen: Dungeon Gate, Cloud Isle, Deep Line, World Map, Season Express, Adventurer's Tavern, Lucky Arcade, Hero Sheet, Blacksmith, Grand Arena. Real mouse: Land Office, Post Office, Record Shop, Harvest Market, Control Room. Look through the commands and prices before you use one.
+- **And 35 small ones**, most of them one page that does one thing: Witch's Kettle, Moon Garden, Golden Oven, Sky Clock, Star Dock, Ramen Bar, Iron Bank, Pharaoh's Gate, Snow Calendar, Sakura Dojo, Pocket Machine, Daily Block, Star Library, Deep Lift, Madame Luna, Salt & Sails, Snack-O-Mat, Grand Museum, Crown & Stone, Mint Clinic, Town Crier, Honey Hive, Pixel Palace, Trick Street, Robot Lab, Rune Door, Blueprint, Rose Chapel, Night Detective, Little Reef, Wing Hangar, Thirty Steps, Time Capsule, Moonlight Piano, Light Board.
 - **New — the live World map is pulled with a finger or the mouse on Bedrock** (with Smooth pages; the bars are gone there). The view reaches about 4 cells beyond the edge, zoom out to see further. Not played in game yet.
 - **Better — previews of templates** show a map that looks like land, the items of a spinner, and labels without shadow as they are.
 
 ### ภาษาไทย
 
 #### GUI Studio
-- **ใหม่ — เมนูสำเร็จรูป 15 ชุด** (Menu from Template) เต็มจอ: Dungeon Gate, Cloud Isle, Deep Line, World Map, Season Express, Adventurer's Tavern, Lucky Arcade, Hero Sheet, Blacksmith, Grand Arena · Real mouse: Land Office, Post Office, Record Shop, Harvest Market, Control Room ตรวจคำสั่งและราคาก่อนใช้จริง
+- **ใหม่ — เมนูสำเร็จรูป 50 ชุด** (Menu from Template) 15 ชุดแรก: เต็มจอ: Dungeon Gate, Cloud Isle, Deep Line, World Map, Season Express, Adventurer's Tavern, Lucky Arcade, Hero Sheet, Blacksmith, Grand Arena · Real mouse: Land Office, Post Office, Record Shop, Harvest Market, Control Room ตรวจคำสั่งและราคาก่อนใช้จริง
+- **และอีก 35 ชุดเล็ก** ส่วนใหญ่หน้าเดียวจบ: Witch's Kettle, Moon Garden, Golden Oven, Sky Clock, Star Dock, Ramen Bar, Iron Bank, Pharaoh's Gate, Snow Calendar, Sakura Dojo, Pocket Machine, Daily Block, Star Library, Deep Lift, Madame Luna, Salt & Sails, Snack-O-Mat, Grand Museum, Crown & Stone, Mint Clinic, Town Crier, Honey Hive, Pixel Palace, Trick Street, Robot Lab, Rune Door, Blueprint, Rose Chapel, Night Detective, Little Reef, Wing Hangar, Thirty Steps, Time Capsule, Moonlight Piano, Light Board
 - **ใหม่ — แผนที่โลกสดลากด้วยนิ้วหรือเมาส์ได้บน Bedrock** (ต้องเปิด Smooth pages แถบเลื่อนจะหายไป) ลากออกไปได้ราว 4 ช่องจากขอบ ดูไกลกว่านั้นให้ซูมออก ยังไม่ได้ลองในเกม
 - **ดีขึ้น — ภาพตัวอย่างเทมเพลต** แสดงแผนที่เหมือนจริงขึ้น ไอเทมในวงล้อ และตัวอักษรแบบไม่มีเงา
 

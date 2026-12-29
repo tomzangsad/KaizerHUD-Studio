@@ -19,3 +19,17 @@ kaizer_museum|Grand Museum|1|F|Give one of twelve rare things, get paid, and see
 kaizer_castle|Crown & Stone|1|F|Build from a tent to a royal castle in six steps and collect the tax every day.|Vault + economy, EssentialsX (eco give)|/castle
 kaizer_clinic|Mint Clinic|1|M|Six ways to get well: heal, soup, cleanse, syrup, a shot and a rest.|Vault + economy, PlaceholderAPI (Player)|/clinic
 kaizer_shout|Town Crier|1|F|Words of a player for the whole server, in three sizes, every 30 minutes.|Vault + economy, EssentialsX (broadcast)|/shout
+kaizer_hive|Honey Hive|1|F|Seven cells fill with honey at their own speed; press a full one and sell it.|EssentialsX (eco give)|/hive
+kaizer_events|Pixel Palace|1|F|Four film posters for the events of the week, each counting down. Days and hours stand in the texts of the page, the commands are the variables ev_go_1 to ev_go_4.|EssentialsX (warp)|/events
+kaizer_spooky|Trick Street|1|F|Knock at four doors on a Halloween night, fill your bag with sweets and trade them.|nothing else|/spooky
+kaizer_robot|Robot Lab|1|F|Put a robot together from three heads, bodies and legs, give it a name and send it to work.|EssentialsX (eco give)|/robot
+kaizer_runes|Rune Door|1|F|A riddle a day in the forest: press four stones in the right order.|EssentialsX (eco give)|/runes
+kaizer_plots|Blueprint|1|M|A drawing board for plots: new plot, home, visit, trust, claim, clear. The commands are variables of the page plots_home (pl_auto = plot auto …).|PlotSquared|/plots
+kaizer_love|Rose Chapel|1|F|Ask somebody, answer, go to them, give a gift. The commands are variables of the page love_home (lo_ask = marry …): write the ones of your marriage plugin.|a marriage plugin|/love
+kaizer_case|Night Detective|1|M|A report to the staff on a rainy night: what kind, who, what happened.|EssentialsX (helpop)|/case
+kaizer_tank|Little Reef|1|F|An aquarium of your own: buy six fish, see them swim, feed them for money.|Vault + economy, EssentialsX (eco give)|/tank
+kaizer_hangar|Wing Hangar|1|F|Rockets, wings and a runway. TO THE RUNWAY runs the variable hg_race of the page hangar_home (now: warp race).|Vault + economy, PlaceholderAPI (Statistic, Vault)|/hangar
+kaizer_climb|Thirty Steps|1|F|One step up a mountain every day, six camps with gifts, your own face on the path.|EssentialsX (eco give)|/climb
+kaizer_capsule|Time Capsule|1|F|A letter to yourself, buried for a week.|EssentialsX (eco give)|/capsule
+kaizer_piano|Moonlight Piano|1|M|Two octaves that really play, in six voices, only for the player.|nothing else|/piano
+kaizer_lights|Light Board|1|F|Sixty lamps to draw with; the picture stays.|nothing else|/lights

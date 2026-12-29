@@ -13,6 +13,118 @@
 
     const SETS = [
         {
+            id: 'kaizer_hive',
+            name: 'Honey Hive',
+            pages: 1,
+            ownMotion: true,
+            badge: 'Full screen · Java + Bedrock · 1 Page',
+            desc: 'Seven cells fill with honey at their own speed; press a full one and sell it. Needs EssentialsX (eco give). Open with /hive'
+        },
+        {
+            id: 'kaizer_events',
+            name: 'Pixel Palace',
+            pages: 1,
+            ownMotion: true,
+            badge: 'Full screen · Java + Bedrock · 1 Page',
+            desc: 'Four film posters for the events of the week, each counting down. Days and hours stand in the texts of the page, the commands are the variables ev_go_1 to ev_go_4. Needs EssentialsX (warp). Open with /events'
+        },
+        {
+            id: 'kaizer_spooky',
+            name: 'Trick Street',
+            pages: 1,
+            ownMotion: true,
+            badge: 'Full screen · Java + Bedrock · 1 Page',
+            desc: 'Knock at four doors on a Halloween night, fill your bag with sweets and trade them. Needs nothing else. Open with /spooky'
+        },
+        {
+            id: 'kaizer_robot',
+            name: 'Robot Lab',
+            pages: 1,
+            ownMotion: true,
+            badge: 'Full screen · Java + Bedrock · 1 Page',
+            desc: 'Put a robot together from three heads, bodies and legs, give it a name and send it to work. Needs EssentialsX (eco give). Open with /robot'
+        },
+        {
+            id: 'kaizer_runes',
+            name: 'Rune Door',
+            pages: 1,
+            ownMotion: true,
+            badge: 'Full screen · Java + Bedrock · 1 Page',
+            desc: 'A riddle a day in the forest: press four stones in the right order. Needs EssentialsX (eco give). Open with /runes'
+        },
+        {
+            id: 'kaizer_plots',
+            name: 'Blueprint',
+            pages: 1,
+            ownMotion: true,
+            badge: 'Real mouse · Java + Bedrock · 1 Page',
+            desc: 'A drawing board for plots: new plot, home, visit, trust, claim, clear. The commands are variables of the page plots_home (pl_auto = plot auto …). Needs PlotSquared. Open with /plots'
+        },
+        {
+            id: 'kaizer_love',
+            name: 'Rose Chapel',
+            pages: 1,
+            ownMotion: true,
+            badge: 'Full screen · Java + Bedrock · 1 Page',
+            desc: 'Ask somebody, answer, go to them, give a gift. The commands are variables of the page love_home (lo_ask = marry …): write the ones of your marriage plugin. Needs a marriage plugin. Open with /love'
+        },
+        {
+            id: 'kaizer_case',
+            name: 'Night Detective',
+            pages: 1,
+            ownMotion: true,
+            badge: 'Real mouse · Java + Bedrock · 1 Page',
+            desc: 'A report to the staff on a rainy night: what kind, who, what happened. Needs EssentialsX (helpop). Open with /case'
+        },
+        {
+            id: 'kaizer_tank',
+            name: 'Little Reef',
+            pages: 1,
+            ownMotion: true,
+            badge: 'Full screen · Java + Bedrock · 1 Page',
+            desc: 'An aquarium of your own: buy six fish, see them swim, feed them for money. Needs Vault + economy, EssentialsX (eco give). Open with /tank'
+        },
+        {
+            id: 'kaizer_hangar',
+            name: 'Wing Hangar',
+            pages: 1,
+            ownMotion: true,
+            badge: 'Full screen · Java + Bedrock · 1 Page',
+            desc: 'Rockets, wings and a runway. TO THE RUNWAY runs the variable hg_race of the page hangar_home (now: warp race). Needs Vault + economy, PlaceholderAPI (Statistic, Vault). Open with /hangar'
+        },
+        {
+            id: 'kaizer_climb',
+            name: 'Thirty Steps',
+            pages: 1,
+            ownMotion: true,
+            badge: 'Full screen · Java + Bedrock · 1 Page',
+            desc: 'One step up a mountain every day, six camps with gifts, your own face on the path. Needs EssentialsX (eco give). Open with /climb'
+        },
+        {
+            id: 'kaizer_capsule',
+            name: 'Time Capsule',
+            pages: 1,
+            ownMotion: true,
+            badge: 'Full screen · Java + Bedrock · 1 Page',
+            desc: 'A letter to yourself, buried for a week. Needs EssentialsX (eco give). Open with /capsule'
+        },
+        {
+            id: 'kaizer_piano',
+            name: 'Moonlight Piano',
+            pages: 1,
+            ownMotion: true,
+            badge: 'Real mouse · Java + Bedrock · 1 Page',
+            desc: 'Two octaves that really play, in six voices, only for the player. Needs nothing else. Open with /piano'
+        },
+        {
+            id: 'kaizer_lights',
+            name: 'Light Board',
+            pages: 1,
+            ownMotion: true,
+            badge: 'Full screen · Java + Bedrock · 1 Page',
+            desc: 'Sixty lamps to draw with; the picture stays. Needs nothing else. Open with /lights'
+        },
+        {
             id: 'kaizer_alchemy',
             name: 'Witch\'s Kettle',
             pages: 2,

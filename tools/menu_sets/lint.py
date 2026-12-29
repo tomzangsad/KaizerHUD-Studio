@@ -115,7 +115,7 @@ for name in names:
             if n%50==0:pl.money=max(pl.money,money)
             for i in inputs:
                 if pl.v.get(i,'')=='' and rn.random()<.3:pl.v[i]='Alex'
-            if seed!=5 and n%100==99:pl.cd.clear()
+            if seed not in(1,5) and n%100==99:pl.cd.clear()
             seen=[x for x in btn if pl.sees(x[1])];q,e=rn.choice(seen);before=pl.got
             try:r=pl.press(e)
             except Exception as x:err(q,e['name'],type(x).__name__,x);continue

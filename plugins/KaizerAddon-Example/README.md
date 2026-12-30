@@ -9,7 +9,7 @@ Build custom interactive GUI features for **both Java & Bedrock** using either:
 
 ## 1. Building the Example Java Addon
 
-First install `KaizerCore` to your local Maven repo (or depend on `KaizerCore-1.1.1.jar` as `provided`):
+First install `KaizerCore` to your local Maven repo (or depend on `KaizerCore-<version>.jar` as `provided`):
 
 ```bash
 cd plugins/KaizerCore

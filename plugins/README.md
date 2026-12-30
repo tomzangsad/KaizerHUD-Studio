@@ -41,7 +41,7 @@
 
 **Commands** (`/kui` still works for `/kcore`):
 - `/kcore open <menu> [player]`, `close [player]`, `list`, `reload`, `fov <deg>`, `speed <x>`, `mousetest [small|medium|large]`
-- `/kcore addons <list|info <id>|reload [id]>` *(v1.2.2+)* — manage drop-in Java addons & check Skript hook status ([Addons & Skript guide](../docs/ADDONS_AND_SKRIPT.md))
+- `/kcore addons <list|info <id>|reload [id]>` *(KaizerCore 1.1.2+)* — manage drop-in Java addons & check Skript hook status ([Addons & Skript guide](../docs/ADDONS_AND_SKRIPT.md))
 - `/kcore hud [toggle|reload|status]` — same as `/kzbos`
 - `/kcore minimap [on|off|status]`
 - `/kcore dlg start <id> [page] [player]` · `stop [player]` · `list` · `reload` — RPG dialogues ([Dialogue Studio guide](../docs/DIALOGUE_STUDIO.md))
@@ -123,7 +123,7 @@
 
 **คำสั่งหลัก** (`/kui` ใช้แทน `/kcore` ได้):
 - `/kcore open <menu> [player]`, `close`, `list`, `reload`, `fov`, `speed`, `mousetest [small|medium|large]`
-- `/kcore addons <list|info <id>|reload [id]>` *(v1.2.2+)* — จัดการ Java Addon และดูสถานะ Skript ([คู่มือ Addon & Skript](../docs/ADDONS_AND_SKRIPT.md))
+- `/kcore addons <list|info <id>|reload [id]>` *(KaizerCore 1.1.2+)* — จัดการ Java Addon และดูสถานะ Skript ([คู่มือ Addon & Skript](../docs/ADDONS_AND_SKRIPT.md))
 - `/kcore hud [toggle|reload|status]` (เหมือน `/kzbos`) · `/kcore minimap [on|off|status]`
 - `/kcore hex <test|status|mode|material|preview|reload>` — จัดการ BedrockHex RGB
 - `/kcore trident <y|back|debug> [value]` — จูนระยะสามง่าม 3D สดในเกม
@@ -137,7 +137,7 @@
 - **ModelEngine 4 แบบ 1 Entity (`BedrockModelBridge`):** เรนเดอร์มอนสเตอร์/VFX เหลือ 1 ตัว พร้อมตีตัวแดงและ `partvis`
 - **Custom 2D/3D Elytra, MoreRows ในตัว, และแก้สามง่ามลอย 3D**
 
-**ดูเพิ่ม:** [KaizerCore/README.md](KaizerCore/README.md) · [KaizerExtension/README.md](KaizerExtension/README.md) · [Java API](KaizerCore/API.md) · [คู่มือ Addon & Skript (v1.2.2)](../docs/ADDONS_AND_SKRIPT.md) · [คู่มือ J2B](../docs/J2B_PACK_CONVERTER.md)
+**ดูเพิ่ม:** [KaizerCore/README.md](KaizerCore/README.md) · [KaizerExtension/README.md](KaizerExtension/README.md) · [Java API](KaizerCore/API.md) · [คู่มือ Addon & Skript](../docs/ADDONS_AND_SKRIPT.md) · [คู่มือ J2B](../docs/J2B_PACK_CONVERTER.md)
 
 ---
 

@@ -1,7 +1,7 @@
-# GUI Studio & KaizerUI Plugin (now KaizerCore)
+# GUI Studio & KaizerCore Menus
 
-> **Note (Studio 1.1.0):** the menus plugin is now **KaizerCore** (KaizerUI + KaizerMultiBar in one). Read `plugins/KaizerUI/` as `plugins/KaizerCore/gui/` and `/kui` as `/kcore` (`/kui` still works); the menu format below is unchanged. Setup: [plugins/README.md](../plugins/README.md).
-> **หมายเหตุ (Studio 1.1.0):** ปลั๊กอินเมนูตอนนี้คือ **KaizerCore** (รวม KaizerUI + KaizerMultiBar) อ่าน `plugins/KaizerUI/` เป็น `plugins/KaizerCore/gui/` และ `/kui` เป็น `/kcore` (`/kui` ยังใช้ได้) รูปแบบเมนูด้านล่างเหมือนเดิม
+> Using the app? Read the [GUI Studio guide in the Wiki](https://github.com/tomzangsad/KaizerHUD-Studio/wiki/GUI-Studio-Guide). This page is for developers. The menus plugin was called KaizerUI before Studio 1.1.0; `/kui` still works.
+> ถ้าจะใช้งานโปรแกรม อ่าน[คู่มือ GUI Studio ใน Wiki](https://github.com/tomzangsad/KaizerHUD-Studio/wiki/GUI-Studio-Guide) หน้านี้สำหรับนักพัฒนา ปลั๊กอินเมนูเคยชื่อ KaizerUI ก่อน Studio 1.1.0 และ `/kui` ยังใช้ได้
 
 [English](#english) · [ภาษาไทย](#ภาษาไทย)
 
@@ -10,7 +10,7 @@
 ## English
 
 Design mouse-driven menus once in **GUI Studio** (`ui/gui.html`) and export for both **Java** and **Bedrock**:
-- **Java (`plugins/KaizerUI`):** Renders menus as `TextDisplay` holograms in front of the player (`CameraHook` via PacketEvents locks the camera so mouse movement drives the cursor; left-click presses, sneak exits). Supports `Mannequin` 3D player models (Paper 1.21.9+), `ItemDisplay` items, and per-tick `Transformation` motion animations.
+- **Java (`plugins/KaizerCore`):** Renders menus as `TextDisplay` holograms in front of the player (`CameraHook` via PacketEvents locks the camera so mouse movement drives the cursor; left-click presses, sneak exits). Supports `Mannequin` 3D player models (Paper 1.21.9+), `ItemDisplay` items, and per-tick `Transformation` motion animations.
 - **Bedrock (`ui/server_form.json`):** Sends a Geyser/Floodgate `SimpleForm` whose custom pack redraws the form with full mouse & touch layout, flip-book animations, and `paper_doll_renderer` / `gesture_x` turning.
 
 - **Key Files:** `ui/gui.html`, `ui/css/guistudio.css`, `ui/js/guistudio/gs_*.js` (`model`, `editor`, `export`, `motion`, `assets`, `iconsets`, `templates`, `template_dialog`, `items`, `mcrender`, `shell`), `ui/js/workspace_switch.js`, and `src-tauri/src/guistudio.rs` (projects stored separately in `gui_projects/`).
@@ -21,7 +21,7 @@ Design mouse-driven menus once in **GUI Studio** (`ui/gui.html`) and export for 
 
 ## ภาษาไทย
 
-# GUI Studio + ปลั๊กอิน KaizerUI (2026-11-23)
+# GUI Studio + เมนูของ KaizerCore
 
 เมนูแบบใช้เมาส์ (ไม่ใช่ chest GUI) ออกแบบครั้งเดียวแล้วใช้ได้ทั้ง 2 ฝั่ง
 - **Java:** ปลั๊กอินสร้าง hologram (TextDisplay) ไว้หน้าผู้เล่น ถ้ามี PacketEvents จะล็อคกล้อง แล้วการหันหัวจะกลายเป็นการขยับเคอร์เซอร์
@@ -32,7 +32,7 @@ Design mouse-driven menus once in **GUI Studio** (`ui/gui.html`) and export for 
 - ไฟล์ JS/CSS ของตัวเอง
 - โปรเจกต์อยู่โฟลเดอร์ `gui_projects/`
 - Rust module + command ชุด `gui_*`
-- ปลั๊กอินแยก `KaizerUI`
+- ปลั๊กอิน `KaizerCore`
 
 ส่วนที่ใช้ร่วมกับ HUD มีแค่:
 - ธีม `shell.css`
@@ -55,8 +55,8 @@ Design mouse-driven menus once in **GUI Studio** (`ui/gui.html`) and export for 
 | `ui/js/guistudio/gs_shell.js` | หน้าต่าง, เมนู, คีย์ลัด, Open/Save/Export dialog, Guide, สลับกลับ HUD |
 | `ui/js/workspace_switch.js` | ปุ่ม **HUD / GUI** บน title bar ของ HUD editor + เมนู File → Switch to GUI Studio (ไม่ได้แก้ shell.js) |
 | `src-tauri/src/guistudio.rs` | `GuiState` (Storage ที่ `gui_projects/`), `build_export` (zip ซ้อน zip), command `gui_list/get/create/update/delete_project`, `gui_open_projects_folder`, `gui_export` + เทสต์ 3 ตัว |
-| `plugins/KaizerUI/` | ปลั๊กอินเซิร์ฟเวอร์ (ดูข้อ 5) |
-| `build_kaizerui.bat` | build ปลั๊กอิน (JDK 21 + Maven) |
+| `plugins/KaizerCore/` | ปลั๊กอินเซิร์ฟเวอร์ (ดูข้อ 5) |
+| `build_kaizercore.bat` | build ปลั๊กอิน (JDK 21 + Maven) |
 
 จุดที่แก้ไฟล์เดิม (สำรองไว้ที่ `_backup_guistudio_2026-11-23/`)
 - `lib.rs`: เพิ่ม `mod guistudio;`, `app.manage(GuiState)` และ command 7 ตัว
@@ -191,13 +191,13 @@ README_KaizerCore.txt
 - `auth:login:pw > หน้าถัดไป`, `auth:register:pw:pw2`, `auth:change:old:new:new2`, `auth:logout` ใช้กับ AuthMe · `pw` คือชื่อตัวแปรของช่องพิมพ์ชนิด password · `{account:state}` = new / out / in / none, ข้อความผิดพลาดอยู่ใน `{auth_msg}` · เปิดหน้าให้ตอนเข้าเกมด้วย `authme:` ใน config
 - **พิมพ์ในเมนูบน Java:** `java.typing-in-menu` คลิกช่อง กด `/` แล้วพิมพ์ · `java.typing-shaders` คลิกแล้วพิมพ์ได้เลย (1.21–26.3) ต้องรวม `plugins/KaizerCore/typing-pack` เข้ากับ resource pack ก่อน และปิดไว้ถ้าใช้ BetterHud · ปิดทั้งสองอย่าง = หน้าต่างของเกม (`java.typing-window`)
 
-## 5. ปลั๊กอิน KaizerUI (`plugins/KaizerUI`)
+## 5. ปลั๊กอิน KaizerCore (`plugins/KaizerCore`)
 - Paper / Purpur / Folia 1.21+ (Java 21) · softdepend: PacketEvents, PlaceholderAPI, floodgate, Geyser-Spigot
-- **source อยู่ที่ `src/kz/kaizerui/`** (ไม่ใช่ `src/main/java/...`) เพราะเครื่องมือ sync ไฟล์ของแชทเข้าโฟลเดอร์ลึกเกิน 7 ชั้นไม่ได้ → pom ตั้ง `sourceDirectory=src`, resources = `resources/`
+- **source อยู่ที่ `src/kz/kaizercore/`** (ไม่ใช่ `src/main/java/...`) เพราะเครื่องมือ sync ไฟล์ของแชทเข้าโฟลเดอร์ลึกเกิน 7 ชั้นไม่ได้ → pom ตั้ง `sourceDirectory=src`, resources = `resources/`
 
 | Class | หน้าที่ |
 |---|---|
-| `KaizerUIPlugin` | โหลด config/studio/menus, เปิดเมนู (Java หรือ Bedrock), คำสั่ง alias ของเมนู, ส่ง resource pack ตอน join, ค่า FOV/speed ต่อผู้เล่น (PDC) |
+| `KaizerCorePlugin` | โหลด config/studio/menus, เปิดเมนู (Java หรือ Bedrock), คำสั่ง alias ของเมนู, ส่ง resource pack ตอน join, ค่า FOV/speed ต่อผู้เล่น (PDC) |
 | `JavaSession` | เมนู 1 ผู้เล่น: กล้อง, hologram, เคอร์เซอร์, hover, click, refresh PAPI |
 | `JavaMenus` | รายการ session + listener (หันหัว → เคอร์เซอร์, ตี/คลิกขวา → กด, ย่อ → ออก, ล็อคตำแหน่ง, กันพัง/วาง/ทิ้งของ, ปิดเมื่อโดนตี/วาร์ป/ตาย/ออก) |
 | `CameraHook` | packet camera ของ PacketEvents (class เดียวที่แตะ PacketEvents) |
@@ -255,7 +255,7 @@ README_KaizerCore.txt
 
 **รูปแบบ clip** `{length, delay, loop, pivot:[px,py], tracks:{x|y|scale|sx|sy|rot|alpha: [[t, value, ease],…]}}` — x/y = GUI px (y ลง), scale/sx/sy/alpha = %, rot = องศาตามเข็ม · ease ของ key คุมช่วงไปหา key ถัดไป (`linear in out inout back bounce elastic steps hold`) · export ขยาย preset เป็น keyframe แล้ว ปลั๊กอินจึงไม่ต้องรู้จักชื่อ preset
 
-**Java (KaizerUI `Motion.java` + `JavaSession`)**
+**Java (KaizerCore `Motion.java` + `JavaSession`)**
 - ทุก tick คำนวณ state ของ element (intro → loop → hover → press) แล้วซ้อนด้วย state ของ Opening รอบจุดกลางเมนู
 - ส่งเป็น `Transformation` ของ TextDisplay ทุกชิ้นของ element (tile + label) พร้อม interpolation 1 tick (loop อย่างเดียว = ทุก 2 tick, interpolation 2) → client เลื่อนลื่นระหว่าง sample
 - คณิต: map ใน plane ของ display (บล็อก, x = ขวาผู้เล่น, y = ขึ้น, origin = entity) `v → C + Am(Pe + Ae(v−Pe) + de − C) + dm` แล้วแตก 2×2 ด้วย SVD เป็น leftRotation · scale · rightRotation (ตรวจด้วยสคริปต์แล้วว่าตรงกับ CSS preview)
@@ -322,10 +322,10 @@ README_KaizerCore.txt
 
 ## 12. Developer API (Java) และ MCP Server (อัปเดต 2026-11-26)
 
-1. **KaizerUI Java Developer API (`kz.kaizerui.api`):**
-   - รองรับ `KaizerUI.get()` และ Bukkit `ServicesManager` สำหรับเปิด/ปิด/รีเฟรชเมนู, ตั้งค่า placeholder รายผู้เล่น (`%key%` / `{key}`), และ override ข้อความหรือไอเท็มแบบ dynamic
+1. **KaizerCore Java Developer API (`kz.kaizercore.api`):**
+   - รองรับ `KaizerCore.get()` และ Bukkit `ServicesManager` สำหรับเปิด/ปิด/รีเฟรชเมนู, ตั้งค่า placeholder รายผู้เล่น (`%key%` / `{key}`), และ override ข้อความหรือไอเท็มแบบ dynamic
    - รองรับ Bukkit Events: `MenuOpenEvent` (Cancellable + injected placeholders), `MenuClickEvent` (รองรับปุ่ม action `event:<key>`), และ `MenuCloseEvent` (พร้อม `Reason` เช่น `PLAYER_SNEAK`, `SWITCH_MENU`, `API`, `BEDROCK_DISMISSED` ฯลฯ)
-   - ดูรายละเอียดและตัวอย่างโค้ดเพิ่มเติมได้ที่ [API.md](../plugins/KaizerUI/API.md)
+   - ดูรายละเอียดและตัวอย่างโค้ดเพิ่มเติมได้ที่ [API.md](../plugins/KaizerCore/API.md)
 2. **Local MCP Server (`mcp-server/`):**
    - Node.js ESM MCP server แบบ zero-dependency (stdio JSON-RPC 2.0) ทำงานร่วมกับโฟลเดอร์โปรเจกต์ `gui_projects/` ของ GUI Studio Desktop โดยตรง
    - มี 17 MCP tools (จัดการโปรเจกต์, เมนู, element, เชื่อม UI Flow, สร้าง PNG ด้วย pure Node, ตรวจสอบ schema, และ export `studio.yml` / `menus/*.yml`) และ 2 resources (`kaizer://docs/schema`, `kaizer://projects`)

@@ -15,11 +15,11 @@ The all-in-one server plugin for **KaizerHUD Studio** (Paper / Purpur / Folia `1
 | `plugins/KaizerCore/gui/<namespace>/studio.yml` + `menus/*.yml` (one folder per GUI set; older `gui/studio.yml` + `gui/menus/` still read) | GUI Studio |
 | `plugins/KaizerCore/dialogues/<id>.yml` | Dialogue Studio ([guide](../../docs/DIALOGUE_STUDIO.md)) |
 | `plugins/KaizerCore/bedrockhex.json` | J2B Pack Converter (BedrockHex V2 manifest) |
-| `plugins/KaizerCore/addons/*.jar` *(v1.2.2+)* | Third-party / custom KaizerCore Addons ([guide](../../docs/ADDONS_AND_SKRIPT.md)) |
+| `plugins/KaizerCore/addons/*.jar` *(KaizerCore 1.1.2+)* | Third-party / custom KaizerCore Addons ([guide](../../docs/ADDONS_AND_SKRIPT.md)) |
 
 ## Commands
 - `/kcore open <menu> [player]`, `close`, `list`, `reload`, `fov`, `speed`, `mousetest [small|medium|large]`, `link` · `unlink` · `live` (KaizerLive Sync) — `/kui` works too
-- `/kcore addons <list|info <id>|reload [id]>` *(v1.2.2+)* — manage Addon JARs and check Skript hook status
+- `/kcore addons <list|info <id>|reload [id]>` *(KaizerCore 1.1.2+)* — manage Addon JARs and check Skript hook status
 - `/kcore hud [toggle|reload|status]` — same as `/kzbos`
 - `/kcore minimap [on|off|status]`
 - `/kcore dlg start <id> [page] [player]` · `stop [player]` · `list` · `reload` — RPG dialogues from Dialogue Studio

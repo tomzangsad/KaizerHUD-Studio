@@ -1,4 +1,4 @@
-# KaizerHUD Studio Unified MCP Server (`kaizer-studio-mcp` v2.4.0)
+# KaizerHUD Studio Unified MCP Server (`kaizer-studio-mcp`)
 
 Zero-dependency Node.js (`>= 18`) Model Context Protocol (MCP) stdio server for **KaizerHUD Studio** — supporting **HUD Studio, GUI Studio, Dialogue Studio and Tooltip Studio**, a **Creative Art Engine** (so AI designs from scratch in any aesthetic instead of copying templates), and a **Real-Time Live Bridge** to watch AI build inside your open window.
 
@@ -81,6 +81,7 @@ The same picture model as the app's **Pixel Studio** (layers × frames, up to 51
 - `gui_group` — group elements: one set of PAPI visibility conditions for all of them, `repeat` a group as a list / grid with `{i}` (create / update / ungroup / list)
 - `gui_review_menu` — design review of a page: text that may not fit, dead / overlapping / tiny buttons, things off the page, pages nothing opens or with no way out
 - `gui_live` — KaizerLive Sync through the open GUI Studio: `status`, `push_draft` (testers only), `open_in_game`, `pull`, `publish` (needs `confirm: true` after the user agreed)
+- `assets_list_custom` — items of ItemsAdder, Nexo, Oraxen and CraftEngine that were imported in the app
 
 `export_plugin_yaml` and `validate_project` run GUI Studio's own exporter and checks (`studio_export.mjs` loads `ui/js/guistudio/gs_model.js` / `gs_export.js`; the app bundles them as `studio_js/`), so the YAML is the same as Export in the app.
 

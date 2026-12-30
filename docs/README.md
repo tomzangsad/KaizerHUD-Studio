@@ -7,8 +7,9 @@
 ## English
 
 ### 1. User & Server Owner Guides (No coding required)
-- **[USER_GUIDE.md](USER_GUIDE.md)** — Download releases, use HUD Studio / GUI Studio / Dialogue Studio / J2B Pack Converter, export server-ready zips, and install on your server.
+- **[USER_GUIDE.md](USER_GUIDE.md)** — Download releases, use HUD Studio / GUI Studio / Dialogue Studio / Tooltip Studio / J2B Pack Converter, export server-ready zips, and install on your server.
 - **[DIALOGUE_STUDIO.md](DIALOGUE_STUDIO.md)** — Dialogue Studio (DLG): RPG NPC dialogues for Java + Bedrock, colored text, page Flow, the 4-line box, export for ItemsAdder / Nexo / Oraxen / CraftEngine, `/kcore dlg` commands and the `.yml` format.
+- **[Tooltip Studio (Wiki)](https://github.com/tomzangsad/KaizerHUD-Studio/wiki/Tooltip-Studio)** — Tooltip Studio (TT): item cards, live values, rules in `tooltips.yml`, `/kcore tooltip`.
 - **[J2B_PACK_CONVERTER.md](J2B_PACK_CONVERTER.md)** — Complete guide to converting Java resource packs (ItemsAdder, Nexo, Oraxen, CraftEngine, ModelEngine 4) to Bedrock & Geyser V2, including BedrockHex, Custom Elytra, Spears, Furniture & Holograms.
 - **[KAIZER_CONVERTER.md](KAIZER_CONVERTER.md)** — **Zero-PC Server-Side Auto-Converter (`/kconvert`)**: run directly on Paper/Purpur/Folia to convert Resource Packs, `.bbmodel` models, LuxDialogues, and BetterHud / MythicHUD / HappyHUD with zero GPU or external host.
 - **[../plugins/README.md](../plugins/README.md)** — Setup, configuration, and commands for `KaizerCore`, `KaizerConverter`, `KaizerProxy`, and `KaizerExtension`.
@@ -38,7 +39,7 @@
 ## ภาษาไทย
 
 ### 1. คู่มือผู้ใช้และเจ้าของเซิร์ฟเวอร์ (ไม่ต้องเขียนโค้ด)
-- **[USER_GUIDE.md](USER_GUIDE.md)** — วิธีโหลดไฟล์จาก Releases, ใช้งาน HUD Studio / GUI Studio / Dialogue Studio / J2B Pack Converter, Export และนำไปลงเซิร์ฟเวอร์
+- **[USER_GUIDE.md](USER_GUIDE.md)** — วิธีโหลดไฟล์จาก Releases, ใช้งาน HUD Studio / GUI Studio / Dialogue Studio / Tooltip Studio / J2B Pack Converter, Export และนำไปลงเซิร์ฟเวอร์
 - **[DIALOGUE_STUDIO.md](DIALOGUE_STUDIO.md)** — Dialogue Studio (DLG): บทสนทนา NPC แบบ RPG ทั้ง Java และ Bedrock, ข้อความสี, มุมมอง Flow, กล่อง 4 บรรทัด, export ให้ ItemsAdder / Nexo / Oraxen / CraftEngine, คำสั่ง `/kcore dlg` และรูปแบบไฟล์ `.yml`
 - **[TOOLTIP_MANY_ITEMS_TH.md](TOOLTIP_MANY_ITEMS_TH.md)** — Tooltip Studio (TT): ใช้ Tooltip ใบเดียวกับหลายไอเท็ม (ค่าสด, กติกาใน `tooltips.yml`, `/kcore tooltip`)
 - **[J2B_PACK_CONVERTER.md](J2B_PACK_CONVERTER.md)** — คู่มือแปลงแพ็ก Java → Bedrock (ItemsAdder, Nexo, Oraxen, CraftEngine, ModelEngine 4) พร้อม BedrockHex, Custom Elytra, หอก 2D, เฟอร์นิเจอร์ และโฮโลแกรม

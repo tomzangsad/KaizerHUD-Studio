@@ -24,7 +24,7 @@ This guide is for **developers and contributors** who want to fork/clone the rep
 | Path | Description |
 |---|---|
 | `src-tauri/` | Rust / Tauri desktop backend (HUD JSON UI codegen, `.mcpack` export, GUI Studio, Dialogue Studio export (`src-tauri/src/dialogue.rs`), Java HUD import/export, and `src-tauri/src/j2b/` Java-to-Bedrock converter) |
-| `ui/` | Desktop editor frontend (vanilla HTML, CSS, JavaScript: `index.html` HUD Studio, `gui.html` GUI Studio, `dialogue.html` Dialogue Studio, `j2b.html` J2B Pack Converter) |
+| `ui/` | Desktop editor frontend (vanilla HTML, CSS, JavaScript: `index.html` HUD Studio, `gui.html` GUI Studio, `dialogue.html` Dialogue Studio, `tooltip.html` Tooltip Studio, `j2b.html` J2B Pack Converter) |
 | `plugins/KaizerCore/` | Main server plugin (Paper/Purpur/Folia `1.21.x–26.x`): GUI Studio menus, Bedrock HUD, RPG Dialogues (`DialogueManager`, `DialogueText`), Minimap, BedrockHex, Display/Hologram Bridges, ModelEngine 4, Custom Elytra, MoreRows, Thrown Trident Fix |
 | `plugins/KaizerConverter/` | Zero-PC server-side auto-converter (`/kconvert`, Paper/Purpur/Folia): pure-Java headless J2B, `.bbmodel` models, LuxDialogues, and BetterHud / MythicHUD / HappyHUD → Bedrock `.mcpack` + Geyser V2 mappings |
 | `plugins/KaizerProxy/` | Velocity proxy bridge plugin: forwards entity properties, Live Sync packs, and `KaizerConverter` `.mcpack` + Geyser `custom_mappings` from backend servers to `Geyser-Velocity` |
@@ -110,7 +110,7 @@ mvn -B clean package
 | โฟลเดอร์ | หน้าที่ |
 |---|---|
 | `src-tauri/` | หลังบ้านฝั่ง Desktop (Rust / Tauri — HUD JSON UI, Export `.mcpack`, GUI Studio, Export ของ Dialogue Studio (`src-tauri/src/dialogue.rs`), Java HUD Import/Export, และ `src-tauri/src/j2b/` ตัวแปลงแพ็ก Java → Bedrock) |
-| `ui/` | หน้าจอ Editor ทั้งหมด (HTML / CSS / Vanilla JS: `index.html` HUD, `gui.html` GUI, `dialogue.html` DLG, `j2b.html` J2B) |
+| `ui/` | หน้าจอ Editor ทั้งหมด (HTML / CSS / Vanilla JS: `index.html` HUD, `gui.html` GUI, `dialogue.html` DLG, `tooltip.html` TT, `j2b.html` J2B) |
 | `plugins/KaizerCore/` | ปลั๊กอินเซิร์ฟเวอร์หลัก (Paper / Purpur / Folia `1.21.x–26.x`): เมนู GUI, HUD, บทสนทนา RPG (`DialogueManager`, `DialogueText`), มินิแมพ, BedrockHex, Display/Hologram Bridge, ModelEngine 4, Custom Elytra, MoreRows, แก้สามง่าม |
 | `plugins/KaizerConverter/` | ปลั๊กอินแปลงไฟล์บนเซิร์ฟเวอร์โดยตรง (`/kconvert`, Paper / Purpur / Folia): แปลง J2B ด้วย Pure Java, โมเดล `.bbmodel`, LuxDialogues และ BetterHud / MythicHUD / HappyHUD → `.mcpack` + Geyser V2 |
 | `plugins/KaizerProxy/` | ปลั๊กอินฝั่ง Velocity Proxy: ส่งต่อ entity properties, Live Sync pack และ `.mcpack` + `custom_mappings` จาก `KaizerConverter` บนเซิร์ฟ Backend เข้า `Geyser-Velocity` |

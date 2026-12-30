@@ -6,7 +6,7 @@
 
 ## English
 
-**KaizerExtension** (`1.0.2+`) is the companion **GeyserMC 2.12+ Extension** for **KaizerHUD Studio (J2B)** and **KaizerCore** — built exclusively on official Geyser 2.12+ Custom Entity & Entity Property APIs (**zero `GeyserUtils` required**).
+**KaizerExtension** is the companion **GeyserMC 2.12+ Extension** for **KaizerHUD Studio (J2B)** and **KaizerCore** — built exclusively on official Geyser 2.12+ Custom Entity & Entity Property APIs (**zero `GeyserUtils` required**).
 
 ### What It Registers
 1. **Universal `kaizer:item_display` (`DisplayEntityRegistrar`)**
@@ -27,7 +27,7 @@
 2. Place it in your Geyser `extensions/` folder:
    - Spigot/Paper/Purpur/Folia: `plugins/Geyser-Spigot/extensions/KaizerExtension-*.jar`
    - Velocity / BungeeCord / Standalone: `<geyser>/extensions/KaizerExtension-*.jar`
-3. Install **`KaizerCore-1.0.8.jar`** in your Paper/Purpur/Folia server's `plugins/` folder and export your pack via **KaizerHUD Studio → J2B**.
+3. Install **`KaizerCore-<version>.jar`** in your Paper/Purpur/Folia server's `plugins/` folder and export your pack via **KaizerHUD Studio → J2B**.
 4. Restart the server.
 
 ### Configuration (`extensions/KaizerExtension/config.yml`)
@@ -48,7 +48,7 @@ mvn -B clean package
 
 ## ภาษาไทย
 
-**KaizerExtension** (`1.0.2+`) คือ **Geyser 2.12+ Extension** คู่หูของ **KaizerHUD Studio (J2B)** และ **KaizerCore** ที่ใช้ API แท้ของ Geyser 2.12+ (**ไม่ต้องลง `GeyserUtils`**)
+**KaizerExtension** คือ **Geyser 2.12+ Extension** คู่หูของ **KaizerHUD Studio (J2B)** และ **KaizerCore** ที่ใช้ API แท้ของ Geyser 2.12+ (**ไม่ต้องลง `GeyserUtils`**)
 
 ### สิ่งที่ลงทะเบียนให้ Bedrock
 1. **`kaizer:item_display`** — Entity กลางสำหรับแสดงเฟอร์นิเจอร์ 3D (CraftEngine / IA / Nexo / Oraxen), `BLOCK_DISPLAY`, และ `ITEM_DISPLAY` (FancyHolograms ฯลฯ) พร้อม property 15 ตัว (`tx..rrz`, `tint`, `bb` หมุน Billboard 60fps ฝั่ง Client, และ `mode` ปรับมุมบล็อก/ไอเท็ม)

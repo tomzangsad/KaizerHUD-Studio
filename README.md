@@ -4,7 +4,7 @@
 
 Visual **HUD Studio**, **GUI Studio**, **Dialogue Studio (DLG)**, **Tooltip Studio (TT)**, and **J2B Java-to-Bedrock Pack Converter** for **Minecraft Bedrock Edition** (via GeyserMC) and **Minecraft Java Edition** — 100% free and open source under **GPL-3.0**.
 
-> **[Download Latest Release](https://github.com/tomzangsad/KaizerHUD-Studio/releases/latest)** (Windows Installer `.exe` / Linux `.AppImage` & `.deb` + `KaizerCore`, `KaizerConverter`, `KaizerProxy` & `KaizerExtension` `.jar`) · **[Wiki (EN / TH)](https://github.com/tomzangsad/KaizerHUD-Studio/wiki)** · **[User Guide (EN / TH)](docs/USER_GUIDE.md)** · **[Dialogue Studio](docs/DIALOGUE_STUDIO.md)** · **[J2B Pack Converter](docs/J2B_PACK_CONVERTER.md)** · **[Zero-PC KaizerConverter](docs/KAIZER_CONVERTER.md)** · **[Plugin Setup (EN / TH)](plugins/README.md)** · **[Addons & Skript](docs/ADDONS_AND_SKRIPT.md)** · **[Developer & Build Guide](docs/DEVELOPMENT.md)**
+> **[Download Latest Release](https://github.com/tomzangsad/KaizerHUD-Studio/releases/latest)** (Windows `.exe` / macOS `.dmg` / Linux `.AppImage` & `.deb` + `KaizerCore`, `KaizerConverter`, `KaizerProxy` & `KaizerExtension` `.jar`) · **[Wiki (EN / TH)](https://github.com/tomzangsad/KaizerHUD-Studio/wiki)** · **[User Guide (EN / TH)](docs/USER_GUIDE.md)** · **[Dialogue Studio](docs/DIALOGUE_STUDIO.md)** · **[J2B Pack Converter](docs/J2B_PACK_CONVERTER.md)** · **[Zero-PC KaizerConverter](docs/KAIZER_CONVERTER.md)** · **[Plugin Setup (EN / TH)](plugins/README.md)** · **[Addons & Skript](docs/ADDONS_AND_SKRIPT.md)** · **[Developer & Build Guide](docs/DEVELOPMENT.md)**
 
 ---
 
@@ -54,8 +54,9 @@ Every clip is the app itself, with the menus and HUDs that come with it.
 
 | Who you are | Read this | What you'll find |
 |---|---|---|
-| **Server Owner / Designer** *(No coding required)* | **[docs/USER_GUIDE.md](docs/USER_GUIDE.md)** | Download Windows Installer `.exe` (or Linux `.AppImage`/`.deb`), design HUDs/GUIs/NPC dialogues, convert Java packs via J2B, and install on your server |
-| **Dialogue Studio (DLG)** | **[docs/DIALOGUE_STUDIO.md](docs/DIALOGUE_STUDIO.md)** | RPG NPC dialogues for Java + Bedrock: colored text, page links (Flow), choices, and export for ItemsAdder / Nexo / Oraxen / CraftEngine |
+| **Server Owner / Designer** *(No coding required)* | **[Wiki](https://github.com/tomzangsad/KaizerHUD-Studio/wiki)** | Download the app (Windows `.exe`, macOS `.dmg`, Linux `.AppImage`/`.deb`), design HUDs/GUIs/NPC dialogues, convert Java packs via J2B, and install on your server |
+| **Dialogue Studio (DLG)** | **[Wiki: Dialogue Studio](https://github.com/tomzangsad/KaizerHUD-Studio/wiki/Dialogue-Studio)** | RPG NPC dialogues for Java + Bedrock: colored text, page links (Flow), choices, and export for ItemsAdder / Nexo / Oraxen / CraftEngine |
+| **Tooltip Studio (TT)** | **[Wiki: Tooltip Studio](https://github.com/tomzangsad/KaizerHUD-Studio/wiki/Tooltip-Studio)** | Item tooltip cards for Java + Bedrock with live values, for ItemsAdder / Nexo / Oraxen / CraftEngine and RPG item plugins |
 | **Java-to-Bedrock Pack Converter (J2B)** | **[docs/J2B_PACK_CONVERTER.md](docs/J2B_PACK_CONVERTER.md)** | Convert ItemsAdder / Nexo / Oraxen / CraftEngine / ModelEngine 4 packs to Bedrock with BedrockHex, 3D Elytra, Spears & Furniture |
 | **Zero-PC Server Converter (`KaizerConverter`)** | **[docs/KAIZER_CONVERTER.md](docs/KAIZER_CONVERTER.md)** | No PC needed — run `/kconvert` directly on your server to convert Resource Packs, `.bbmodel`, LuxDialogues, and BetterHud / MythicHUD / HappyHUD |
 | **Server Admin (Plugins)** | **[plugins/README.md](plugins/README.md)** | Installing & configuring `KaizerCore`, `KaizerConverter`, `KaizerProxy`, and `KaizerExtension` |
@@ -89,7 +90,7 @@ Every clip is the app itself, with the menus and HUDs that come with it.
 - **One Export Window** — Geyser server + Java pack for **ItemsAdder**, **Nexo**, **Oraxen**, **CraftEngine** or a standalone zip; Templates and LuxDialogues `.yml` import.
 
 ### 4. J2B Pack Converter (Java → Bedrock + Geyser V2)
-- **1-Step Auto Convert & 3D WebGL Icon Render** — Drop a Java resource pack (`.zip`) or plugin folder (**ItemsAdder**, **Nexo**, **Oraxen**, **CraftEngine**, or vanilla 1.21.4+ `items/*.json`) to scan, convert, render 3D inventory icons, and export a ready-to-drop server bundle.
+- **1-Step Auto Convert & 3D WebGL Icon Render** — Add a Java resource pack (`.zip`) or plugin folder (**ItemsAdder**, **Nexo**, **Oraxen**, **CraftEngine**, or vanilla 1.21.4+ `items/*.json`) to scan, convert, render 3D inventory icons, and export a ready-to-drop server bundle.
 - **Built-in BedrockHex V2 (OKLab Collision-Free RGB)** — Automatically avoids existing font pages, Thai, CJK, and Emoji PUA (`E0–F8`), generating crisp native `128×128` proportional font sheets (~1,344+ RGB shades + Small Caps + Symbols) and `plugins/KaizerCore/bedrockhex.json`.
 - **Native 1-Entity ModelEngine 4 Compiler (`.bbmodel`)** — Compiles `.bbmodel` blueprints into single native Bedrock `kaizer_meg:*` entities (1 stitched atlas, full bone animations, Catmull-Rom baking, `partvis` bitmasks, and RenderDragon red hurt flash) — cutting entity overhead 30–45×.
 - **Custom Elytra System (2D Static, 2D Animated & 3D Animated)** — Full chest-glider rendering on `minecraft:player` with zero vanilla overlap, custom chest-slot icon JSON UI, and 100% native Bedrock gliding physics.
@@ -104,14 +105,14 @@ Every clip is the app itself, with the menus and HUDs that come with it.
 
 ## Quick Usage (For Users — No Compiling Needed)
 
-1. **Download** the Windows Installer (`KaizerHUD-Studio_*_x64-setup.exe`) or Linux `.AppImage`/`.deb`, plus **`KaizerCore`**, **`KaizerProxy`** *(Velocity only)*, and **`KaizerExtension`** `.jar` files from **[GitHub Releases](https://github.com/tomzangsad/KaizerHUD-Studio/releases/latest)**.
-2. **Choose a workspace** in the top bar (**HUD**, **GUI**, **J2B**, or **DLG**), configure your **Geyser server** type (`Spigot/Paper/Purpur/Folia`, `Velocity`, `BungeeCord/Waterfall`, `Standalone`, `Fabric`, `NeoForge`, `ViaProxy`), and click **Export**.
+1. **Download** the app for Windows (`KaizerHUD-Studio_*_x64-setup.exe`), macOS (`.dmg`) or Linux (`.AppImage`/`.deb`), plus **`KaizerCore`**, **`KaizerProxy`** *(Velocity only)*, and **`KaizerExtension`** `.jar` files from **[GitHub Releases](https://github.com/tomzangsad/KaizerHUD-Studio/releases/latest)**.
+2. **Choose a workspace** in the top bar (**HUD**, **GUI**, **J2B**, **DLG**, or **TT**), configure your **Geyser server** type (`Spigot/Paper/Purpur/Folia`, `Velocity`, `BungeeCord/Waterfall`, `Standalone`, `Fabric`, `NeoForge`, `ViaProxy`), and click **Export**.
 3. **Install plugins:**
    - Put `KaizerCore-*.jar` in your server's `plugins/` folder.
    - *(For J2B furniture / 3D displays / ModelEngine 4 / Custom Elytra)* Put `KaizerExtension-*.jar` in `plugins/Geyser-Spigot/extensions/` (or your proxy/standalone Geyser `extensions/` folder).
 4. Drop the exported `plugins/` files into your server and restart.
 
-👉 Full step-by-step instructions (English & Thai): **[docs/USER_GUIDE.md](docs/USER_GUIDE.md)**
+👉 Full step-by-step instructions (English & Thai): **[the Wiki](https://github.com/tomzangsad/KaizerHUD-Studio/wiki)**
 
 ---
 
@@ -119,10 +120,10 @@ Every clip is the app itself, with the menus and HUDs that come with it.
 
 | Plugin | Version | Purpose | Guide |
 |---|---|---|---|
-| **KaizerCore** | `1.1.9+` | All-in-one server plugin for Paper / Purpur / Folia `1.21.x–26.x`: **Real Mouse Java Dialogs + Bedrock Dynamic HUD menus**, **zAuctionHouse v4 Market (`/market`)**, **Custom & Vanilla 3D Icon Fonts**, Bedrock HUD, **RPG Dialogues**, Java/Bedrock Minimap & World Map, **BedrockHex RGB**, **Universal Display & FancyHolograms Bridge**, **Native 1-Entity ModelEngine 4**, **Custom Elytra Sync**, **Built-in MoreRows**, and **Thrown Trident Fix**. | [plugins/KaizerCore/README.md](plugins/KaizerCore/README.md) · [plugins/README.md](plugins/README.md) · [Java API](plugins/KaizerCore/API.md) |
-| **KaizerConverter** | `1.0.7` | **Zero-PC Server-Side Auto-Converter** for Paper / Purpur / Folia `1.21.x–26.x`: run `/kconvert` directly on your host to convert CraftEngine/IA/Nexo/Oraxen packs, BetterModel/ModelEngine `.bbmodel`, LuxDialogues, and BetterHud/MythicHUD/HappyHUD into Bedrock `.mcpack` + Geyser V2 mappings (pure Java, zero GPU). | [docs/KAIZER_CONVERTER.md](docs/KAIZER_CONVERTER.md) · [plugins/KaizerConverter/README.md](plugins/KaizerConverter/README.md) |
-| **KaizerProxy** | `1.0.3+` | Companion **Velocity Proxy Bridge** *(only when Geyser runs on Velocity)*: forwards entity properties, Live Sync Bedrock packs, and `KaizerConverter` packs & Geyser mappings from backend servers to `Geyser-Velocity`. | [plugins/README.md](plugins/README.md) |
-| **KaizerExtension** | `1.0.6+` | Companion **Geyser 2.12+ Extension** (zero `GeyserUtils` required): registers `kaizer:item_display` (with 60fps MoLang billboard `kaizer:bb`, vanilla/custom calibration `kaizer:mode`, and `kaizer:tint`), `kaizer_meg:*` ModelEngine 4 entities, and `kaizer:elytra` on `minecraft:player`. | [plugins/KaizerExtension/README.md](plugins/KaizerExtension/README.md) · [plugins/README.md](plugins/README.md) |
+| **KaizerCore** | `1.2.1` | All-in-one server plugin for Paper / Purpur / Folia `1.21.x–26.x`: **Real Mouse Java Dialogs + Bedrock Dynamic HUD menus**, **zAuctionHouse v4 Market (`/market`)**, **Custom & Vanilla 3D Icon Fonts**, Bedrock HUD, **RPG Dialogues**, Java/Bedrock Minimap & World Map, **BedrockHex RGB**, **Universal Display & FancyHolograms Bridge**, **Native 1-Entity ModelEngine 4**, **Custom Elytra Sync**, **Built-in MoreRows**, and **Thrown Trident Fix**. | [plugins/KaizerCore/README.md](plugins/KaizerCore/README.md) · [plugins/README.md](plugins/README.md) · [Java API](plugins/KaizerCore/API.md) |
+| **KaizerConverter** | `1.0.9` | **Zero-PC Server-Side Auto-Converter** for Paper / Purpur / Folia `1.21.x–26.x`: run `/kconvert` directly on your host to convert CraftEngine/IA/Nexo/Oraxen packs, BetterModel/ModelEngine `.bbmodel`, LuxDialogues, and BetterHud/MythicHUD/HappyHUD into Bedrock `.mcpack` + Geyser V2 mappings (pure Java, zero GPU). | [docs/KAIZER_CONVERTER.md](docs/KAIZER_CONVERTER.md) · [plugins/KaizerConverter/README.md](plugins/KaizerConverter/README.md) |
+| **KaizerProxy** | `1.0.3` | Companion **Velocity Proxy Bridge** *(only when Geyser runs on Velocity)*: forwards entity properties, Live Sync Bedrock packs, and `KaizerConverter` packs & Geyser mappings from backend servers to `Geyser-Velocity`. | [plugins/README.md](plugins/README.md) |
+| **KaizerExtension** | `1.0.6` | Companion **Geyser 2.12+ Extension** (zero `GeyserUtils` required): registers `kaizer:item_display` (with 60fps MoLang billboard `kaizer:bb`, vanilla/custom calibration `kaizer:mode`, and `kaizer:tint`), `kaizer_meg:*` ModelEngine 4 entities, and `kaizer:elytra` on `minecraft:player`. | [plugins/KaizerExtension/README.md](plugins/KaizerExtension/README.md) · [plugins/README.md](plugins/README.md) |
 
 ## Local MCP Server (AI Assistant Integration)
 

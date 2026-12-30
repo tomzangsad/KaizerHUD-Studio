@@ -5,6 +5,8 @@ import kz.kaizercore.api.addon.ActionHandler;
 import kz.kaizercore.api.addon.ActionResult;
 import kz.kaizercore.api.addon.ItemProvider;
 import kz.kaizercore.api.addon.TooltipProvider;
+import kz.kaizercore.api.addon.MapMarker;
+import kz.kaizercore.api.addon.MapMarkerProvider;
 import kz.kaizercore.api.addon.VarProvider;
 import net.kyori.adventure.text.Component;
 import org.bukkit.entity.Player;
@@ -45,6 +47,7 @@ final class AddonRegistry {
     private final Map<String, Entry<VarProvider>> vars = new ConcurrentHashMap<>();
     private final Map<String, Entry<ItemProvider>> items = new ConcurrentHashMap<>();
     private final Map<String, Entry<TooltipProvider>> tooltips = new ConcurrentHashMap<>();
+    private final Map<String, Entry<MapMarkerProvider>> mapMarkers = new ConcurrentHashMap<>();
     private final Map<String, Long> lastErrMs = new ConcurrentHashMap<>();
 
     AddonRegistry(KaizerCorePlugin plugin) {
@@ -111,6 +114,29 @@ final class AddonRegistry {
         return true;
     }
 
+    boolean registerMapMarkers(String ownerId, String name, MapMarkerProvider provider) {
+        String n = norm(name);
+        if (n.isEmpty() || provider == null) return false;
+        mapMarkers.put(n, new Entry<>(norm(ownerId), provider));
+        return true;
+    }
+
+    /** the pins of every addon for this player's map */
+    List<MapMarker> mapMarkers(Player p, org.bukkit.World w) {
+        if (mapMarkers.isEmpty()) return List.of();
+        List<MapMarker> out = new ArrayList<>();
+        mapMarkers.forEach((name, en) -> {
+            try {
+                List<MapMarker> got = en.handler().markers(p, w);
+                if (got == null) return;
+                for (MapMarker m : got) if (m != null) out.add(new MapMarker(name + ":" + m.id(), m.x(), m.z(), m.label() == null ? "" : m.label(), m.color()));
+            } catch (Throwable t) {
+                logThrottled("map:" + en.owner() + ":" + name, "Addon '" + en.owner() + "' map markers '" + name + "' threw an error", t);
+            }
+        });
+        return out;
+    }
+
     void unregisterOwner(String ownerId) {
         String o = norm(ownerId);
         if (o.isEmpty()) return;
@@ -118,6 +144,7 @@ final class AddonRegistry {
         vars.entrySet().removeIf(e -> o.equals(e.getValue().owner()));
         items.entrySet().removeIf(e -> o.equals(e.getValue().owner()));
         tooltips.entrySet().removeIf(e -> o.equals(e.getValue().owner()));
+        mapMarkers.entrySet().removeIf(e -> o.equals(e.getValue().owner()));
     }
 
     void clearAll() {
@@ -125,6 +152,7 @@ final class AddonRegistry {
         vars.clear();
         items.clear();
         tooltips.clear();
+        mapMarkers.clear();
         lastErrMs.clear();
     }
 
@@ -206,6 +234,7 @@ final class AddonRegistry {
         vars.forEach((k, v) -> { if (o.equals(v.owner())) out.add("var:" + k + "*"); });
         items.forEach((k, v) -> { if (o.equals(v.owner())) out.add("item:" + k); });
         tooltips.forEach((k, v) -> { if (o.equals(v.owner())) out.add("tooltip:" + k); });
+        mapMarkers.forEach((k, v) -> { if (o.equals(v.owner())) out.add("map:" + k); });
         Collections.sort(out);
         return out;
     }

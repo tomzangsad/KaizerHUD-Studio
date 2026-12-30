@@ -136,6 +136,8 @@ final class JavaSession {
         Part arrow;
         int arrowKey = Integer.MIN_VALUE;
         final int tx, ty;
+        /** the big map (null: a small one, an older export, or minimap.smooth-world-map: false) */
+        JavaWorldMap big;
         double bx, by, p, fx, fy;
         volatile boolean drawn;
         boolean moved;
@@ -147,6 +149,12 @@ final class JavaSession {
         MapView(int tx, int ty) { this.tx = tx; this.ty = ty; tiles = new Part[tx * ty]; keys = new int[tx * ty]; }
     }
     private final Map<String, MapView> maps = new java.util.concurrent.ConcurrentHashMap<>();
+    /** Text elements: the display with its place, and the motion it follows (none = it stands still) */
+    private final Map<String, Part> lines = new HashMap<>();
+    private final Map<String, Anim> lineAnims = new HashMap<>();
+    /** Chart elements and add-on pieces: display and the values it shows */
+    private final Map<String, DisplayHandle> charts = new HashMap<>();
+    private final Map<String, String> chartValues = new HashMap<>();
     /** Big maps on Java: {pan x, pan z (cells), blocks per cell}; a click moves the view there, the wheel zooms */
     private final Map<String, int[]> mapViews = new java.util.concurrent.ConcurrentHashMap<>();
     private static final int[] MAP_ZOOMS = {1, 2, 4, 8, 16};
@@ -208,13 +216,19 @@ final class JavaSession {
     private Color backdropColor;
 
     /** One display of an element: its entity origin in GUI px, base scale, and depth-adjusted GUI scale */
-    private static final class Part {
+    static final class Part {
         final DisplayHandle d;
         final double ox, oy;
         final float kx, ky, kz;
         final double sd;
         final boolean isItem;
         Color baseBg;
+        /** Buttons of one place this part lies on (see findRiders), null = at most one */
+        List<Anim> carriers;
+        /** Moved to the right by this many GUI px since it was made (see retext) */
+        double dx;
+        /** and down by this many (tiles and pins of the big map) */
+        double dy;
         int opacity = 255;
         int bgAlphaSent = -1;
         int lastAlphaPct = 100;
@@ -235,7 +249,7 @@ final class JavaSession {
     }
 
     /** Motion state of one element */
-    private static final class Anim {
+    static final class Anim {
         final MenuDef.Element el;
         final List<Part> parts = new ArrayList<>();
         final List<Part> picture = new ArrayList<>();   // tile displays, for frame changes
@@ -653,6 +667,10 @@ final class JavaSession {
             mv.pendingTiles.set(null);
         }
         maps.clear();
+        charts.clear();
+        chartValues.clear();
+        lines.clear();
+        lineAnims.clear();
         mapViews.clear();
         skinNames.clear();
         hovered = null;
@@ -721,9 +739,10 @@ final class JavaSession {
             int layer = 1;
             for (MenuDef.Element e : m.elements) {
                 double depth = layer++ * gap;
-                String carrier = !e.parent.isEmpty() ? e.parent : riders.getOrDefault(e.id, "");
+                List<String> under = riders.getOrDefault(e.id, List.of());
+                String carrier = !e.parent.isEmpty() ? e.parent : under.isEmpty() ? "" : under.get(0);
                 Anim a = !carrier.isEmpty() && animById.containsKey(carrier) ? animById.get(carrier) : animById.get(e.id);
-                int startIdx = menuVisuals.size();
+                int startIdx = menuVisuals.size(), partsBefore = a == null ? 0 : a.parts.size();
                 switch (e.type) {
                     case IMAGE -> {
                         if (!e.tiles.isEmpty()) pictures.put(e.id, picture(a, e, e.tiles, e.x, e.y, depth));
@@ -743,8 +762,11 @@ final class JavaSession {
                     case TEXT -> {
                         String rawText = plugin.dynamicText(player, e.id);
                         if (rawText == null) rawText = e.text;
-                        texts.put(e.id, text(a, plugin.resolveText(player, rawText), e.color, e.scale, e.shadow, e.align,
-                                e.x, e.y, e.w, e.h, depth, e.bigText));
+                        Part line = textPart(a, plugin.resolveText(player, rawText), e.color, e.scale, e.shadow, e.align,
+                                e.x, e.y, e.w, e.h, depth, e.bigText);
+                        texts.put(e.id, line.d);
+                        lines.put(e.id, line);
+                        if (a != null) lineAnims.put(e.id, a);
                     }
                     case PLAYER_HEAD -> playerPart(a, e, depth);
                     case PLAYER_MODEL -> {
@@ -756,10 +778,19 @@ final class JavaSession {
                     case INPUT -> inputPart(a, e, depth);
                     case ROULETTE -> roulettes.put(e.id, new RoulettePart(this, e, depth));
                     case MAP -> mapPart(a, e, depth);
+                    case CHART -> chartPart(a, e, depth);
+                    case TILES -> tilesPart(a, e, depth);
                     case SCROLL_AREA -> {
                         scrollOffsets.putIfAbsent(e.id, new double[]{0, 0});
                         scrollAreaPart(e, depth);
                     }
+                }
+                if (a != null && under.size() > 1) {
+                    List<Part> mine = new ArrayList<>(a.parts.subList(partsBefore, a.parts.size()));
+                    List<Anim> all = new ArrayList<>();
+                    for (String id : under) if (animById.get(id) != null) all.add(animById.get(id));
+                    for (Part p : mine) p.carriers = all;
+                    for (Anim o : all) if (o != a) o.parts.addAll(mine);
                 }
                 if (menuVisuals.size() > startIdx) {
                     elemVisuals.put(e.id, new ArrayList<>(menuVisuals.subList(startIdx, menuVisuals.size())));
@@ -829,7 +860,7 @@ final class JavaSession {
             if (e.type == MenuDef.Type.ITEM && Items.dynamic(plugin, e.item)) return true;
             if (!e.visibility.isEmpty() || !e.togglePapi.isEmpty()) return true;
             if (e.type == MenuDef.Type.PLAYER_MODEL && e.outfit) return true;
-            if (e.type == MenuDef.Type.MAP) return true;   // the map follows the player
+            if (e.type == MenuDef.Type.MAP || e.type == MenuDef.Type.CHART || e.type == MenuDef.Type.TILES) return true;   // the map follows the player
         }
         return false;
     }
@@ -848,7 +879,7 @@ final class JavaSession {
                     String dyn = plugin.dynamicText(player, e.id);
                     String raw = dyn != null ? dyn : e.text;
                     if (t != null && (dyn != null || raw.indexOf('%') >= 0 || raw.indexOf('{') >= 0)) {
-                        t.setText(styled(plugin.resolveText(player, raw), e.color, e.bigText));
+                        retext(e, t, plugin.resolveText(player, raw));
                     }
                 } else if (e.type == MenuDef.Type.BUTTON) {
                     if (e.isToggle()) {
@@ -876,6 +907,12 @@ final class JavaSession {
                     }
                 } else if (e.type == MenuDef.Type.MAP && maps.containsKey(e.id)) {
                     drawMap(e, false, false);
+                } else if (e.type == MenuDef.Type.CHART && charts.containsKey(e.id)) {
+                    String now = plugin.resolveText(player, e.chartSource);
+                    if (!now.equals(chartValues.put(e.id, now))) charts.get(e.id).setText(chartText(e, now));
+                } else if (e.type == MenuDef.Type.TILES && charts.containsKey(e.id)) {
+                    String now = plugin.resolveText(player, e.tilesSource);
+                    if (!now.equals(chartValues.put(e.id, now))) charts.get(e.id).setText(TilesData.java(now, e, Key.key(studio.tilesFont)));
                 } else if (e.isPlayer() && skinParts.containsKey(e.id)) {
                     // e.g. a leaderboard: the name behind the placeholder changed → show the new skin
                     String name = skinName(e);
@@ -1032,6 +1069,32 @@ final class JavaSession {
      * box's short side, as many along the long side as fill it (a wide box gets a wide map), and the player arrow
      * as its own display a little in front, moved by its transformation (it glides).
      */
+    private Component chartText(MenuDef.Element e, String values) {
+        return ChartData.java(values, e.chartColumns, e.chartBars, e.chartUp, e.chartDown, Key.key(studio.chartFont));
+    }
+
+    /** One text line of the chart font, stretched to the element: a column is 4 px wide and 48 px high in it */
+    private void chartPart(Anim a, MenuDef.Element e, double depth) {
+        if (studio.chartFont.isEmpty()) return;
+        String values = plugin.resolveText(player, e.chartSource);
+        double px = e.w / (double) (e.chartColumns * ChartData.COLUMN_PX), py = e.h / (double) ChartData.HEIGHT_PX;
+        // the text's middle lies 1 px left of the picture's; its base line is 3 px above the origin
+        double ox = e.x + e.w / 2.0 - px, oy = e.y + (ChartData.HEIGHT_PX + 3 - plugin.offsetY()) * py;
+        charts.put(e.id, spawnPart(a, ox, oy, depth, chartText(e, values), (float) (s * px / TEXT_PX), (float) (s * py / TEXT_PX), false).d);
+        chartValues.put(e.id, values);
+    }
+
+    /** An add-on piece: one text with a line per row, stretched to the element */
+    private void tilesPart(Anim a, MenuDef.Element e, double depth) {
+        if (studio.tilesFont.isEmpty()) return;
+        String values = plugin.resolveText(player, e.tilesSource);
+        double px = e.w / (double) (e.tilesColumns * e.tilesCell), py = e.h / (double) (e.tilesRows * TilesData.ROW_PX);
+        // as in chartPart: the middle lies 1 px left; the origin is the lower edge of the last line
+        double ox = e.x + e.w / 2.0 - px, oy = e.y + (e.tilesRows * TilesData.ROW_PX - plugin.offsetY()) * py;
+        charts.put(e.id, spawnPart(a, ox, oy, depth, TilesData.java(values, e, Key.key(studio.tilesFont)), (float) (s * px / TEXT_PX), (float) (s * py / TEXT_PX), false).d);
+        chartValues.put(e.id, values);
+    }
+
     private void mapPart(Anim a, MenuDef.Element e, double depth) {
         int t = mapTiles(e), tc = tileCells();
         int ntx = t, nty = t;
@@ -1041,6 +1104,14 @@ final class JavaSession {
         }
         int gw = ntx * tc, gh = nty * tc;
         double p = Math.min(e.w / (double) gw, e.h / (double) gh);
+        if (isBigMap(e) && !studio.mapFont.isEmpty() && !"circle".equalsIgnoreCase(e.mapShape) && plugin.hudMap().smoothWorldMap()) {
+            MapView mv = new MapView(0, 0);
+            mv.p = p;
+            maps.put(e.id, mv);
+            mv.big = new JavaWorldMap(this, plugin, player, e, a, mapFontKey != null ? mapFontKey : Key.key(studio.mapFont), p, javaStep(e), depth, gap,
+                    menu.fullscreen && e.x <= 0 && e.y <= 0 && e.x + e.w >= menu.width && e.y + e.h >= menu.height);
+            return;
+        }
         double bx = e.x + (e.w - gw * p) / 2, by = e.y + (e.h - gh * p) / 2;
         MapView mv = new MapView(ntx, nty);
         mv.bx = bx; mv.by = by; mv.p = p;
@@ -1058,6 +1129,43 @@ final class JavaSession {
         drawMap(e, true, true);
     }
 
+    /* what JavaWorldMap needs of the page */
+
+    boolean isClosed() { return closed; }
+
+    Part mapDisplay(Anim a, double ox, double oy, double depth, double px) {
+        return spawnPart(a, ox, oy, depth, Component.empty(), (float) (s * px / TEXT_PX), false);
+    }
+
+    void mapBox(Anim a, double x, double y, double w, double h, double depth, String color, double alpha) {
+        spawnBoxQuad(a, x, y, w, h, depth, parseArgb(color, (int) Math.round(Math.max(0, Math.min(1, alpha)) * 255)));
+    }
+
+    /** the name of a pin: one line, half size, its middle on (x, y) */
+    Part mapName(Anim a, double x, double y, double depth) {
+        double k = 0.5;
+        return spawnPart(a, x - 0.5 * k, y + (6 - plugin.offsetY()) * k, depth, Component.empty(), (float) (s * k / TEXT_PX), true);
+    }
+
+    Component mapLabel(String text) { return styled(text, "#ffffff", false); }
+
+    /** a display of the map goes to its dx / dy in {@code ticks} ticks, on top of the page's own motion */
+    void glide(Anim a, Part part, int ticks) {
+        if (!part.d.isValid()) return;
+        part.d.setTransformationAnimated(transform(part, a.el, a.last != null ? a.last : elementState(a, 0), menuState, 0.0), 0, ticks);
+    }
+
+    /** the middle of the big map is over (x, z) now: texts with {map_...} follow */
+    void mapMoved(World shown, int x, int z, int step, double shortCells) {
+        if (closed || !plugin.hudMap().publish(player, shown, x, z, step, shortCells)) return;
+        for (MenuDef.Element e : menu.elements) {
+            if (e.type == MenuDef.Type.TEXT && e.text.contains("{map_")) {
+                DisplayHandle t = texts.get(e.id);
+                if (t != null) retext(e, t, plugin.resolveText(player, e.text));
+            }
+        }
+    }
+
     private static boolean isBigMap(MenuDef.Element e) { return e.type == MenuDef.Type.MAP && "world".equalsIgnoreCase(e.mapMode); }
 
     private int[] mapView(MenuDef.Element e) { return mapViews.computeIfAbsent(e.id, k -> new int[]{0, 0, javaStep(e)}); }
@@ -1068,6 +1176,7 @@ final class JavaSession {
     private void drawMap(MenuDef.Element e, boolean initialOpen, boolean force) {
         MapView mv = maps.get(e.id);
         if (mv == null) return;
+        if (mv.big != null) { mv.big.refresh(); return; }
         int[] v = isBigMap(e) ? mapView(e) : new int[]{0, 0, javaStep(e)};
         if (studio.mapFont.isEmpty()) {
             Part part = mv.tiles[0];
@@ -1233,6 +1342,12 @@ final class JavaSession {
     private void mapPanBy(MenuDef.Element e, double dx, double dy) {
         MapView mv = maps.get(e.id);
         if (mv == null || mv.p <= 0) return;
+        if (mv.big != null) {
+            if (dx == 0 && dy == 0) return;
+            mv.moved = true;
+            mv.big.pan(dx, dy);
+            return;
+        }
         mv.fx += dx / mv.p;
         mv.fy += dy / mv.p;
         int ix = (int) mv.fx, iy = (int) mv.fy;
@@ -1258,6 +1373,8 @@ final class JavaSession {
             MenuDef.Element e = menu.elements.get(i);
             if (hiddenElems.contains(e.id)) continue;
             if (isBigMap(e) && maps.containsKey(e.id) && containsEffective(e, px, py)) return e;
+            // what lies on the map (a list, a panel, a button) keeps the wheel and the click for itself
+            if ((e.type == MenuDef.Type.SCROLL_AREA || e.type == MenuDef.Type.IMAGE || e.type == MenuDef.Type.BUTTON) && containsEffective(e, px, py)) return null;
         }
         return null;
     }
@@ -1277,9 +1394,11 @@ final class JavaSession {
 
     /** a map:<what> button on Java: every big map of the page moves (a quarter of its width per press) */
     void mapAction(String what) {
+        plugin.hudMap().toggleLayer(player, what);
         for (MenuDef.Element e : menu.elements) {
             if (!isBigMap(e) || !maps.containsKey(e.id)) continue;
             MapView mv = maps.get(e.id);
+            if (mv.big != null) { mv.big.action(what); continue; }
             HudMap.mapAction(mapView(e), what, Math.max(1, mv.tx * tileCells() / 4));
             drawMap(e);
         }
@@ -1287,6 +1406,8 @@ final class JavaSession {
 
     /** The wheel on the big map: more or fewer blocks per cell, the same place stays in the middle */
     private void zoomMap(MenuDef.Element e, int dir) {
+        MapView mv = maps.get(e.id);
+        if (mv != null && mv.big != null) { mv.big.zoom(dir, cx, cy); return; }
         int[] v = mapView(e);
         int at = 0;
         for (int i = 0; i < MAP_ZOOMS.length; i++) if (MAP_ZOOMS[i] <= v[2]) at = i;
@@ -1508,7 +1629,7 @@ final class JavaSession {
     }
 
     private void scrollAreaPart(MenuDef.Element e, double depth) {
-        if (e.bgColor == null || e.bgColor.isBlank()) return;
+        if (e.bgColor == null || e.bgColor.isBlank() || e.bgAlpha == 0) return;
         Color bgCol = parseArgb(e.bgColor, 85);
         double sd = sAt(depth);
         double boxW = Math.max(2, e.w) * sd, boxH = Math.max(2, e.h) * sd;
@@ -1902,9 +2023,13 @@ final class JavaSession {
 
     /** Spawns one display of an element, already in the element's first animation state */
     private Part spawnPart(Anim a, double ox, double oy, double depth, Component text, float k, boolean shadow) {
+        return spawnPart(a, ox, oy, depth, text, k, k, shadow);
+    }
+
+    private Part spawnPart(Anim a, double ox, double oy, double depth, Component text, float k, float ky, boolean shadow) {
         double sd = sAt(depth);
-        float kd = (float) (k * depthFactor(depth));
-        Part part = new Part(null, ox, oy, kd, sd);
+        float kd = (float) (k * depthFactor(depth)), kyd = (float) (ky * depthFactor(depth));
+        Part part = new Part(null, ox, oy, kd, kyd, kd, sd, false, null);
         Transformation tf;
         int op = 255;
         if (a != null) {
@@ -1913,17 +2038,17 @@ final class JavaSession {
             op = opacity(es, menuState);
             if (a.last == null) a.last = es;
         } else {
-            tf = new Transformation(new Vector3f(), new AxisAngle4f(), new Vector3f(kd, kd, kd), new AxisAngle4f());
+            tf = new Transformation(new Vector3f(), new AxisAngle4f(), new Vector3f(kd, kyd, kd), new AxisAngle4f());
         }
-        Part real = new Part(spawnText(world(ox, oy, depth), text, tf, (byte) op, shadow), ox, oy, kd, sd);
+        Part real = new Part(spawnText(world(ox, oy, depth), text, tf, (byte) op, shadow), ox, oy, kd, kyd, kd, sd, false, null);
         real.opacity = op;
         menuVisuals.add(real.d);
         if (a != null) a.parts.add(real);
         return real;
     }
 
-    /** Pictures, texts, items and heads that lie on a button: element id -> button id */
-    private final Map<String, String> riders = new HashMap<>();
+    /** Pictures, texts, items and heads that lie on a button: element id -> button ids (twins in one place: only one of them is shown) */
+    private final Map<String, List<String>> riders = new HashMap<>();
     private static final Set<MenuDef.Type> RIDES = java.util.EnumSet.of(MenuDef.Type.IMAGE, MenuDef.Type.TEXT, MenuDef.Type.ITEM, MenuDef.Type.PLAYER_HEAD);
 
     /**
@@ -1941,7 +2066,14 @@ final class JavaSession {
                 if (b.type != MenuDef.Type.BUTTON || b.hover == null && b.press == null || !b.scrollGroup.equals(e.scrollGroup)) continue;
                 // a text's box may be wider than its words: only its start and its height count
                 boolean on = e.type == MenuDef.Type.TEXT && "left".equals(e.align) ? b.contains(e.x + 1, my) : b.contains(mx, my) && e.w <= b.w * 1.3 && e.h <= b.h * 1.3;
-                if (on) { riders.put(e.id, b.id); break; }
+                if (!on) continue;
+                List<String> twins = new ArrayList<>();
+                for (int q = k; q >= 0; q--) {
+                    MenuDef.Element o = m.elements.get(q);
+                    if (o.type == MenuDef.Type.BUTTON && o.x == b.x && o.y == b.y && o.w == b.w && o.h == b.h && o.scrollGroup.equals(b.scrollGroup)) twins.add(o.id);
+                }
+                riders.put(e.id, twins);
+                break;
             }
         }
     }
@@ -1954,19 +2086,48 @@ final class JavaSession {
     /** A line of text inside the box x,y,w,h (vertically centred; aligned left / centre / right) */
     private DisplayHandle text(Anim a, String content, String color, double scale, boolean shadow, String align,
                                int x, int y, int w, int h, double depth, boolean big) {
-        boolean large = big && bigFontKey != null;
-        double k = Math.max(0.1, scale) * (large ? Fonts.BIG_PX : 1);
+        return textPart(a, content, color, scale, shadow, align, x, y, w, h, depth, big).d;
+    }
+
+    /** Where the origin of a text goes: a display is always centred on it, so its length decides */
+    private double textX(String content, double k, boolean large, String align, int x, int w) {
         double width = Fonts.width(content, large ? studio.bigWidths : null) * k;      // GUI px, approximate for unusual characters
         double centreX = switch (align == null ? "center" : align) {
             case "left" -> x + width / 2.0;
             case "right" -> x + w - width / 2.0;
             default -> x + w / 2.0;
         };
+        return centreX - 0.5 * k;
+    }
+
+    /** Another text in a Text element: its left or right edge stays where it was */
+    private void retext(MenuDef.Element e, DisplayHandle d, String content) {
+        d.setText(styled(content, e.color, e.bigText));
+        Part p = lines.get(e.id);
+        if (p == null || p.d != d) return;
+        boolean large = e.bigText && bigFontKey != null;
+        double dx = textX(content, Math.max(0.1, e.scale) * (large ? Fonts.BIG_PX : 1), large, e.align, e.x, e.w) - p.ox;
+        if (Math.abs(dx - p.dx) < 0.01) return;
+        p.dx = dx;
+        Anim a = lineAnims.get(e.id);
+        if (p.carriers != null) for (Anim o : p.carriers) if (leads(o, p)) a = o;
+        if (a == null) {
+            d.setTransformationAnimated(new Transformation(new Vector3f((float) (dx * p.sd), 0f, 0f), new AxisAngle4f(), new Vector3f(p.kx, p.ky, p.kz), new AxisAngle4f()), 0, 0);
+            return;
+        }
+        double hoverZ = a.el.hover != null && a.hoverW > 0 ? HOVER_LIFT * near * a.hoverW : 0.0;
+        d.setTransformationAnimated(transform(p, a.el, a.last != null ? a.last : elementState(a, now()), menuState, hoverZ), 0, 0);
+    }
+
+    private Part textPart(Anim a, String content, String color, double scale, boolean shadow, String align,
+                          int x, int y, int w, int h, double depth, boolean big) {
+        boolean large = big && bigFontKey != null;
+        double k = Math.max(0.1, scale) * (large ? Fonts.BIG_PX : 1);
         // default font: 8 px glyphs, ascent 7 → centre 6 px above the origin (in text px)
-        double ox = centreX - 0.5 * k;
+        double ox = textX(content, k, large, align, x, w);
         // big font: the base line is the same 3 px above the origin, capitals are 10 px high → centre 8 px above it
         double oy = y + h / 2.0 + ((large ? 8 : 6) - plugin.offsetY()) * k;
-        return spawnPart(a, ox, oy, depth, styled(content, color, large), (float) (s * k / TEXT_PX), shadow).d;
+        return spawnPart(a, ox, oy, depth, styled(content, color, large), (float) (s * k / TEXT_PX), shadow);
     }
 
     /**
@@ -2106,7 +2267,7 @@ final class JavaSession {
                         int op = opacity(es, ms);
                         double alphaFactor = Math.max(0.0, Math.min(1.0, es[Motion.ALPHA] * ms[Motion.ALPHA] / 10000.0));
                         double hoverZ = (e.hover != null && a.hoverW > 0) ? HOVER_LIFT * near * a.hoverW : 0.0;
-                        for (Part p : a.parts) push(p, transform(p, e, es, ms, hoverZ), op, dur, alphaFactor);
+                        for (Part p : a.parts) if (leads(a, p)) push(p, transform(p, e, es, ms, hoverZ), op, dur, alphaFactor);
                     }
                 }
                 // animated picture (the hover picture wins while the cursor is on it)
@@ -2122,6 +2283,13 @@ final class JavaSession {
         } finally {
             PacketDisplays.endBatch(player);
         }
+    }
+
+    /** With twins under it a part follows the button that is hovered, or the one still on its way back */
+    private static boolean leads(Anim a, Part p) {
+        if (p.carriers == null || a.hoverOn) return true;
+        for (Anim o : p.carriers) if (o != a && (o.hoverOn || o.hoverW > a.hoverW)) return false;
+        return true;
     }
 
     private void push(Part p, Transformation tf, int op, int dur, double alphaFactor) {
@@ -2173,6 +2341,8 @@ final class JavaSession {
         double vy = pey - (ae[2] * pex + ae[3] * pey) - es[Motion.Y] * p.sd - cy0;
         double tx = cx0 + am[0] * vx + am[1] * vy + ms[Motion.X] * p.sd;
         double ty = cy0 + am[2] * vx + am[3] * vy - ms[Motion.Y] * p.sd;
+        tx += (a[0] * p.dx - a[1] * p.dy) * p.sd;
+        ty += (a[2] * p.dx - a[3] * p.dy) * p.sd;
         double m0 = a[0] * p.kx, m1 = a[1] * p.ky, m2 = a[2] * p.kx, m3 = a[3] * p.ky;
         // 2×2 SVD: m = R(phi) · diag(s1, s2) · R(theta)
         double E = (m0 + m3) / 2, F = (m0 - m3) / 2, G = (m2 + m1) / 2, H = (m2 - m1) / 2;
@@ -2425,7 +2595,7 @@ final class JavaSession {
         // Scroll area under cursor captures mouse wheel before page-turning
         for (int i = menu.elements.size() - 1; i >= 0; i--) {
             MenuDef.Element el = menu.elements.get(i);
-            if (el.type == MenuDef.Type.SCROLL_AREA && el.contains(cx, cy)) {
+            if (el.type == MenuDef.Type.SCROLL_AREA && !hiddenElems.contains(el.id) && el.contains(cx, cy)) {
                 double maxSx = "vertical".equals(el.scrollMode) ? 0 : Math.max(0, el.contentW - el.w);
                 double maxSy = "horizontal".equals(el.scrollMode) ? 0 : Math.max(0, el.contentH - el.h);
                 if (maxSx > 0 || maxSy > 0) {
@@ -2588,9 +2758,12 @@ final class JavaSession {
             // letting go of a map that did not move: back to the player
             MenuDef.Element map = mapById(panGrabbed);
             if (map != null && !maps.get(map.id).moved) {
-                int[] v = mapView(map);
-                v[0] = 0; v[1] = 0;
-                drawMap(map);
+                if (maps.get(map.id).big != null) maps.get(map.id).big.home();
+                else {
+                    int[] v = mapView(map);
+                    v[0] = 0; v[1] = 0;
+                    drawMap(map);
+                }
             }
             panGrabbed = null;
             setCursorGrabbing(false);
@@ -2606,6 +2779,7 @@ final class JavaSession {
         MenuDef.Element b = hovered;
         if (b == null) {
             MenuDef.Element bigMap = bigMapAt(cx, cy);
+            if (bigMap != null && !bigMap.mapDrag) return;
             if (bigMap != null) {
                 Actions.playSound(player, studio.clickSound);
                 if (studio.mapFont.isEmpty()) {
@@ -2630,7 +2804,7 @@ final class JavaSession {
                     Actions.playSound(player, studio.clickSound);
                     return;
                 }
-                if (e.type == MenuDef.Type.SCROLL_AREA && ("pan2d".equals(e.scrollMode) || "both".equals(e.scrollMode)) && e.contains(cx, cy)) {
+                if (e.type == MenuDef.Type.SCROLL_AREA && !hiddenElems.contains(e.id) && ("pan2d".equals(e.scrollMode) || "both".equals(e.scrollMode)) && e.contains(cx, cy)) {
                     panKnown = false;
                     panGrabbed = e.id;
                     setCursorGrabbing(true);

@@ -10,7 +10,7 @@
     'use strict';
     const GS = window.GS = window.GS || {};
 
-    const TYPES = ['image', 'button', 'text', 'player_head', 'player_model', 'item', 'custom_model'];
+    const TYPES = ['image', 'button', 'text', 'player_head', 'player_model', 'item', 'custom_model', 'chart', 'tiles'];
     /** Text sizes, as parts of the page's usual height */
     const STEPS = [0.7, 0.85, 1, 1.12, 1.25, 1.4, 1.6, 1.9], TOUCH_TOP = 4;
 
@@ -22,13 +22,20 @@
     function why(menu, p) {
         // smooth pages: a list with its own slider and a dropdown grow with the page too
         const S = GS.Smooth && GS.Smooth.on(p) ? GS.Smooth : null;
+        const land = landOf(menu, p);
         const list = (id) => { const a = menu.elements.find(x => x.id === id); return !!(S && a && S.barOf(p, a)); };
-        const bad = menu.elements.find(e => !e.hidden && (e.type === 'scroll_area' ? !list(e.id) : e.scrollGroup ? !list(e.scrollGroup) || !TYPES.includes(e.type)
+        const bad = menu.elements.find(e => !e.hidden && e !== land && (e.type === 'scroll_area' ? !list(e.id) : e.scrollGroup ? !list(e.scrollGroup) || !TYPES.includes(e.type)
             : !TYPES.includes(e.type) && !(S && (e.type === 'control' || S.typed(e)))));
         if (!bad) return '';
         return bad.scrollGroup || bad.type === 'scroll_area' ? 'scroll areas keep a fixed size' : `"${bad.name || bad.type}" keeps a fixed size`;
     }
     const on = (menu, p) => !!menu.bedrockFit && !why(menu, p);
+
+    /** The big map a page lies on: the lowest element, as large as the page. It shows more land on a larger screen. */
+    function landOf(menu, p) {
+        const e = menu.elements.find(x => !x.hidden);
+        return e && GS.WorldMap && GS.WorldMap.on(p, menu, e) && e.x <= 0 && e.y <= 0 && e.x + e.w >= menu.width && e.y + e.h >= menu.height && !(e.visibility || []).length ? e : null;
+    }
 
     /** The control with px places and sizes as parts of its parent (w x h) */
     function toParts(def, w, h) {
@@ -296,5 +303,5 @@
         };
     }
 
-    GS.Fit = { why, on, build, inside, frame, cover, coverElements, onlyBetween, STEPS };
+    GS.Fit = { TYPES, why, on, landOf, build, inside, frame, cover, coverElements, onlyBetween, STEPS };
 })();

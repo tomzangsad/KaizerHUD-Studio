@@ -14,6 +14,7 @@ build*_log.txt
 *.nsis
 *.zip
 !plugins/KaizerConverter/resources/dialogue_base.zip
+!ui/addons/*.jar
 
 # Secrets & local license files (never commit)
 *.kzlic

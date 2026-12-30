@@ -199,7 +199,7 @@ elements:
     hover-sound: ""
     bedrock-slot: 4
     actions:
-      - "prevPage"
+      - "prev"
       - "sound:minecraft:ui.button.click"
     tooltip: "Previous Page (Skill Tree)"
   - id: "bd20dc4c1"
@@ -222,7 +222,7 @@ elements:
     hover-sound: ""
     bedrock-slot: 5
     actions:
-      - "nextPage"
+      - "next"
       - "sound:minecraft:ui.button.click"
     tooltip: "Next Page (Crates)"
   - id: "quest_list"

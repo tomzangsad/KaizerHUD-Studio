@@ -199,7 +199,7 @@ elements:
     hover-sound: ""
     bedrock-slot: 4
     actions:
-      - "prevPage"
+      - "prev"
       - "sound:minecraft:ui.button.click"
     tooltip: "Previous Page (Shop)"
   - id: "b4576a64d"
@@ -222,7 +222,7 @@ elements:
     hover-sound: ""
     bedrock-slot: 5
     actions:
-      - "nextPage"
+      - "next"
       - "sound:minecraft:ui.button.click"
     tooltip: "Next Page (Quests)"
   - id: "skill_map"

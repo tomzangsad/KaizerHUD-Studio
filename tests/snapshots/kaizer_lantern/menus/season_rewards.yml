@@ -319,6 +319,7 @@ elements:
     content-h: 172
     step-px: 50
     bg-color: "#0e131f"
+    bg-alpha: 0
     border-color: "#3a8ee6"
     show-scrollbar: true
   - id: "iwm8cg5o0q"

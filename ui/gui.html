@@ -51,6 +51,8 @@
     <symbol id="g-flow" viewBox="0 0 24 24"><rect x="3" y="4" width="6" height="5" rx="1"/><rect x="15" y="4" width="6" height="5" rx="1"/><rect x="9" y="15" width="6" height="5" rx="1"/><path d="M9 6.5h6M6 9v3.5a2 2 0 002 2h4M18 9v3.5a2 2 0 01-2 2h-4"/></symbol>
     <symbol id="g-cmodel" viewBox="0 0 24 24"><path d="M12 2.5L4 7v10l8 4.5 8-4.5V7l-8-4.5z"/><path d="M12 22V11.5M12 11.5L20 7M12 11.5L4 7"/></symbol>
     <symbol id="g-input" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10v4M10 12h7"/></symbol>
+    <symbol id="g-piece" viewBox="0 0 24 24"><path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4z"/><path d="M16.500 13.500v6M13.500 16.500h6"/></symbol>
+<symbol id="g-chart" viewBox="0 0 24 24"><path d="M3 3v18h18"/><path d="M7 15l4-5 4 3 5-7"/></symbol>
     <symbol id="g-map" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 14l5-4 4 3 4-5 5 4"/></symbol>
     <symbol id="g-roulette" viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M7 6v12M17 6v12"/><path d="M12 3v18" stroke="#ff5c5c"/></symbol>
     <symbol id="g-scroll" viewBox="0 0 24 24"><rect x="3" y="3" width="14" height="14" rx="2"/><rect x="19" y="4" width="2" height="12" rx="1"/><path d="M7 10h6M10 7v6"/></symbol>
@@ -96,6 +98,7 @@
             <button data-cmd="undo"><span>Undo</span><kbd>Ctrl+Z</kbd></button>
             <button data-cmd="redo"><span>Redo</span><kbd>Ctrl+Y</kbd></button>
             <div class="menu-sep"></div>
+            <button data-cmd="cut"><span>Cut</span><kbd>Ctrl+X</kbd></button>
             <button data-cmd="copy"><span>Copy</span><kbd>Ctrl+C</kbd></button>
             <button data-cmd="paste"><span>Paste</span><kbd>Ctrl+V</kbd></button>
             <button data-cmd="duplicate"><span>Duplicate</span><kbd>Ctrl+D</kbd></button>
@@ -129,7 +132,10 @@
             <button data-cmd="add-switch"><span>Inline Switch</span></button>
             <button data-cmd="add-checkbox"><span>Inline Checkbox</span></button>
             <button data-cmd="add-roulette"><span>Crate Roulette (CS:GO)…</span></button>
-            <button data-cmd="add-map"><span>Map (live area map)</span></button>
+            <button data-cmd="add-map"><span>World Map (drag and zoom)</span></button>
+            <button data-cmd="add-small-map"><span>Small Map (around the player)</span></button>
+            <button data-cmd="add-chart"><span>Chart (live line of values)</span></button>
+            <button data-cmd="add-piece"><span>Add-on piece…</span></button>
             <button data-cmd="add-scroll-area"><span>Scroll / 2D Map Area…</span></button>
             <button data-cmd="add-block"><span>Smart Block / Shop Card…</span><kbd>G</kbd></button>
             <button data-cmd="mc-assets"><span>Download Minecraft assets…</span></button>
@@ -233,7 +239,8 @@
       <button class="tool" data-cmd="add-input" data-tip="Input Box — Quantity / Price / Text (N)"><svg><use href="#g-input"/></svg></button>
       <button class="tool" data-cmd="add-control" data-tip="Inline Control — Slider / Stepper / Segmented / Dropdown / Switch / Checkbox"><svg><use href="#g-sliders"/></svg></button>
       <button class="tool" data-cmd="add-roulette" data-tip="Crate Roulette — CS:GO Spinner"><svg><use href="#g-roulette"/></svg></button>
-      <button class="tool" data-cmd="add-map" data-tip="Map — live area map (KaizerCore)"><svg><use href="#g-map"/></svg></button>
+      <button class="tool" data-cmd="add-chart" data-tip="Chart — live prices or any list of numbers (KaizerCore)"><svg><use href="#g-chart"/></svg></button>
+      <button class="tool" data-cmd="add-map" data-tip="World Map — players drag and zoom it (KaizerCore)"><svg><use href="#g-map"/></svg></button>
       <button class="tool" data-cmd="add-scroll-area" data-tip="Scroll / 2D Map Area — Viewport"><svg><use href="#g-scroll"/></svg></button>
       <button class="tool" data-cmd="add-block" data-tip="Smart Block — 1-Click Shop Card / Feature / Confirm"><svg><use href="#g-block"/></svg></button>
       <div class="tool-sep"></div>
@@ -326,14 +333,20 @@
   <div id="gs-toast" class="gs-toast"></div>
 
   <script src="js/desktop.js"></script>
+<script src="js/context_menu.js"></script>
   <script src="js/geyser_platforms.js"></script>
+<script src="js/export_tabs.js"></script>
   <script src="js/guistudio/gs_motion.js"></script>
-  <script src="js/guistudio/gs_model.js"></script>
+  <script src="js/guistudio/gs_chart.js"></script>
+    <script src="js/guistudio/gs_tiles.js"></script>
+  <script src="js/guistudio/gs_steady.js"></script>
+<script src="js/guistudio/gs_model.js"></script>
   <script src="js/guistudio/gs_mouse.js"></script>
   <script src="js/guistudio/gs_controls.js"></script>
   <script src="js/guistudio/gs_bigfont.js"></script>
   <script src="js/guistudio/gs_fit.js"></script>
   <script src="js/guistudio/gs_smooth.js"></script>
+  <script src="js/guistudio/gs_worldmap.js"></script>
   <script src="js/guistudio/gs_export.js"></script>
   <script src="js/guistudio/gs_dialog_import.js"></script>
   <script src="js/papi_catalog.js"></script>
@@ -354,6 +367,7 @@
   <script src="js/guistudio/gs_shell.js"></script>
   <script src="js/guistudio/gs_template_dialog.js"></script>
   <script src="js/guistudio/gs_live_sync.js"></script>
+<script src="js/guistudio/gs_context.js"></script>
   <script src="js/mcp_live.js"></script>
   <script src="js/updater.js"></script>
   <script src="js/tour.js"></script>

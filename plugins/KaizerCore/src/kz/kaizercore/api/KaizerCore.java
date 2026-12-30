@@ -3,6 +3,7 @@ package kz.kaizercore.api;
 import kz.kaizercore.api.addon.ActionHandler;
 import kz.kaizercore.api.addon.ItemProvider;
 import kz.kaizercore.api.addon.TooltipProvider;
+import kz.kaizercore.api.addon.MapMarkerProvider;
 import kz.kaizercore.api.addon.VarProvider;
 import net.kyori.adventure.text.Component;
 import org.bukkit.entity.Player;
@@ -104,6 +105,9 @@ public interface KaizerCore {
 
     /** Registers a dynamic tooltip resolver for {@code <prefix>:<arg>}. */
     boolean registerTooltipProvider(String ownerId, String prefix, TooltipProvider provider);
+
+    /** Adds pins to the big map of menus ("World map" element). One provider per {@code name}. */
+    boolean registerMapMarkers(String ownerId, String name, MapMarkerProvider provider);
 
     /** Removes all actions and providers registered under {@code ownerId}. */
     void unregisterOwner(String ownerId);

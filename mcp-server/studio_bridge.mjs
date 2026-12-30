@@ -5,7 +5,7 @@ export const DEFAULT_W = 640;
 export const DEFAULT_H = 360;
 export const MAX_SIDE = 960;
 // keep in sync with TYPES in ui/js/guistudio/gs_model.js
-export const TYPES = ['image', 'button', 'text', 'player_head', 'player_model', 'item', 'custom_model', 'input', 'control', 'roulette', 'scroll_area', 'map'];
+export const TYPES = ['image', 'button', 'text', 'player_head', 'player_model', 'item', 'custom_model', 'input', 'control', 'roulette', 'scroll_area', 'map', 'chart', 'tiles'];
 
 export function slug(s, fallback = 'menu') {
   const out = String(s || '').toLowerCase().replace(/[^a-z0-9_]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 32);
@@ -44,6 +44,7 @@ export function newMenu(id = 'main', title = 'Main Menu') {
     backdropAlpha: 0.6,
     bedrockBackdrop: false,
     bedrockFit: false,
+    bedrockSteady: false,
     prevPage: '',
     nextPage: '',
     motion: { open: 'none', openMs: 0, cascade: 'none', cascadeMs: 0, cascadeGap: 35 },
@@ -147,11 +148,17 @@ export function newElement(type, menu) {
       w: 360, h: 200, scrollMode: 'pan2d', contentW: 720, contentH: 480,
       stepPx: 28, bgColor: '#0e131f', borderColor: '#3a8ee6', showScrollbar: true, tooltip: '',
     });
+  } else if (t === 'chart') {
+    // a live line of numbers: chartSource is a placeholder that gives "12;12.5;13", oldest first
+    Object.assign(base, { w: 288, h: 96, chartSource: '{market_chart}', chartColumns: 32, chartUp: '#3fae5a', chartDown: '#d84a4a', chartStyle: 'area', tooltip: '' });
+  } else if (t === 'tiles') {
+    // a piece an addon brings along: project.pieces[piece] (added in the app from the addon's file)
+    Object.assign(base, { w: 120, h: 80, piece: '', tilesSource: '', tooltip: '' });
   } else if (t === 'map') {
     // live area/world map drawn by KaizerCore when the menu opens
     Object.assign(base, {
       w: 128, h: 128, mapMode: 'area', mapViewCells: 24, mapCenter: 'player', mapWorld: '', mapX: 0, mapZ: 0, mapBlocksPerCell: 2,
-      mapShape: 'square', mapBgColor: '#000000', mapBgAlpha: 0.45, mapBorder: true, mapBorderColor: '#d9d9d9', mapJavaTiles: 1, tooltip: '',
+      mapShape: 'square', mapBgColor: '#000000', mapBgAlpha: 0.45, mapBorder: true, mapBorderColor: '#d9d9d9', mapJavaTiles: 1, mapBedrock: 96, mapMove: 'drag', tooltip: '',
     });
   }
   if (menu) {
@@ -294,9 +301,11 @@ export function normalizeProject(raw) {
         ee.mapShape = ee.mapShape === 'circle' ? 'circle' : 'square';
         ee.mapBgColor = String(ee.mapBgColor || '#000000');
         ee.mapBgAlpha = clamp(num(ee.mapBgAlpha, 0.45), 0, 1);
+        ee.mapMove = ee.mapMove === 'buttons' ? 'buttons' : 'drag';
         ee.mapBorder = ee.mapBorder !== false;
         ee.mapBorderColor = String(ee.mapBorderColor || '#d9d9d9');
         ee.mapJavaTiles = clamp(int(ee.mapJavaTiles, 1), 1, 4);
+        ee.mapBedrock = [0, 64, 96, 128].includes(int(ee.mapBedrock, 96)) ? int(ee.mapBedrock, 96) : 96;
       }
       if (ee.type === 'image' || ee.type === 'button') {
         ee.detail = [1, 2, 4, 8].includes(Number(ee.detail)) ? Number(ee.detail) : 1;

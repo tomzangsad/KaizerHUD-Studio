@@ -4,6 +4,7 @@ import kz.kaizercore.api.KaizerCore;
 import kz.kaizercore.api.addon.ActionHandler;
 import kz.kaizercore.api.addon.ItemProvider;
 import kz.kaizercore.api.addon.TooltipProvider;
+import kz.kaizercore.api.addon.MapMarkerProvider;
 import kz.kaizercore.api.addon.VarProvider;
 import kz.kaizercore.api.event.MenuCloseEvent;
 import kz.kaizercore.api.event.MenuOpenEvent;
@@ -230,7 +231,7 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
             }, 20L, 20L);
             GeyserPacks.warnDuplicates(this);
             GeyserPacks.listen(this);
-            if (bedrock.available()) {
+            if (bedrock.available() && CameraHook.available()) {   // these listen to packets
                 elytraBridge = new BedrockElytraBridge(this);
                 elytraBridge.start();
                 tooltipBridge = new BedrockTooltipBridge(this);
@@ -301,6 +302,7 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
         hud.reload();
         hudMap = new HudMap(this);
         hudMap.reload();
+        hudMap.menusLoaded(menus.values());
         javaHudMap = new JavaHudMap(this, hudMap);
         javaHudMap.reload();
         if (getServer().getPluginManager().isPluginEnabled("PlaceholderAPI")) {
@@ -419,6 +421,7 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
         if (customIcons != null) customIcons.reload();
         if (tooltipBridge != null) tooltipBridge.reload();
         if (dialogBridge != null) dialogBridge.reload();
+        if (modelBridge != null) modelBridge.reload();
         if (dialogueManager != null) dialogueManager.reload();
         if (addonManager != null) addonManager.notifySoftReload();
         if (!cfgBedrockDynamicHud && bedrockHud != null) bedrockHud.closeAll();
@@ -469,6 +472,7 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
                     + ": /kcore open " + e.getKey() + " opens " + keys.get(0) + " — use the full name (set:id) to pick one.");
         }
         if (studios.size() > 1) getLogger().info("GUI sets: " + String.join(", ", studios.keySet()));
+        if (hudMap != null) hudMap.menusLoaded(menus.values());
     }
 
     private void loadGuiSet(File studioFile, File menusDir, String where) {
@@ -478,6 +482,9 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
             return;
         }
         studios.put(st.namespace, st);
+        if (st.format > MenuDef.Studio.FORMAT) {
+            getLogger().warning("The menus of '" + st.namespace + "' come from a newer KaizerHUD Studio than this KaizerCore knows: parts of them may be missing. Update KaizerCore.");
+        }
         File[] files = menusDir.listFiles((d, n) -> n.endsWith(".yml") || n.endsWith(".yaml"));
         if (files == null) return;
         Arrays.sort(files);
@@ -675,6 +682,7 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
         if (hud == null) return;
         hud.reload();
         hudMap.reload();
+        hudMap.menusLoaded(menus.values());
         javaHudMap.reload();
         for (Player p : Bukkit.getOnlinePlayers()) channel.join(p);
         channel.refreshAll();
@@ -1575,6 +1583,7 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
         @Override
         public void refresh(Player player) {
             if (player == null || !player.isOnline()) return;
+            if (bedrock != null && bedrock.answering(player.getUniqueId())) return;
             Sched.entity(KaizerCorePlugin.this, player, () -> {
                 JavaSession s = javaMenus.session(player);
                 if (s != null && !s.closed) {
@@ -1693,6 +1702,11 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
         @Override
         public boolean registerTooltipProvider(String ownerId, String prefix, TooltipProvider provider) {
             return addonRegistry != null && addonRegistry.registerTooltipProvider(ownerId, prefix, provider);
+        }
+
+        @Override
+        public boolean registerMapMarkers(String ownerId, String name, MapMarkerProvider provider) {
+            return addonRegistry != null && addonRegistry.registerMapMarkers(ownerId, name, provider);
         }
 
         @Override

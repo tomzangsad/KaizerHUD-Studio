@@ -326,7 +326,7 @@
             while (out.length > 1 && ctx.measureText(out + '..').width > maxW) out = out.slice(0, -1);
             out += '..';
         }
-        const dy = hasThai || !pixelFontReady() ? 0.5 : sizePx * 0.74;   // Minecraftia sits 0.74em above a "middle" baseline
+        const dy = hasThai || !pixelFontReady() ? 0.5 : sizePx * (GS.letterDrop ?? 0.74);   // Minecraftia sits 0.74em above a "middle" baseline
         ctx.fillStyle = 'rgba(0,0,0,0.45)';
         ctx.fillText(out, x + 0.6, y + dy + 0.8);
         ctx.fillStyle = color;
@@ -439,7 +439,7 @@
         ctx.textAlign = align || 'center';
         ctx.textBaseline = 'middle';
         if (maxW > 8) while (out.length > 1 && ctx.measureText(out).width > maxW) out = out.slice(0, -1);
-        const y = cy + (thai || !pixelFontReady() ? 0 : 5.92);   // Minecraftia sits 0.74em above a "middle" baseline
+        const y = cy + (thai || !pixelFontReady() ? 0 : 8 * (GS.letterDrop ?? 0.74));   // Minecraftia sits 0.74em above a "middle" baseline
         ctx.fillStyle = mixPx(color, '#000000', 0.75);
         ctx.fillText(out, x + 1, y + 1);
         ctx.fillStyle = color;

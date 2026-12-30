@@ -1,0 +1,9 @@
+id: kaizer_market
+name: KaizerMarket
+version: "${project.version}"
+main: kz.kaizermarket.MarketAddon
+author: KaizerMC
+description: A market whose prices rise and fall with what players buy and sell, with price charts for KaizerCore menus.
+api-version: "1.2"
+depend: [Vault]
+softdepend: []

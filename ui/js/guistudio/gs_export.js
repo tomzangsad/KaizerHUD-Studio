@@ -654,7 +654,7 @@
             runs.forEach((r, ri) => {
                 ctx.font = fontOf(r);
                 // Minecraftia draws its letters 0.74em above a "middle" baseline
-                const dy = r.thai ? 0 : px * 0.74;
+                const dy = r.thai ? 0 : px * (GS.letterDrop ?? 0.74);
                 if (opts.shadow) {
                     ctx.fillStyle = darkenColor25(r.color);
                     ctx.fillText(r.text, x + 1, y + dy + 1);
@@ -1161,6 +1161,9 @@
             return { type: 'image', ...pic(texOf(el.image)), keep_ratio: false, ...pos };
         }
         if (M().isPlayer(el)) return bedrockPlayer(el, pos);
+        if (el.type === 'tiles') return bedrockElement.pieces[el.piece] ? GS.Tiles.bedrock(bedrockElement.pieces[el.piece], slot, pos, bedrockElement.ns || 'kz', COLLECTION_TEXT, slotMarker(slot), el.partRows) : { type: 'panel', ...pos };
+        if (el.type === 'chart') return GS.Chart.bedrock(el, slot, pos, bedrockElement.ns || 'kz', COLLECTION_TEXT, slotMarker(slot));
+        if (el.type === 'map' && el.mapGrid) return GS.WorldMap.bedrock(el, slot, pos, { text: COLLECTION_TEXT, show: showIfSlot, slotText: textOfSlot, marker: slotMarker, tex: MAP_TEX, rgb: hexToRgb, common: commonNs, doc: bedrockElement.mapDoc, ns: bedrockElement.mapNs });
         if (el.type === 'map') return el.mapMode === 'world' ? bedrockWorldMap(el, slot, pos, commonNs, bedrockElement.ns || 'kz', bedrockElement.menuId || 'm') : bedrockMap(el, slot, pos);
         if (el.type === 'roulette') {
             const rewards = Array.isArray(el.rewards) && el.rewards.length ? el.rewards : [{ name: 'Prize', item: 'minecraft:diamond', color: '#3b82f6' }];
@@ -1633,7 +1636,7 @@
             ctrlMeta.set(e.id, { visualSlot, singleSlot, texPrefix, zones, popup });
         });
         els.filter(e => isDynamicBedrockItem(e)).forEach(e => slots.set(e.id, n++));
-        els.filter(e => e.type === 'map').forEach(e => slots.set(e.id, n++));
+        els.filter(e => e.type === 'map' || e.type === 'chart' || e.type === 'tiles').forEach(e => { for (let i = 0; i < (e.type === 'tiles' ? e.tilesParts || 1 : e.type === 'map' ? GS.WorldMap.parts(e) : 1); i++) slots.set(GS.Tiles.partId(e.id, i), n++); });
         els.filter(e => !slots.has(e.id) && hasVisibility(e)).forEach(e => slots.set(e.id, n++));
         slots._total = ctrlMeta.size ? n : slots.size;
         slots._ctrlMeta = ctrlMeta;
@@ -1777,6 +1780,14 @@
                     { from_button_id: 'button.menu_ok', to_button_id: 'button.form_button_click', mapping_type: 'focused' }
                 ]
             },
+            // one row of a big map as text (GS.WorldMap), hundreds of them: twice, the lower one a little to the right.
+            // only $row (its form button) and $scale differ
+            map_row: {
+                type: 'label', text: '#kz_text', size: ['100%', '100%'], localize: false, enable_profanity_filter: false, shadow: false, color: [1, 1, 1], text_alignment: 'left',
+                font_scale_factor: '$scale', $scale: 1, $row: "''",
+                // always: a phone may show the page before its texts are there (see GS.Smooth keepReading)
+                bindings: [Object.assign({}, COLLECTION_TEXT, { binding_condition: 'always' }), { binding_type: 'view', source_property_name: '$row', target_property_name: '#kz_text', binding_condition: 'always' }]
+            },
             // a big map cell (Map element, world mode): every one of its thousands of cells uses this
             map_cell: { type: 'image', texture: 'textures/kaizercore_map/caa', keep_ratio: false, anchor_from: 'top_left', anchor_to: 'top_left' },
             pan_tab_base: {
@@ -1893,6 +1904,9 @@
     }
 
     function bedrockUiFiles(p, texOf, stripOf, flipBooks) {
+        bedrockElement.pieces = p.pieces || {};
+        GS.Tiles.prepare(p);
+        GS.WorldMap.prepare(p);
         const ns = p.namespace;
         const commonNs = `kz_${ns}_common`;
         const root = { namespace: 'server_form' };
@@ -1900,7 +1914,7 @@
         const files = [];
         // the GUI branch of the shared router: one panel per menu, each shown only for its own title marker
         // (forms that are not ours are handled by the router's kz_form_vanilla)
-        const wrapperControls = [], fillControls = [];
+        const wrapperControls = [], fillControls = [], steadyPages = [], steadyNs = 'kz_bhud_' + ns;
         // smooth pages (GS.Smooth): a page that moves when it opens is there twice, the second time standing still
         const smooth = !!GS.Smooth && GS.Smooth.on(p);
         const passes = p.menus.flatMap(m => {
@@ -1921,6 +1935,8 @@
             const fit = !!GS.Fit && GS.Fit.on(menu0, p);
             const kB = fit ? 1 : bedrockScale(menu0);
             const covers = fit ? GS.Fit.coverElements(menu0) : [];
+            const land = fit ? GS.Fit.landOf(menu0, p) : null;
+            let landDef = null;
             const menu = kB < 1 ? scaledMenu(menu0, kB) : menu0;
             const slots = bedrockSlots(menu0, ns);
             const marker = bedrockMarker(ns, menu.id);
@@ -1928,7 +1944,7 @@
             const mNs = `kz_${ns}_m_${menu.id}${part}`;
             const mDoc = { namespace: mNs };
             const fill = !!typing;
-            const shown = menu.elements.filter(e => !e.hidden && !(e.type === 'image' && !p.images[e.image]) && !(e.type === 'item' && !String(e.item || '').trim()) && !(e.type === 'custom_model' && !String(e.modelId || '').trim()));
+            const shown = menu.elements.filter(e => !e.hidden && !(e.type === 'image' && !p.images[e.image]) && !(e.type === 'item' && !String(e.item || '').trim()) && !(e.type === 'custom_model' && !String(e.modelId || '').trim())).flatMap(e => (e.type === 'tiles' ? GS.Tiles.split(p, e) : [e]));
             // pictures: placed straight in the menu panel
             const controls = [];
             const slotControls = [];
@@ -1948,12 +1964,16 @@
                 // a dropdown that opens on the player's own device: the closed box is only a picture
                 const ownList = lazy && !scEntry && e.type === 'control' && slots._ctrlMeta && slots._ctrlMeta.get(e.id) && slots._ctrlMeta.get(e.id).popup;
                 if (ownList) bedrockElement.ctrlMeta = new Map([[e.id, Object.assign({}, slots._ctrlMeta.get(e.id), { singleSlot: false })]]);
+                bedrockElement.mapDoc = mDoc; bedrockElement.mapNs = mNs;
                 let def = bedrockElement(relEl, slots.get(e.id), i + 1, texOf, stripOf, commonNs);
+                if (land && land.id === e.id) { landDef = Object.assign({}, def, { offset: [0, 0], anchor_from: 'center', anchor_to: 'center', size: ['140%', '140%'], layer: 1 }); return; }   // over the strips a phone keeps free beside its camera
                 // a page that fills the screen has every text in several sizes: a button without words needs none
                 if (fit && e.type === 'button' && !String(e.label || '').trim() && Array.isArray(def.controls)) def = Object.assign({}, def, { controls: def.controls.filter(c => !c.label) });
-                const needsVisBind = slots.has(e.id) && e.type !== 'button' && e.type !== 'input' && e.type !== 'control' && !(e.type === 'text' && isDynamicBedrockText(e)) && !(e.type === 'item' && isDynamicBedrockItem(e));
+                // a map of text rows reads its form buttons by itself
+                const ownSlots = !!e.mapGrid;
+                const needsVisBind = slots.has(e.id) && !ownSlots && e.type !== 'button' && e.type !== 'input' && e.type !== 'control' && !(e.type === 'text' && isDynamicBedrockText(e)) && !(e.type === 'item' && isDynamicBedrockItem(e));
                 const visBind = isToggleBtn(e) ? showIfToggleSlot(slots.get(e.id)) : showIfSlot(slots.get(e.id));
-                const cl = clips.elements[e.id] || {};
+                const cl = clips.elements[e.partOf || e.id] || {};
                 const steps = [];
                 if (cl.intro) steps.push({ clip: cl.intro, start: 0 });
                 if (cl.loop) steps.push({ clip: cl.loop, start: cl.loop.delay || 0 });
@@ -1970,7 +1990,7 @@
                     };
                     if (mo.props.alpha) { wrap.propagate_alpha = true; wrap.alpha = mo.props.alpha; }
                     if (fit) wrap._box = [relEl.w, relEl.h];
-                    if (slots.has(e.id)) wrap.bindings = [COLLECTION_TEXT, visBind];
+                    if (slots.has(e.id) && !ownSlots) wrap.bindings = [COLLECTION_TEXT, visBind];
                     c = { [`mo_${key}`]: wrap };
                 } else {
                     if (needsVisBind) {
@@ -1989,9 +2009,9 @@
                 if (e.type === 'roulette') rouletteControlMap.set(e.id, { c, layer: i + 1, scEntry, relEl });
                 if (scEntry) {
                     const meta = { c, relX: relEl.x, w: relEl.w };
-                    (slots.has(e.id) ? scEntry.slotControls : scEntry.controls).push(meta);
+                    (slots.has(e.id) && !ownSlots ? scEntry.slotControls : scEntry.controls).push(meta);
                 } else {
-                    (slots.has(e.id) ? slotControls : controls).push(c);
+                    (slots.has(e.id) && !ownSlots ? slotControls : controls).push(c);
                 }
                 if (e.type === 'control' && slots._ctrlMeta && slots._ctrlMeta.has(e.id)) {
                     const cm = slots._ctrlMeta.get(e.id);
@@ -2092,7 +2112,7 @@
                         cw, ch,
                         Object.assign(bar, { trackTexture: p.images[a.barTrackImage] ? texOf(a.barTrackImage) : '', handleTexture: p.images[a.barHandleImage] ? texOf(a.barHandleImage) : '' }), first);
                     if (M().clamp(M().num(a.bgAlpha, 0.85), 0, 1) > 0) at.controls.unshift({ [`bg@${commonNs}.solid`]: { color: hexToRgb(a.bgColor || '#0e131f'), alpha: M().clamp(M().num(a.bgAlpha, 0.85), 0, 1), layer: 0 } });
-                    controls.push({ [`scroll_${aslug}`]: at });
+                    controls.push({ [`scroll_${aslug}`]: slots.has(aid) ? GS.Smooth.onlyWhen(at, aslug, slots.get(aid), [COLLECTION_TEXT, Object.assign(showIfSlot(slots.get(aid)), { target_property_name: '#on' })]) : at });
                     continue;
                 }
                 const isWide = contentW > a.w + 4 && (a.scrollMode === 'pan2d' || a.scrollMode === 'horizontal' || a.scrollMode === 'both');
@@ -2710,7 +2730,8 @@
                         }
                     }] : []),
                     ...(covers.length ? [{ cover: GS.Fit.cover(menu, covers.map(c => texOf(c.image))) }] : []),
-                    { [`menu@${mNs}.menu`]: { layer: covers.length ? 3 : 1 } }
+                    ...(landDef ? [{ land: landDef }] : []),
+                    { [`menu@${mNs}.menu`]: { layer: landDef ? 20 : covers.length ? 3 : 1 } }
                 ]
             };
 
@@ -2718,7 +2739,29 @@
             bedrockElement.fillDoc = null;
             const main = fill ? GS.Smooth.mainButton(menu0) : null;
             if (fill) GS.Smooth.toFill(mDoc, marker, main ? slots.get(main.id) : null);
+            if (lazy && !fill && state !== false && isSteady(menu0, p)) {
+                // the page twice more: its picture on the HUD, and a form with nothing but its buttons
+                const hNs = `kz_${ns}_h_${menu.id}`, tNs = `kz_${ns}_t_${menu.id}`, own = (to) => JSON.parse(JSON.stringify(mDoc).split(mNs + '.').join(to + '.').split(`"${mNs}"`).join(`"${to}"`));
+                const hDoc = GS.Steady.toHud(own(hNs), steadyId(ns, menu.id)), tDoc = GS.Steady.toTouch(own(tNs), `${commonNs}.solid`);
+                [['hud', hDoc], ['touch', tDoc]].forEach(([k, d]) => {
+                    const path = `ui/${ns}/menus/${menu.id}_${k}.json`;
+                    uiDefs.push(path);
+                    files.push({ path, text: compactLines(d) + '\n' });
+                });
+                steadyPages.push({ [`p_${menu.id}@${hNs}.shown`]: { collection_index: 0 } });
+                wrapperControls.push({ [`${ns}_touch_${menu.id}`]: GS.Smooth.lazyPage(`${tNs}.screen`, touchMarker(ns, menu.id), null, false) });
+            }
             if (lazy) GS.Smooth.keepReading(mDoc);
+            // a page with a big map: one screen for every size of the map, all with the same page on it
+            const zooms = lazy && menu.elements.some(e => e.mapGrid) ? Object.keys(GS.WorldMap.ZOOMS) : [];
+            const written = new Set();
+            zooms.forEach(z => {
+                const made = GS.WorldMap.screenOf(mDoc, menu, mNs, z);
+                mDoc[`screen_${z}`] = made.screen;
+                made.inlined.forEach(k => written.add(k));
+            });
+            written.forEach(k => { delete mDoc[k]; });
+            if (zooms.length) delete mDoc.screen;
 
             const menuPath = `ui/${ns}/menus/${menu.id}${part}.json`;
             uiDefs.push(menuPath);
@@ -2726,7 +2769,12 @@
             // (the whole page on one 500 KB line left it blank in game)
             const hasMap = menu.elements.some(el => !el.hidden && el.type === 'map');
             files.push({ path: menuPath, text: (hasMap || smooth ? compactLines(mDoc) : formatBedrockJson(mDoc)) + '\n' });
-            (fill ? fillControls : wrapperControls).push(lazy
+            if (zooms.length) {
+                const page = (name, z, title) => wrapperControls.push({ [`${ns}_page_${menu.id}${part}_${name}`]: GS.Smooth.lazyPage(`${mNs}.screen_${z}`, bedrockMarker(ns, title), state, false) });
+                zooms.forEach(z => page(z, z, GS.WorldMap.pageOf(menu.id, z)));
+                page('any', 'b', menu.id);
+            }
+            else (fill ? fillControls : wrapperControls).push(lazy
                 ? { [`${ns}_page_${menu.id}${part}`]: GS.Smooth.lazyPage(`${mNs}.screen`, marker, state, fill) }
                 : { [`${ns}_show_${menu.id}@${mNs}.screen`]: {} });
         });
@@ -2745,8 +2793,16 @@
 
         const hasBhud = p.menus.some(usesBhudMenu);
         let hudScreenJson = null;
+        // steady pages lie in a file of this set's own: kz_bhud.json is the same in every pack
+        const steadyRoot = steadyPages.length ? `${steadyNs}_root@${steadyNs}.root` : '';
+        if (steadyRoot) {
+            const path = `ui/${steadyNs}.json`;
+            uiDefs.push(path);
+            files.push({ path, text: formatBedrockJson({ namespace: steadyNs, root: { type: 'collection_panel', collection_name: 'boss_bars', size: ['100%', '100%'], layer: 250, controls: steadyPages } }) + '\n' });
+            hudScreenJson = buildBedrockHudUi(steadyRoot, true).hudScreenJson;
+        }
         if (hasBhud) {
-            const bhud = buildBedrockHudUi();
+            const bhud = buildBedrockHudUi(steadyRoot);
             uiDefs.push('ui/kz_bhud.json');
             files.push({ path: 'ui/kz_bhud.json', text: bhud.kzBhudJson });
             hudScreenJson = bhud.hudScreenJson;
@@ -2796,6 +2852,35 @@
         if (menu.javaMode === 'mouse') return true;
         return Array.isArray(menu.elements) && menu.elements.some(e => !e.hidden && e.fanGroup);
     }
+
+    /** Why a page cannot stay on the Bedrock screen while a button is pressed, or '' */
+    function steadyWhy(menu, p) {
+        if (!GS.Smooth || !GS.Smooth.on(p)) return 'turn on Smooth pages for this project first';
+        const bad = (menu.elements || []).find(e => !e.hidden && (e.scrollGroup || !GS.Fit.TYPES.includes(e.type)));
+        if (bad) return bad.scrollGroup ? 'it has a scrolling list' : { scroll_area: 'it has a scrolling list', input: 'it has a typing box', control: 'it has a slider, switch or dropdown', map: 'it has a map', roulette: 'it has a roulette' }[bad.type] || `"${bad.name || bad.type}" cannot be drawn that way`;
+        GS.Tiles.prepare(p);
+        GS.WorldMap.prepare(p);
+        return bedrockSlots(menu, p.namespace).size > STEADY_SLOTS ? `more than ${STEADY_SLOTS} buttons and live texts` : '';
+    }
+    const STEADY_SLOTS = 120;
+    /** The pages of a set, for the Export window: { can: [page], cannot: [{ page, why }] } */
+    function steadyPages(p) {
+        const q = Object.assign({}, p, { settings: Object.assign({}, p.settings, { bedrockSteadyAll: true }) }), can = [], cannot = [];
+        (p.menus || []).forEach(m => {
+            const why = m.javaMode === 'mouse' ? '' : usesBhudMenu(m) ? 'it has a card fan' : steadyWhy(m, q);
+            if (why) cannot.push({ page: m, why }); else can.push(m);   // Real mouse pages always stay
+        });
+        return { can, cannot };
+    }
+    function isSteady(menu, p) { return !!(menu.bedrockSteady || (p.settings && p.settings.bedrockSteadyAll)) && menu.javaMode !== 'mouse' && !usesBhudMenu(menu) && !steadyWhy(menu, p); }
+    /** Four letters for a page: KaizerCore writes them into the first boss bar, the HUD shows the page they belong to */
+    function steadyId(ns, menuId) {
+        let h = 7;
+        for (const c of `${ns}/${menuId}`) h = (h * 31 + c.charCodeAt(0)) % 1679616;
+        return h.toString(36).padStart(4, '0').toUpperCase();
+    }
+    /** Title of the form that only takes the clicks of a steady page */
+    function touchMarker(ns, menuId) { return bedrockMarker(ns, menuId + '~touch'); }
 
     const BHUD_SLOT_COUNT = 128;
     /** A Real mouse page taller than this scrolls on Bedrock (drawn smaller it could not be read), in steps of BHUD_STRIP */
@@ -2873,7 +2958,8 @@
         ];
     }
 
-    function buildBedrockHudUi() {
+    /** ownRoot: the HUD pages of this set (steady pages); onlyOwn: it has no other */
+    function buildBedrockHudUi(ownRoot, onlyOwn) {
         const bossBindAlways = { binding_type: 'collection', binding_collection_name: 'boss_bars', binding_name: '#bossName', binding_condition: 'always' };
         const bossBindVis = { binding_type: 'collection', binding_collection_name: 'boss_bars', binding_name: '#bossName', binding_condition: 'always_when_visible' };
         const btnBindVis = { binding_type: 'collection', binding_collection_name: 'form_buttons', binding_name: '#form_button_text', binding_condition: 'always_when_visible' };
@@ -2884,7 +2970,7 @@
                 modifications: [{
                     array_name: 'controls',
                     operation: 'insert_back',
-                    value: [{ 'kz_bhud_root@kz_bhud.root': {} }]
+                    value: (onlyOwn ? [] : [{ 'kz_bhud_root@kz_bhud.root': {} }]).concat(ownRoot ? [{ [ownRoot]: {} }] : [])
                 }]
             },
             boss_health_panel: {
@@ -3533,6 +3619,13 @@
             const stats = { controls: 0, bindings: 0 };
             for (const k of Object.keys(doc)) {
                 if (k === 'namespace') continue;
+                // a page with a big map is there once for every zoom, the game builds one of them
+                if (/^(land_\w+|screen)_[a-z]$/.test(k)) {
+                    const one = { controls: 0, bindings: 0 };
+                    walkNode(doc[k], k, path, menuId, one);
+                    if (k.endsWith('_b')) { stats.controls += one.controls; stats.bindings += one.bindings; }
+                    continue;
+                }
                 walkNode(doc[k], k, path, menuId, stats);
             }
             if (menuId) {
@@ -3676,6 +3769,8 @@
     }
 
     function menuYaml(p, menu, tilesOf, mouseInfo) {
+        GS.Tiles.prepare(p);
+        GS.WorldMap.prepare(p);
         const slots = bedrockSlots(menu, p.namespace);
         const clips = GS.Motion.resolve(menu);
         const L = [];
@@ -3694,6 +3789,7 @@
         if (bhudSheet && bhudSheet.sheetPath) L.push(`bedrock-sheet: ${q(bhudSheet.sheetPath)}`);
         if (bhudScrolls(menu)) L.push(`bedrock-scroll: ${BHUD_STRIP}`);
         if (isBhudMenu && !mouseInfo) L.push('bedrock-dynamic: true');
+        if (isSteady(menu, p)) L.push(`bedrock-steady: ${q(steadyId(p.namespace, menu.id))}`, `bedrock-touch-title: ${q(touchMarker(p.namespace, menu.id))}`);
         // smooth pages: which slider moves which list, and where a clicked control can have stood
         const smooth = !!GS.Smooth && GS.Smooth.on(p) && !menu.elements.some(e => !e.hidden && e.type === 'roulette');
         const barAreas = smooth ? menu.elements.filter(e => !e.hidden && e.type === 'scroll_area' && GS.Smooth.barOf(p, e)) : [];
@@ -3747,7 +3843,7 @@
         if (menu.nextPage) L.push(`next-page: ${q(menu.nextPage)}`);
         if (clips.open) L.push(`motion: ${flow({ open: clips.open })}`);
         L.push('elements:');
-        const visible = menu.elements.filter(e => !e.hidden && !(e.type === 'image' && !p.images[e.image] && !e.boxBg) && !(e.type === 'item' && !String(e.item || '').trim()) && !(e.type === 'custom_model' && !String(e.modelId || '').trim()) && !(e.type === 'input' && !String(e.varName || '').trim()));
+        const visible = menu.elements.filter(e => !e.hidden && !(e.type === 'tiles' && !GS.Tiles.pieceOf(p, e)) && !(e.type === 'image' && !p.images[e.image] && !e.boxBg) && !(e.type === 'item' && !String(e.item || '').trim()) && !(e.type === 'custom_model' && !String(e.modelId || '').trim()) && !(e.type === 'input' && !String(e.varName || '').trim()));
         if (!visible.length) L[L.length - 1] = 'elements: []';
         visible.forEach(e => {
             L.push(`  - id: ${q(e.id)}`);
@@ -3893,6 +3989,7 @@
                 L.push(`    content-h: ${Math.max(e.h, M().int(e.contentH, e.h))}`);
                 L.push(`    step-px: ${M().clamp(M().int(e.stepPx, 28), 4, 200)}`);
                 L.push(`    bg-color: ${q(e.bgColor || '#0e131f')}`);
+                if (M().num(e.bgAlpha, 0.85) === 0) L.push('    bg-alpha: 0');   // no plate behind the list, on Java too
                 L.push(`    border-color: ${q(e.borderColor || '#3a8ee6')}`);
                 L.push(`    show-scrollbar: ${e.showScrollbar !== false}`);
             }
@@ -3991,6 +4088,14 @@
                 L.push(`    align: ${q(e.align || 'center')}`);
                 if (slots.has(e.id)) L.push(`    bedrock-slot: ${slots.get(e.id)}`);
             }
+            if (e.type === 'tiles') L.push(...GS.Tiles.yaml(p, e, q));
+            if (e.type === 'chart') {
+                L.push(`    chart-source: ${q(e.chartSource)}`);
+                L.push(`    chart-columns: ${e.chartColumns}`);
+                L.push(`    chart-style: ${q(e.chartStyle)}`);
+                L.push(`    chart-up: ${q(e.chartUp)}`);
+                L.push(`    chart-down: ${q(e.chartDown)}`);
+            }
             if (e.type === 'map') {
                 L.push(`    map-center: ${q(e.mapCenter === 'point' ? 'point' : 'player')}`);
                 // the big map's world can come from the page link ({world}); a fixed point has its own
@@ -4009,8 +4114,10 @@
                 if (e.mapMode === 'world') {
                     const bm = bigMapSize(M().int(e.mapViewCells, 24));
                     L.push('    map-mode: "world"');
+                    if (e.mapMove === 'buttons') L.push('    map-drag: false');
                     L.push(`    map-view-cells: ${bm.view}`);
                     L.push(`    map-data-cells: ${bm.n}`);
+                    L.push(...GS.WorldMap.yaml(e));
                 }
             }
             if (slots.has(e.id) && !['button', 'input', 'control', 'item', 'text'].includes(e.type)) {
@@ -4078,16 +4185,27 @@
         return L.join('\n') + '\n';
     }
 
+    /**
+     * Kind of export, in studio.yml: one higher whenever pages get something an older KaizerCore would leave out without a
+     * word. KaizerCore warns when it is above its own (MenuDef.Studio.FORMAT). 1 = before there was a number.
+     */
+    const STUDIO_FORMAT = 2;
+    /** The lowest number that knows everything in this project */
+    const formatOf = (p) => (p.menus.some(m => isSteady(m, p) || m.elements.some(e => !e.hidden && (e.type === 'chart' || e.type === 'tiles'))) ? STUDIO_FORMAT : 1);
+
     function studioYaml(p, cursorGlyph, signature, hasMouse) {
         const s = p.settings;
         return [
             '# Written by KaizerHUD Studio (GUI Studio) on every export. Do not edit: export again instead.',
             '# Your own settings go in config.yml.',
+            ...(formatOf(p) > 1 ? [`format: ${formatOf(p)}`] : []),
             `namespace: ${q(p.namespace)}`,
             `font: ${q(p.namespace + ':gui')}`,
             `skin-font: ${q(p.namespace + ':' + SKIN_FONT)}`,
             ...(GS.BigFont && GS.BigFont.inProject(p) ? [`big-font: ${q(p.namespace + ':big')}`, `big-font-widths: ${q(GS.BigFont.WIDTHS.join(' '))}`] : []),
             ...(p.menus.some(m => m.elements.some(e => !e.hidden && e.type === 'map')) ? [`map-font: ${q(p.namespace + ':' + MAP_FONT)}`] : []),
+            ...(GS.Tiles.used(p).length ? [`tiles-font: ${q(p.namespace + ':' + GS.Tiles.FONT)}`] : []),
+        ...(GS.Chart.charts(p).length ? [`chart-font: ${q(p.namespace + ':' + GS.Chart.FONT)}`] : []),
             ...(hasMouse ? [
                 `dialog-font: ${q(p.namespace + ':dlg')}`,
                 `dialog-space-font: ${q(p.namespace + ':dlg_sp')}`,
@@ -4160,7 +4278,7 @@ when you install this one (KaizerCore warns about them on /kcore reload).
 
 Install
 -------
-1. Put KaizerCore-1.2.1.jar (or newer) in plugins/ (from GitHub Releases, or plugins/KaizerCore/target).
+1. Put KaizerCore-1.2.2.jar (or newer) in plugins/ (from GitHub Releases, or plugins/KaizerCore/target).
    Needed: Paper / Purpur / Folia 1.21+.
    Recommended: PacketEvents (locks the camera so the mouse moves a cursor),
                 PlaceholderAPI (placeholders in texts and labels),
@@ -4169,7 +4287,9 @@ Install
 3. Java pictures (${host.label}): ${host.apply}
    Java players need these pictures; without them they see odd characters instead.
 4. Restart, or /kcore reload after replacing menus.
-
+${addonsOf(p).map(a => `5. ${a.name} (plugins/KaizerCore/addons/${a.file}) is an addon these pages need. It comes with this export and needs
+   ${a.needs}. Its settings: plugins/KaizerCore/addons/ (the addon's own folder) after the first start.
+`).join('')}
 Open a menu
 -----------
 ${cmds}
@@ -4185,6 +4305,22 @@ Bedrock players: the menu opens as a form with the real mouse / touch.
 Pack version ${p.packVersion}: Bedrock players download the pack again only when this number changes,
 so always use the newest export.
 ${fontText}${creditText}`;
+    }
+
+    /* ───────────── our addons that come with the menus (ui/addons) ───────────── */
+
+    /** uses: found in the pages of a set that cannot work without it. The file has no version in its name, so a newer one takes its place */
+    const ADDONS = [{ name: 'KaizerMarket', file: 'KaizerMarket.jar', needs: 'Vault and an economy plugin', uses: /"market:(select|buy|sell|range|page|qty)\b|\{market_[a-z]\w*\}|"market:(selected|r\d+)"/ }];
+    const addonsOf = (p) => { const t = JSON.stringify(p.menus); return ADDONS.filter(a => a.uses.test(t)); };
+    async function addonFile(a) {
+        const r = await fetch('addons/' + a.file);
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        const b = new Uint8Array(await r.arrayBuffer());
+        // "PK": a missing file can come back as the start page
+        if (b[0] !== 0x50 || b[1] !== 0x4B) throw new Error('not a jar');
+        let s = '';
+        for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000));
+        return { path: `plugins/KaizerCore/addons/${a.file}`, base64: btoa(s) };
     }
 
     /* ───────────── main ───────────── */
@@ -4257,6 +4393,8 @@ ${fontText}${creditText}`;
     }
     function packSignature(p, glyphs, mouseData) {
         const parts = [p.namespace];
+        [...new Set(GS.Chart.charts(p).map(e => e.chartStyle))].sort().forEach(s => parts.push('chart:' + s));   // its font is part of the pack
+        parts.push(...GS.Tiles.signature(p));
         for (const g of glyphs.all()) {
             const t = g.tile ? `${g.tile.x},${g.tile.y},${g.tile.w},${g.tile.h}` : '';
             const pic = g.imageId === '__cursor' ? imageHash(p.cursor.image && p.images[p.cursor.image]) : imageHash(p.images[g.imageId]);
@@ -4358,6 +4496,8 @@ ${fontText}${creditText}`;
         }
         out.push({ path: `assets/${ns}/font/gui.json`, text: JSON.stringify({ providers }, null, 2) + '\n' });
         if (GS.BigFont && GS.BigFont.inProject(p)) out.push(...GS.BigFont.javaFiles(ns));
+        out.push(...GS.Chart.javaFiles(p));
+        out.push(...await GS.Tiles.javaFiles(p));
         if (p.menus.some(m => m.elements.some(e => !e.hidden && (M().isPlayer(e) || e.type === 'map')))) {
             // Player Head / Model and Map (Java): one white pixel per row (see SKIN_ROWS) + spaces
             out.push({ path: `assets/${ns}/textures/gui/kz_px.png`, base64: whitePixelPng() });
@@ -4781,7 +4921,10 @@ ${fontText}${creditText}`;
         bedrockPack.push({ path: 'ui/_ui_defs.json', text: uiOut.defsJson });
         if (p.menus.some(m => m.elements.some(e => e.type === 'map' && !e.hidden))) {
             for (const t of mapTextures()) bedrockPack.push(t);
+            bedrockPack.push(...GS.WorldMap.bedrockFiles(p, MAP_BASE));
         }
+        bedrockPack.push(...GS.Chart.bedrockFiles(p));
+        bedrockPack.push(...GS.Tiles.bedrockFiles(p));
         bedrockPack.push({ path: 'ui/server_form.json', text: uiOut.serverFormJson });
         if (uiOut.hudScreenJson) {
             bedrockPack.push({ path: 'ui/hud_screen.json', text: uiOut.hudScreenJson });
@@ -4903,6 +5046,11 @@ ${fontText}${creditText}`;
         const geyserPlatform = (opts && opts.geyserPlatform) || (typeof window !== 'undefined' && window.GeyserPlatforms ? window.GeyserPlatforms.read() : null) || p.settings.geyserPlatform || 'spigot';
         const bedrockPackPath = `${geyserInfo(geyserPlatform).dir}/KaizerUI_${ns}.mcpack`;
         root.push({ path: 'README_KaizerCore.txt', text: readme(p, javaPackName, bedrockPackPath, geyserPlatform) });
+        const addonNotes = [];
+        for (const a of addonsOf(p)) {
+            try { root.push(await addonFile(a)); }
+            catch (err) { addonNotes.push({ level: 'warn', msg: `These pages need the ${a.name} addon, which could not be put into the export (${err.message}): take ${a.name} from GitHub Releases and put it in plugins/KaizerCore/addons/` }); }
+        }
 
         return {
             root, javaPack, bedrockPack, javaPackName, bedrockPackPath, javaStandalone,
@@ -4913,7 +5061,7 @@ ${fontText}${creditText}`;
             hostExtra: host.extraFiles ? host.extraFiles(ns, p.packVersion) : [],
             fileName: `KaizerUI_${ns}.zip`,
             packHost: p.settings.packHost || 'itemsadder',
-            warnings: problems.filter(x => x.level !== 'error').concat(bedrockReport.warnings),
+            warnings: problems.filter(x => x.level !== 'error').concat(bedrockReport.warnings, addonNotes),
             bedrockReport,
             glyphCount: glyphs.all().length,
             namespace: ns,
@@ -4931,7 +5079,7 @@ ${fontText}${creditText}`;
             const ns = p.namespace, slot = formSlotOf(p);
             if (byNs.has(ns)) out.push({ level: 'error', msg: `"${byNs.get(ns)}" and "${label}" both use the namespace "${ns}": give every GUI set its own namespace (Project settings).` });
             else byNs.set(ns, label);
-            if (bySlot.has(slot)) out.push({ level: 'error', msg: `"${bySlot.get(slot)}" and "${label}" both use Bedrock form slot ${slot}: pick another slot in Export.` });
+            if (bySlot.has(slot)) out.push({ level: 'error', msg: `"${bySlot.get(slot)}" and "${label}" both have number ${slot} on Bedrock: give one of them another number in Export.` });
             else bySlot.set(slot, label);
         });
         return out;
@@ -4960,7 +5108,8 @@ ${fontText}${creditText}`;
 
         /* plugin folders + Java pictures in pack-plugin folders: every set as it is */
         const root = [];
-        parts.forEach(x => x.root.forEach(f => { if (f.path !== 'README_KaizerCore.txt') root.push(f); }));
+        // (an addon two of them use goes in once)
+        parts.forEach(x => x.root.forEach(f => { if (f.path !== 'README_KaizerCore.txt' && !(f.path.startsWith('plugins/KaizerCore/addons/') && root.some(o => o.path === f.path))) root.push(f); }));
 
         /* Java pack for the "Separate .zip" host: one zip with every namespace's assets */
         const seenJava = new Set();
@@ -5070,5 +5219,5 @@ delete that file from the Geyser packs folder — this pack replaces it.
         };
     }
 
-    GS.Export = { PACK_HOSTS, BEDROCK_TOOLTIP_STYLES, GUI_FORM_SLOTS, formSlotOf, guiFormBranch, bundleProblems, buildBundle, buildLive, buildLivePack, bedrockScale, BEDROCK_MAX_W, BEDROCK_MAX_H, build, bedrockMarker, slotMarker, bedrockSlots, hexToRgb, defaultCursorPng, menuYaml, bedrockUiFiles, serverFormJson, sharedFormRouter, validateBedrockUi, inspectBedrockUi, bedrockMotion, mapTextures, DlgTable, dlgTileGrid, mouseLayers, dlgSpaceFontJson, dlgTextFontJson, pluginFiles, hudUiFiles };
+    GS.Export = { steadyPages, PACK_HOSTS, BEDROCK_TOOLTIP_STYLES, GUI_FORM_SLOTS, formSlotOf, guiFormBranch, bundleProblems, buildBundle, buildLive, buildLivePack, bedrockScale, BEDROCK_MAX_W, BEDROCK_MAX_H, build, bedrockMarker, slotMarker, bedrockSlots, hexToRgb, defaultCursorPng, menuYaml, bedrockUiFiles, serverFormJson, sharedFormRouter, validateBedrockUi, inspectBedrockUi, bedrockMotion, mapTextures, DlgTable, dlgTileGrid, mouseLayers, dlgSpaceFontJson, dlgTextFontJson, pluginFiles, hudUiFiles, usesBhudMenu, steadyWhy, isSteady, steadyId, touchMarker };
 })();

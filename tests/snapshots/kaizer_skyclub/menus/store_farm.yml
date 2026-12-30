@@ -486,6 +486,7 @@ elements:
     content-h: 370
     step-px: 31
     bg-color: "#0e131f"
+    bg-alpha: 0
     border-color: "#3a8ee6"
     show-scrollbar: true
   - id: "bzh3af8yml"

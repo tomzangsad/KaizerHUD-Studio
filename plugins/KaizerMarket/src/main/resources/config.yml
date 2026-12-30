@@ -1,0 +1,48 @@
+# KaizerMarket: prices follow what players buy and sell. /kcore reload reads this file again.
+
+currency: "$"
+
+# What the market keeps when a player sells. 8 = a diamond that costs $100 brings $92.
+# This is what stops players from making money by buying and selling the same thing.
+spread-percent: 8
+
+# How fast prices go back to their base price when nobody trades: half of the way in this many hours.
+half-life-hours: 12
+
+# A small wave in every price so the chart of a quiet server is not a flat line. Always kept below the spread. 0 = off.
+mood-percent: 2
+
+# The most units in one order
+max-order: 2304
+
+# price = the base price. depth = how many units bought in a row double the price (sold in a row: halve it).
+# Small depth = wild prices, large depth = calm ones. min and max: a quarter and four times the base when left out.
+goods:
+  diamond:     { price: 120, depth: 512 }
+  emerald:     { price: 80, depth: 640 }
+  gold_ingot:  { price: 24, depth: 1280 }
+  iron_ingot:  { price: 10, depth: 2560 }
+  netherite_ingot: { price: 2400, depth: 48 }
+  redstone:    { price: 3, depth: 5120 }
+  coal:        { price: 4, depth: 5120 }
+  wheat:       { price: 2.5, depth: 5120 }
+  carrot:      { price: 2, depth: 5120 }
+  oak_log:     { price: 5, depth: 4096 }
+  ender_pearl: { price: 45, depth: 768 }
+  blaze_rod:   { price: 60, depth: 640 }
+  golden_apple: { price: 260, depth: 192 }
+  slime_ball:  { price: 18, depth: 1280 }
+
+words:
+  scarce: "&cScarce"
+  flooded: "&bFlooded"
+  steady: "&7Steady"
+
+messages:
+  bought: "&aBought &f{n}x {item} &afor &e{money}"
+  sold: "&aSold &f{n}x {item} &afor &e{money}"
+  no-money: "&cYou need {money}."
+  no-goods: "&cYou only have {n}x {item}."
+  no-room: "&cYour inventory has no room for that."
+  no-economy: "&cTrading needs Vault and an economy plugin."
+  failed: "&cThe payment did not work. Nothing was changed."

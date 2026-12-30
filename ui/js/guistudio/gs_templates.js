@@ -1085,60 +1085,6 @@
             }
         },
         {
-            // KaizerCore's Map element in "world" mode, filling the page: Java draws it 320 x 256 map pixels (drag +
-            // zoom), Bedrock its 24 x 24 big map with the position bars. Homes from EssentialsX / CMI /
-            // HuskHomes ({home_N} tokens), worlds by reopening this page with ?world= ({world} in the map's World);
-            // __self__ = this page's id
-            id: 'worldmap', name: 'World Map', th: 'World map (full screen) — big map + homes + worlds (KaizerCore)', title: 'World Map', fullscreen: true,
-            build(ctx) {
-                // the whole default page (640 x 360): homes left, the map in the middle, worlds and help right
-                const W = 640, H = 360, k = ctx.kit;
-                const els = windowBase(ctx, W, H, ctx.title);
-                els.push({
-                    type: 'map', name: 'World Map', x: 132, y: 28, w: 376, h: 324,
-                    mapMode: 'world', mapViewCells: 24, mapCenter: 'player', mapWorld: '{world}', mapBlocksPerCell: 4, mapJavaTiles: 4,
-                    mapShape: 'square', mapBgColor: '#000000', mapBgAlpha: 0.45, mapBorder: true, mapBorderColor: '#d9d9d9',
-                    tooltip: ''
-                });
-                // homes (left)
-                const lx = 12, lw = 114;
-                els.push(txt('Homes title', lx, 30, lw, 10, '&lHomes &7({home_count})', k.text, 'left'));
-                for (let i = 1; i <= 8; i++) {
-                    const b = iconButton(ctx, `Home ${i}`, lx, 44 + (i - 1) * 25, lw, 22, 'minecraft:red_bed', `{home_${i}}`, [`player:home {home_${i}}`],
-                        { closeOnClick: true, iconX: 4, tooltip: `&e{home_${i}}
-&7{home_${i}_world}  {home_${i}_x}, {home_${i}_z}
-&aClick to go there` });
-                    b.visibility = [{ papi: '{home_count}', op: '>=', value: String(i) }];
-                    els.push(b);
-                }
-                const none = txt('No homes', lx, 248, lw, 10, '&7No homes yet', '#aaaaaa', 'left', k.hiRes ? 0.85 : 1);
-                none.visibility = [{ papi: '{home_count}', op: '==', value: '0' }];
-                els.push(none);
-                els.push(txt('Sethome hint', lx, 262, lw, 8, '&8/sethome <name>', '#777777', 'left', 0.8));
-                // move / zoom buttons (Bedrock: the page opens again around the new spot; Java: at once)
-                els.push(txt('Move title', lx, 280, lw, 10, '&lMove map', k.text, 'left'));
-                [['up', '^', 24, 292, 'Move up (north)'], ['left', '<', 0, 313, 'Move left (west)'], ['home', 'o', 24, 313, 'Back to you'],
-                 ['right', '>', 48, 313, 'Move right (east)'], ['down', 'v', 24, 334, 'Move down (south)'],
-                 ['in', '+', 80, 298, 'Zoom in'], ['out', '-', 80, 324, 'Zoom out (see more)']].forEach(([move, label, dx, y, tip]) => {
-                    els.push(iconButton(ctx, `Map ${move}`, lx + dx, y, move === 'in' || move === 'out' ? 30 : 22, 19, null, label, [`map:${move}`],
-                        { secondary: true, tooltip: `&e${tip}` }));
-                });
-                // worlds, where you are, how to use it (right)
-                const rx = 514, rw = 114;
-                els.push(txt('Worlds title', rx, 30, rw, 10, '&lWorlds', k.text, 'left'));
-                [['Overworld', 'world'], ['Nether', 'world_nether'], ['The End', 'world_the_end']].forEach(([label, world], i) => {
-                    els.push(iconButton(ctx, `World ${label}`, rx, 44 + i * 25, rw, 22, null, label, [`open:__self__?world=${world}`],
-                        { secondary: true, tooltip: `&7Show &f${world}` }));
-                });
-                els.push(txt('Showing', rx, 126, rw, 9, '&7Map: &f{world}', '#aaaaaa', 'left', 0.9));
-                els.push(txt('You', rx, 139, rw, 9, '&7You: &f%player_x% %player_y% %player_z%', '#aaaaaa', 'left', 0.8));
-                ['&eJava', '&7Click: grab map', '&7Move: drag it', '&7Scroll: zoom', '&7Click again: drop', '&eBedrock', '&7Bars: move view']
-                    .forEach((line, i) => els.push(txt(`Help ${i + 1}`, rx, 160 + i * 10, rw, 9, line, '#aaaaaa', 'left', 0.8)));
-                els.push(backOrClose(ctx, W, H));
-                return { width: W, height: H, elements: els };
-            }
-        },
-        {
             id: 'duel', name: 'Duel', th: 'Duel — 2-sided player comparison + stats + Accept / Decline', title: 'Duel',
             build(ctx) {
                 const W = 320, H = 156, k = ctx.kit;
@@ -1321,7 +1267,7 @@
             } else if (e.type === 'item') {
                 if (String(e.item || '').trim().toLowerCase() === 'air') { /* empty slot */ }
                 else {
-                    const src = GS.Items && GS.Items.url(say(e.item));
+                    const src = GS.Items && GS.Items.url((page.samples || {})[e.item] || say(e.item));
                     if (src) {
                         const img = await new Promise(res => { const im = new Image(); im.onload = () => res(im); im.onerror = () => res(null); im.src = src; });
                         if (img) g.drawImage(img, e.x * scale, e.y * scale, e.w * scale, e.h * scale);
@@ -1341,16 +1287,17 @@
                     g.strokeStyle = 'rgba(170,130,255,.65)'; g.setLineDash([2, 2]);
                     g.strokeRect(e.x * scale + 0.5, e.y * scale + 0.5, e.w * scale - 1, e.h * scale - 1); g.setLineDash([]);
                 }
+            } else if (e.type === 'chart') {
+                GS.Chart.draw(g, GS.Chart.normalize(e), e.x * scale, e.y * scale, e.w * scale, e.h * scale);
+            } else if (e.type === 'tiles') {
+                const piece = GS.Tiles.pieceOf(page, e);
+                if (piece) GS.Tiles.draw(g, piece, '', e.x * scale, e.y * scale, e.w * scale, e.h * scale);
             } else if (e.type === 'map') {
-                const n = 24, cs = (e.w - (e.mapMode === 'world' ? 9 : 0)) / n;
-                for (let yy = 0; yy < n; yy++) for (let xx = 0; xx < n; xx++) {
-                    const lake = (xx - 7) ** 2 + (yy - 15) ** 2 < 22, path = Math.abs(yy - (xx * 0.6 + 3)) < 0.8;
-                    const tree = Math.abs(Math.sin(xx * 12.9898 + yy * 78.233) * 43758.5453 % 1) < 0.12;
-                    g.fillStyle = lake ? '#4040ff' : path ? '#a0825a' : tree ? '#006400' : ((xx + yy) & 1 ? '#6d9930' : '#7aa83a');
-                    g.fillRect((e.x + xx * cs) * scale, (e.y + yy * cs) * scale, Math.ceil(cs * scale), Math.ceil(cs * scale));
-                }
+                const big = e.mapMode === 'world', side = big ? 128 : 48, k = side / Math.min(e.w, e.h);
+                g.imageSmoothingEnabled = false;
+                g.drawImage(GS.WorldMap.example(Math.round(e.w * k), Math.round(e.h * k)), e.x * scale, e.y * scale, e.w * scale, e.h * scale);
                 g.strokeStyle = e.mapBorderColor || '#d9d9d9';
-                g.strokeRect(e.x * scale + 0.5, e.y * scale + 0.5, n * cs * scale - 1, n * cs * scale - 1);
+                g.strokeRect(e.x * scale + 0.5, e.y * scale + 0.5, e.w * scale - 1, e.h * scale - 1);
             } else if (e.type === 'scroll_area' && e.bgAlpha === 0) {
                 /* nothing behind the list */
             } else if (e.type === 'scroll_area') {

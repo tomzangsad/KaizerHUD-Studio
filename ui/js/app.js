@@ -1134,16 +1134,41 @@ const App = window.App = {
 
 
     duplicateSelected() {
-
         if (this.selectedIds.length === 0) return;
+        this.addCopies(this.getAllSelected(), ' (copy)');
+    },
 
+    /** Kept while the window is open, so it can be pasted into another project too */
+    clipboard: null,
+
+    copySelected() {
+        const list = this.getAllSelected();
+        if (!list.length) return;
+        this.clipboard = JSON.stringify(list);
+        this.showToast(list.length > 1 ? `Copied ${list.length} elements` : 'Copied');
+    },
+
+    cutSelected() {
+        if (!this.selectedIds.length) return;
+        this.copySelected();
+        this.removeSelected();
+    },
+
+    pasteClipboard() {
+        if (!this.clipboard) return;
+        this.addCopies(JSON.parse(this.clipboard), '', 4);
+    },
+
+    /**
+     * New elements like the ones in the list, selected.
+     * @param {number} [aside] px beside the originals (toward the middle of the screen)
+     */
+    addCopies(list, suffix, aside) {
         this.pushHistory();
-
         const newIds = [];
-
-        this.getAllSelected().forEach(el => {
-
-            const clone = { ...el, id: this.nextId++, name: el.name + ' (copy)', offset: [...el.offset], size: [...el.size], color: [...el.color] };
+        const ids = new Map();   // old id → new id: links between the copied elements stay among them
+        list.forEach(el => {
+            const clone = { ...el, id: this.nextId++, name: el.name + suffix, offset: [...el.offset], size: [...el.size], color: [...el.color] };
 
             if (Array.isArray(el.animFrames)) clone.animFrames = [...el.animFrames];
 
@@ -1230,9 +1255,21 @@ const App = window.App = {
             this.elements.push(clone);
 
             newIds.push(clone.id);
-
+            ids.set(el.id, clone.id);
         });
-
+        this.elements.filter(e => newIds.includes(e.id)).forEach(e => {
+            ['linkedPositionId', 'linkedBarId'].forEach(k => {
+                if (!e[k]) return;
+                e[k] = ids.get(e[k]) || (this.elements.some(o => o.id === e[k]) ? e[k] : null);
+            });
+            if (!e.linkedPositionId) e.useLinkedPosition = false;
+            if (!e.linkedBarId) e.useLinkedProperties = false;
+            if (!this.groups.includes(e.group)) e.group = this.currentGroup;
+            if (aside && !e.lockPosition && Array.isArray(e.offset)) {
+                const at = String(e.anchor_from || '');
+                e.offset = [e.offset[0] + (/right/.test(at) ? -aside : aside), e.offset[1] + (/bottom/.test(at) ? -aside : aside)];
+            }
+        });
         this.selectedIds = newIds;
 
         this.render();
@@ -1524,6 +1561,7 @@ function renderElementList() {
         const li = document.createElement('li');
 
         li.className = 'element-item' + (App.selectedIds.includes(el.id) ? ' selected' : '');
+        li.dataset.id = el.id;
 
         const isImage = el.type === 'image';
 
@@ -2538,6 +2576,13 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
 
+
+// Ctrl+X: copy and take away
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'x') {
+            e.preventDefault();
+            App.cutSelected();
+            return;
+        }
 
         // Ctrl+V: Paste copied elements
 

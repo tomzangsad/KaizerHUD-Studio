@@ -13,6 +13,22 @@
 
     const SETS = [
         {
+            id: 'kaizer_stockmarket',
+            name: 'Stock Market',
+            pages: 1,
+            ownMotion: true,
+            badge: 'Full screen · Java + Bedrock · 1 Page',
+            desc: 'A market whose prices rise and fall with what players buy and sell: 14 goods, a line and a candle chart for 1 hour, 24 hours and 7 days, buying and selling 1, 16 or 64. OreUI greys with one green and one red, a large chart in the middle. Needs Vault + economy and the KaizerMarket addon, which the export puts in with the menu; goods and prices are in its config.yml. Open with /market'
+        },
+        {
+            id: 'kaizer_worldmap',
+            name: 'World Map',
+            pages: 1,
+            ownMotion: true,
+            badge: 'Full screen · Java + Bedrock · 1 Page',
+            desc: 'Full-screen map of the world you are in: drag, zoom, homes. The land fills the whole screen; slate slabs with a thick foot at its edges, orange for you and go. Needs KaizerCore on Paper; homes from EssentialsX, CMI or HuskHomes. Open with /map'
+        },
+        {
             id: 'kaizer_rally',
             name: 'Team Rally',
             pages: 4,
@@ -304,10 +320,6 @@
                 <div class="gs-kits">${groups.map(g => `<div class="gs-kit-group"><span>${esc(g)}</span>${T().KITS.filter(k => k.group === g).map(kitSwatch).join('')}</div>`).join('')}</div>
                 <div class="gs-tpl-opts">
                   <div class="gs-field"><label for="gs-tpl-title">Title</label><input type="text" id="gs-tpl-title" spellcheck="false" placeholder="(layout name)"></div>
-                  <div class="gs-tpl-radio">
-                    <label class="gs-check"><input type="radio" name="gs-tpl-mode" value="new" ${state.mode === 'new' ? 'checked' : ''}> <span>Add as a new page</span></label>
-                    <label class="gs-check"><input type="radio" name="gs-tpl-mode" value="replace" ${state.mode === 'replace' ? 'checked' : ''}> <span>Replace the current page</span></label>
-                  </div>
                   <label class="gs-check gs-tpl-linked"><input type="checkbox" id="gs-tpl-fullscreen" ${state.fullscreen ? 'checked' : ''}>
                     <span><b>Full screen on Java</b> — menu scales up with dimmed view background</span></label>
                   <label class="gs-check gs-tpl-linked"><input type="checkbox" id="gs-tpl-motion" ${state.motion ? 'checked' : ''}>
@@ -316,10 +328,6 @@
                     <span><b>Make the full linked set</b> — Main Menu + Shop + Warps + Servers + Profile + Daily Rewards</span></label>
                 </div>` : `
                 <div class="gs-tpl-opts">
-                  <div class="gs-tpl-radio" style="padding-top:0">
-                    <label class="gs-check"><input type="radio" name="gs-tpl-set-mode" value="replace" ${state.setMode === 'replace' ? 'checked' : ''}> <span><b>Replace project menus</b> (recommended for new project)</span></label>
-                    <label class="gs-check"><input type="radio" name="gs-tpl-set-mode" value="append" ${state.setMode === 'append' ? 'checked' : ''}> <span>Append pages &amp; auto-relink menu IDs</span></label>
-                  </div>
                   <div>
                     <label class="gs-check"><input type="checkbox" id="gs-tpl-fullscreen" ${state.fullscreen ? 'checked' : ''}> <span><b>Full screen on Java</b></span></label>
                     <label class="gs-check"><input type="checkbox" id="gs-tpl-motion" ${state.motion ? 'checked' : ''}> <span><b>Animated</b> (entrance &amp; cascade)</span></label>
@@ -331,8 +339,8 @@
     }
 
     /** A saved page ready for the picture: its {variables} filled in, its controls drawn as pictures */
-    function pagePicture(m, images) {
-        const vars = Object.assign({}, m.vars || {});
+    function pagePicture(m, set) {
+        const vars = Object.assign({}, set.samples || {}, m.vars || {}), images = set.images || {};
         m.elements.forEach(e => {
             if (e.type === 'input' && e.varName && !(e.varName in vars)) vars[e.varName] = e.defaultValue == null ? '1' : String(e.defaultValue);
             if (e.type === 'control' && e.varName && !(e.varName in vars) && GS.Controls) vars[e.varName] = GS.Controls.resolveValue(e);
@@ -357,7 +365,7 @@
             pics[id] = { id, name: id, data: cv.toDataURL('image/png'), w: cv.width, h: cv.height };
             return Object.assign({}, e, { type: 'image', image: id, detail: 2 });
         });
-        return { width: m.width, height: m.height, elements, images: pics };
+        return { width: m.width, height: m.height, elements, images: pics, vars, pieces: set.pieces, samples: set.samples };
     }
 
     async function drawBig(root) {
@@ -371,7 +379,7 @@
             const idx = Math.max(0, Math.min(state.setPageIndex, menus.length - 1));
             state.setPageIndex = idx;
             const m = menus[idx];
-            page = pagePicture(m, setData.images || {});
+            page = pagePicture(m, setData);
             if (pagesBar) {
                 pagesBar.innerHTML = menus.map((mm, i) =>
                     `<button type="button" class="gs-page-pill ${i === idx ? 'active' : ''}" data-set-page="${i}">${esc(mm.id)}${mm.command ? ` <em>/${esc(mm.command)}</em>` : ''}</button>`
@@ -404,7 +412,7 @@
                     const setData = await loadSet(s.id);
                     const m = (setData.menus && setData.menus[0]) || null;
                     if (!m || !document.body.contains(cv)) continue;
-                    const pg = pagePicture(m, setData.images || {});
+                    const pg = pagePicture(m, setData);
                     const c = await T().renderPreview(pg, 1, -1);
                     const g = cv.getContext('2d');
                     g.imageSmoothingEnabled = true;
@@ -457,8 +465,13 @@
             const base = { id: M.uid(e.type[0]), type: e.type, name: e.name, x: e.x, y: e.y, w: e.w, h: e.h, hidden: false };
             if (e.type === 'map') {
                 const el = Object.assign(M.newElement('map'), base);
-                ['mapMode', 'mapViewCells', 'mapCenter', 'mapWorld', 'mapX', 'mapZ', 'mapBlocksPerCell', 'mapShape', 'mapBgColor', 'mapBgAlpha', 'mapBorder', 'mapBorderColor', 'mapJavaTiles', 'tooltip']
+                ['mapMode', 'mapViewCells', 'mapCenter', 'mapWorld', 'mapX', 'mapZ', 'mapBlocksPerCell', 'mapShape', 'mapBgColor', 'mapBgAlpha', 'mapBorder', 'mapBorderColor', 'mapJavaTiles', 'mapBedrock', 'mapMove', 'tooltip']
                     .forEach(k => { if (e[k] !== undefined) el[k] = e[k]; });
+                return el;
+            }
+            if (e.type === 'chart') {
+                const el = Object.assign(M.newElement('chart'), base);
+                ['chartSource', 'chartColumns', 'chartUp', 'chartDown', 'chartStyle', 'tooltip'].forEach(k => { if (e[k] !== undefined) el[k] = e[k]; });
                 return el;
             }
             const d = e.detail || 1;
@@ -499,7 +512,7 @@
         const set = M.normalize(JSON.parse(JSON.stringify(rawSet)));
         E.checkpoint();
 
-        const replaceAll = state.setMode === 'replace' || (p.menus.length === 1 && !p.menus[0].elements.length);
+        const replaceAll = state.setMode === 'replace' || isEmpty();
         const imgMap = {};
         for (const [oldId, im] of Object.entries(set.images || {})) {
             if (!im || !im.data) continue;
@@ -516,6 +529,8 @@
             }
         }
 
+        // what an addon draws on its pages, and the words Preview shows in place of live values
+        for (const k of ['pieces', 'samples']) if (set[k]) p[k] = Object.assign({}, set[k], p[k] || {});
         // lists to pull, dropdowns that open by themselves and typing in the page need it
         if (set.settings.bedrockSmooth) p.settings.bedrockSmooth = true;
 
@@ -652,8 +667,6 @@
             titleIn.value = state.title;
             titleIn.addEventListener('input', (e) => { state.title = e.target.value.trim(); drawBig(root); });
         }
-        root.querySelectorAll('[name="gs-tpl-mode"]').forEach(x => x.addEventListener('change', () => { state.mode = x.value; }));
-        root.querySelectorAll('[name="gs-tpl-set-mode"]').forEach(x => x.addEventListener('change', () => { state.setMode = x.value; }));
         const fsIn = root.querySelector('#gs-tpl-fullscreen');
         if (fsIn) fsIn.addEventListener('change', (e) => { state.fullscreen = e.target.checked; });
         const moIn = root.querySelector('#gs-tpl-motion');
@@ -662,6 +675,7 @@
         if (lnkIn) lnkIn.addEventListener('change', (e) => {
             state.linked = e.target.checked;
             if (tplBox) tplBox.classList.toggle('linked', state.linked);
+            syncButtons(root);
             drawBig(root);
         });
         if (big) {
@@ -681,17 +695,56 @@
         }
     }
 
+    /** Nothing made yet: there is nothing to keep, a template just starts the project */
+    const isEmpty = () => { const p = GS.Editor.project; return p.menus.length === 1 && !p.menus[0].elements.length; };
+
+    /** What the buttons do depends on the tab and on whether the project has something in it */
+    function syncButtons(root) {
+        const empty = isEmpty(), sets = state.tab === 'sets';
+        const put = (id, text, tip, show) => { const b = root.querySelector(`[data-btn="${id}"]`); if (!b) return; b.textContent = text; b.title = tip; b.hidden = !show; };
+        put('replace', sets ? 'Replace my pages' : 'Replace this page', sets ? 'Takes out every page of the project and puts the set in (Ctrl+Z brings them back)' : 'The open page gets this design', !empty && !(!sets && state.linked));
+        put('onpage', 'Insert on this page', 'Puts the page in the preview onto the page that is open, selected and ready to move', !empty && !(!sets && state.linked));
+        put('create', empty ? 'Create' : 'Add to my project', empty ? '' : 'Adds the pages behind the ones you have. Your pages stay as they are', true);
+    }
+
+    /** The page in the preview, onto the page that is open */
+    async function insertOnPage() {
+        const E = GS.Editor, M = GS.Model, p = E.project;
+        let clip, name, links = [];
+        if (state.tab === 'sets') {
+            const meta = SETS.find(s => s.id === state.setId) || SETS[0];
+            const set = M.normalize(JSON.parse(JSON.stringify(await loadSet(meta.id))));
+            const pg = set.menus[state.setPageIndex] || set.menus[0];
+            clip = E.clipOf(pg.elements, pg, set);
+            name = pg.title || pg.id;
+            if (set.settings.bedrockSmooth) p.settings.bedrockSmooth = true;
+        } else {
+            const L = T().LAYOUTS.find(l => l.id === state.layout), pg = T().build(state.layout, state.kit, { title: state.title || undefined }), tmp = M.newMenu('__tpl__', L.title);
+            place(tmp, pg, M.DEFAULT_W, M.DEFAULT_H);
+            tmp.elements = toElements(pg, E.menu().id);
+            center(tmp, pg);
+            clip = E.clipOf(tmp.elements, tmp, p);
+            name = state.title || L.title;
+        }
+        clip.menu = '';
+        clip.els = clip.els.filter(e => !e.hidden);
+        const made = E.pasteClip(clip, { center: true });
+        links = [...new Set(E.menu().elements.filter(e => made.includes(e.id)).flatMap(e => e.actions || []).map(a => (/^\s*open:([^?]+)/i.exec(String(a)) || [])[1]).filter(Boolean).map(s => s.trim()))].filter(id => !p.menus.some(m => m.id === id));
+        GS.toast(`Inserted "${name}" (${made.length} elements).` + (links.length ? ` Its buttons open pages you do not have yet: ${links.slice(0, 3).join(', ')}${links.length > 3 ? '…' : ''}` : ''), links.length ? '' : 'ok');
+    }
+
     async function open() {
         state.title = '';
         hover = -1;
         let unsubItems = null;
-        const r = await GS.modal('Menu from Template', body(), [['cancel', 'Cancel'], ['create', 'Create', 'primary']], {
+        const r = await GS.modal('Menu from Template', body(), [['cancel', 'Cancel'], ['replace', 'Replace my pages'], ['onpage', 'Insert on this page'], ['create', 'Create', 'primary']], {
             cls: 'xwide',
             onOpen: (root) => {
                 const redrawModal = () => {
                     const wrap = root.querySelector('.gs-tpl-wrap');
                     if (wrap) wrap.outerHTML = body();
                     wireControls(root);
+                    syncButtons(root);
                     drawBig(root);
                     drawThumbs(root);
                 };
@@ -750,12 +803,17 @@
                     }
                 });
                 wireControls(root);
+                syncButtons(root);
                 drawBig(root);
                 drawThumbs(root);
             }
         });
         if (unsubItems) unsubItems();
-        if (r && r.button === 'create') await apply();
+        if (!r || r.button === 'cancel') return;
+        if (r.button === 'onpage') { await insertOnPage(); return; }
+        state.setMode = r.button === 'replace' ? 'replace' : 'append';
+        state.mode = r.button === 'replace' ? 'replace' : 'new';
+        await apply();
     }
 
     GS.TemplateDialog = { open, state, SETS };

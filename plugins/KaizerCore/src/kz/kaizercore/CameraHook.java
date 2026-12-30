@@ -186,6 +186,7 @@ final class CameraHook {
     }
 
     static void showHud(Player player) {
+        hideLocatorBar(player, false);
         if (!available()) return;
         try {
             Impl.showHud(player);
@@ -204,7 +205,24 @@ final class CameraHook {
         }
     }
 
+    private static final org.bukkit.NamespacedKey LOCATOR = new org.bukkit.NamespacedKey("kaizercore", "menu_locator_bar");
+
+    /**
+     * The bar that points to other players (since 1.21.6) also shows to a spectator, on top of the menu. With no range to
+     * receive from there is nothing to point at. The change is never saved with the player and goes when the menu closes.
+     */
+    private static void hideLocatorBar(Player player, boolean hide) {
+        try {
+            var type = org.bukkit.Registry.ATTRIBUTE.get(org.bukkit.NamespacedKey.minecraft("waypoint_receive_range"));
+            var range = type == null ? null : player.getAttribute(type);
+            if (range == null) return;
+            range.removeModifier(LOCATOR);
+            if (hide) range.addTransientModifier(new org.bukkit.attribute.AttributeModifier(LOCATOR, -1, org.bukkit.attribute.AttributeModifier.Operation.MULTIPLY_SCALAR_1));
+        } catch (Throwable ignored) {}   // an older server has no such bar
+    }
+
     static void setHideVanillaHud(Player player, boolean hide) {
+        hideLocatorBar(player, hide);
         if (!available()) return;
         try {
             Impl.setHideVanillaHud(player, hide);

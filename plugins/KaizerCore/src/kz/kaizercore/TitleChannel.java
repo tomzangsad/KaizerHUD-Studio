@@ -176,7 +176,7 @@ final class TitleChannel {
     /** turns the HUD and the map off on every client (disable) */
     void stop() {
         stopped = true;
-        Watch.stop();
+        if (CameraHook.available()) Watch.stop();   // listens to packets
         List<String> off = hud.offPayloads();
         for (Map.Entry<UUID, State> e : states.entrySet()) {
             State s = e.getValue();

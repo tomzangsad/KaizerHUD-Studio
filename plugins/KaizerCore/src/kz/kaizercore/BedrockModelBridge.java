@@ -279,6 +279,7 @@ final class BedrockModelBridge implements Listener {
         }
         loadManifests();
         if (specsByModelId.isEmpty()) {
+            warnNoModels();
             return;
         }
         meHooked = initModelEngineReflection();
@@ -298,6 +299,11 @@ final class BedrockModelBridge implements Listener {
         plugin.getLogger().info("BedrockModelBridge active for " + String.join(" + ", sources) + " ("
                 + specsByModelId.size() + " native 1-entity models: "
                 + String.join(", ", new TreeMap<>(specsByModelId).keySet()) + ").");
+    }
+
+    /** The first conversion brings the models after startup: pick them up without a restart of this server. */
+    void reload() {
+        if (!started) start();
     }
 
     void stop() {
@@ -364,6 +370,31 @@ final class BedrockModelBridge implements Listener {
             tm.viewers.remove(uuid);
         }
     }
+
+    /** Without a manifest every bone of a model reaches Bedrock as its carrier item, a plain bone: say why. */
+    private void warnNoModels() {
+        List<String> engines = new ArrayList<>();
+        for (String name : List.of("ModelEngine", "BetterModel")) {
+            if (Bukkit.getPluginManager().getPlugin(name) != null) engines.add(name);
+        }
+        if (engines.isEmpty() || noModelsWarned) return;
+        noModelsWarned = true;
+        plugin.getLogger().warning(String.join(" and ", engines) + " models are not drawn for Bedrock players (they can look like"
+                + " floating bones): no J2B .mcpack with models was found. " + HOW_TO_ADD_MODELS);
+    }
+
+    /** A model that was added after the last conversion, or whose .bbmodel was not in it (one warning each). */
+    private void warnUnknownModel(String modelId) {
+        if (unknownWarned.size() >= 30 || !unknownWarned.add(modelId)) return;
+        plugin.getLogger().warning("Bedrock players see model '" + modelId + "' in pieces or as floating bones:"
+                + " it is not in the J2B .mcpack that was loaded at startup. " + HOW_TO_ADD_MODELS);
+    }
+
+    private static final String HOW_TO_ADD_MODELS = "Run /kconvert j2b (or export again in the program with the .bbmodel files added),"
+            + " then restart the server. With Geyser on a proxy, restart the proxy too, and keep a copy of the .mcpack in"
+            + " plugins/KaizerCore/packs/ here.";
+    private final Set<String> unknownWarned = ConcurrentHashMap.newKeySet();
+    private boolean noModelsWarned;
 
     /** KaizerProxy linked: the proxy's Geyser extensions are known now */
     void onProxyLinked() {
@@ -835,7 +866,10 @@ final class BedrockModelBridge implements Listener {
         try {
             String modelId = String.valueOf(mBmTrackerName.invoke(tracker)).toLowerCase(Locale.ROOT);
             NativeModelSpec spec = specsByModelId.get(modelId);
-            if (spec == null) return;
+            if (spec == null) {
+                warnUnknownModel(modelId);
+                return;
+            }
             Object base = mBmEntityTrackerSource.invoke(tracker);
             if (base == null) return;
             int baseId = ((Number) mBmBaseId.invoke(base)).intValue();
@@ -998,7 +1032,10 @@ final class BedrockModelBridge implements Listener {
             if (bp == null) return;
             String modelId = String.valueOf(mBlueprintGetName.invoke(bp)).toLowerCase(Locale.ROOT);
             NativeModelSpec spec = specsByModelId.get(modelId);
-            if (spec == null) return;
+            if (spec == null) {
+                warnUnknownModel(modelId);
+                return;
+            }
             Object base = mModeledGetBase.invoke(modeledEntity);
             if (base == null) return;
             int baseId = ((Number) mBaseGetEntityId.invoke(base)).intValue();

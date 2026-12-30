@@ -1941,7 +1941,7 @@
             return;
         }
         box.innerHTML = d.blocks.map((b, i) => `
-            <div class="tts-block-row ${i === state.selectedBlock ? 'active' : ''}" data-bidx="${i}" draggable="true">
+            <div class="tts-block-row ${i === state.selectedBlock || (multiDoc === d && multi.size > 1 && multi.has(i)) ? 'active' : ''}" data-bidx="${i}" draggable="true">
                 <span class="tts-block-badge">${esc(blockIcon(b.type))}</span>
                 <div class="tts-block-meta">
                     <strong>${esc(blockLabel(b.type))}${b.free ? '<span class="tts-free-pill">XY</span>' : ''}</strong>
@@ -3458,6 +3458,83 @@
                 <div><strong>${esc(b.name)}</strong><span>${esc(b.desc)}</span></div>
             </button>`).join('');
     }
+    /* ---------- Several blocks at once: Ctrl / Shift + click or a drag beside the rows of the list ---------- */
+    let blockClip = null, multiDoc = null;
+    const multi = new Set();
+    /** The chosen blocks, top to bottom */
+    function chosenBlocks() {
+        const n = doc().blocks.length, at = state.selectedBlock;
+        if (multiDoc !== doc()) multi.clear();
+        const list = [...multi].filter(i => i < n).sort((a, b) => a - b);
+        return list.length > 1 ? list : at >= 0 && at < n ? [at] : [];
+    }
+    function choose(list) {
+        multi.clear();
+        multiDoc = doc();
+        list.forEach(i => multi.add(i));
+        if (list.length) state.selectedBlock = list[list.length - 1];
+        switchInspectorTab('block'); renderBlockList(); renderBlockInspector(); drawStage();
+    }
+    function copyBlocks() {
+        const d = doc(), list = chosenBlocks();
+        if (!list.length) return false;
+        const text = JSON.stringify(list.map(i => d.blocks[i])), vars = {};
+        Object.entries(d.placeholders || {}).forEach(([k, v]) => { if (text.includes('{' + k + '}')) vars[k] = v; });
+        blockClip = JSON.stringify({ blocks: JSON.parse(text), vars });
+        toast(list.length > 1 ? `Copied ${list.length} blocks` : 'Copied', 'ok');
+        return true;
+    }
+    function putBlocks(blocks, at) {
+        const d = doc();
+        d.blocks.splice(at, 0, ...blocks);
+        persistLocal(); renderAll();
+        choose(blocks.map((b, i) => at + i));
+    }
+    function pasteBlocks() {
+        if (!blockClip) return;
+        const clip = JSON.parse(blockClip), d = doc(), list = chosenBlocks();
+        pushUndo();
+        Object.entries(clip.vars).forEach(([k, v]) => { d.placeholders = d.placeholders || {}; if (!(k in d.placeholders)) d.placeholders[k] = v; });
+        clip.blocks.forEach(b => { if (b.free) { b.fx = (Number(b.fx) || 0) + 6; b.fy = (Number(b.fy) || 0) + 6; } });
+        putBlocks(clip.blocks, list.length ? list[list.length - 1] + 1 : d.blocks.length);
+    }
+    function duplicateBlocks() {
+        const list = chosenBlocks();
+        if (!list.length) return;
+        pushUndo();
+        putBlocks(list.map(i => deepClone(doc().blocks[i])), list[list.length - 1] + 1);
+    }
+    function deleteBlocks() {
+        const d = doc(), list = chosenBlocks();
+        if (!list.length) return;
+        pushUndo();
+        d.blocks = d.blocks.filter((b, i) => !list.includes(i));
+        multi.clear();
+        state.selectedBlock = Math.max(0, Math.min(list[0], d.blocks.length - 1));
+        persistLocal(); renderAll();
+    }
+    function moveBlock(dir) {
+        const d = doc(), i = state.selectedBlock, j = i + dir;
+        if (i < 0 || j < 0 || j >= d.blocks.length) return;
+        pushUndo();
+        [d.blocks[i], d.blocks[j]] = [d.blocks[j], d.blocks[i]];
+        multi.clear(); state.selectedBlock = j;
+        persistLocal(); renderAll();
+    }
+    function blockItems() {
+        const d = doc(), list = chosenBlocks(), one = list.length === 1, n = one ? '' : ` ${list.length}`, b = d.blocks[state.selectedBlock];
+        return [
+            { label: 'Cut' + n, key: 'Ctrl+X', run: () => { if (copyBlocks()) deleteBlocks(); } }, { label: 'Copy' + n, key: 'Ctrl+C', run: copyBlocks }, { label: 'Paste below', key: 'Ctrl+V', run: pasteBlocks, disabled: !blockClip }, { label: 'Duplicate' + n, key: 'Ctrl+D', run: duplicateBlocks }, '-',
+            one && { label: 'Move up', run: () => moveBlock(-1), disabled: list[0] === 0 }, one && { label: 'Move down', run: () => moveBlock(1), disabled: list[0] === d.blocks.length - 1 }, '-',
+            one && b && (b.type === 'header' || b.type === 'image' || b.type === 'card') && { label: 'Draw icon…', key: 'Shift+P', run: () => openPixelStudioForIcon(b) },
+            { label: 'Add a block…', key: 'N', run: openAddModal }, '-', { label: 'Delete' + n, key: 'Del', run: deleteBlocks, danger: true }
+        ];
+    }
+    const cardItems = () => [
+        { label: 'Paste', key: 'Ctrl+V', run: pasteBlocks, disabled: !blockClip }, { label: 'Select all blocks', key: 'Ctrl+A', run: () => choose(doc().blocks.map((b, i) => i)) }, '-',
+        { label: 'Add a block…', key: 'N', run: openAddModal }, { label: 'Templates…', key: 'M', run: openTemplatesModal }, '-', { label: 'Undo', key: 'Ctrl+Z', run: undo }
+    ];
+
     function insertBlock(type) {
         pushUndo();
         const d = doc();
@@ -3480,14 +3557,14 @@
         vanilla: { label: 'Vanilla Java RP (.zip)', dest: 'KaizerTooltips_java_pack.zip', apply: 'merge into server.properties resource pack' },
     };
 
-    const exportState = { scope: 'all', asZip: true, targetPlugin: 'itemsadder', geyserPlatform: 'spigot' };
+    const exportState = { docs: null, asZip: true, targetPlugin: 'itemsadder', geyserPlatform: 'spigot' };
 
     function openExportDialog() {
         const gp = window.GeyserPlatforms;
         exportState.targetPlugin = ($('#tts-target-plugin') && $('#tts-target-plugin').value) || 'itemsadder';
         if (!EXPORT_PLUGINS[exportState.targetPlugin]) exportState.targetPlugin = 'itemsadder';
         exportState.geyserPlatform = gp ? gp.read() : 'spigot';
-        exportState.scope = state.docs.length > 1 ? 'all' : 'one';
+        exportState.docs = null;
         exportState.asZip = true;
 
         const d = doc();
@@ -3496,7 +3573,11 @@
         const geyserDir = () => (gp ? gp.packPath(exportState.geyserPlatform, 'KaizerTooltips.mcpack') : 'plugins/Geyser-Spigot/packs/KaizerTooltips.mcpack');
         const geyserHint = () => (gp ? gp.get(exportState.geyserPlatform).hint : "Drag this zip's plugins/ folder straight onto your server's plugins/ folder.");
 
-        const docsPreview = () => (exportState.scope === 'all' ? state.docs : [doc()]);
+        const pick = window.ExportTabs.create(state.docs.map(x => ({ name: x.name || x.id || 'tooltip', note: x.id && x.id !== x.name ? x.id : '' })), Math.max(0, state.docs.indexOf(d)), {
+            fieldset: 'tts-exp-fieldset', check: 'tts-exp-radio', muted: 'tts-exp-hint',
+            together: 'one Bedrock pack and one Java pack', alone: 'a pack with only this tooltip',
+        });
+        const docsPreview = () => pick.list().map(i => state.docs[i]);
         const summaryCounts = () => {
             const list = docsPreview();
             const liveCnt = list.filter(x => x.export9Slice).length;
@@ -3513,11 +3594,7 @@
                 <div><span>Live Overlays</span><b id="tts-exp-sum-ov">${sc0.overlayCards}</b></div>
                 <div><span>RPG Item YAML</span><b id="tts-exp-sum-mmo">${sc0.mmoCnt}</b></div>
             </div>
-            ${multi ? `<fieldset class="tts-exp-fieldset">
-                <legend>What to export</legend>
-                <label class="tts-exp-radio"><input type="radio" name="tts-exp-scope" value="all" checked /> <span><b>All ${state.docs.length} open tabs together</b> <em>— one Bedrock pack &amp; one Java pack (recommended)</em></span></label>
-                <label class="tts-exp-radio"><input type="radio" name="tts-exp-scope" value="one" /> <span><b>Only this tab (${esc(d.id || d.name)})</b> <em>— exports only the active tooltip</em></span></label>
-            </fieldset>` : ''}
+            ${multi ? pick.html() : ''}
             <p class="tts-exp-hint" id="tts-exp-hint">${esc(geyserHint())}</p>
             <ul class="tts-exp-list">
                 <li><b>plugins/KaizerCore/tooltips.yml</b> — Live RPG rules &amp; auto-bind NBT matchers</li>
@@ -3550,6 +3627,8 @@
 
         const refreshPreview = () => {
             const sc = summaryCounts();
+            exportState.docs = docsPreview();
+            if ($('#tts-exp-go')) $('#tts-exp-go').disabled = !exportState.docs.length;
             $('#tts-exp-sum-cards').textContent = sc.cardCnt;
             $('#tts-exp-sum-mmo').textContent = sc.mmoCnt;
             $('#tts-exp-sum-ov').textContent = sc.overlayCards;
@@ -3559,7 +3638,8 @@
             $('#tts-exp-java').textContent = EXPORT_PLUGINS[exportState.targetPlugin].dest;
             $('#tts-exp-hint').textContent = exportState.asZip ? geyserHint() : 'Writes loose plugin folders, Bedrock .mcpack, tooltips.yml and give_commands.txt into the folder you choose.';
         };
-        $$('[name="tts-exp-scope"]', body).forEach(el => el.addEventListener('change', () => { exportState.scope = el.value; refreshPreview(); }));
+        pick.bind(body, refreshPreview);
+        refreshPreview();
         $$('[name="tts-exp-plugin"]', body).forEach(el => el.addEventListener('change', () => {
             exportState.targetPlugin = el.value;
             if ($('#tts-target-plugin')) {
@@ -3587,7 +3667,7 @@
         const targetPlugin = (auto && to.targetPlugin) || exportState.targetPlugin || ($('#tts-target-plugin') && $('#tts-target-plugin').value) || 'itemsadder';
         const geyserPlatform = (auto && to.geyserPlatform) || exportState.geyserPlatform || (window.GeyserPlatforms ? window.GeyserPlatforms.read() : 'spigot');
         const asZip = auto || exportState.asZip !== false;
-        const docsToExport = auto ? to.docs : (exportState.scope === 'one' ? [doc()] : state.docs);
+        const docsToExport = auto ? to.docs : (exportState.docs || state.docs);
         try {
             if (btn) btn.disabled = true;
             if (goBtn) goBtn.disabled = true;
@@ -4310,7 +4390,11 @@
             }
             const row = e.target.closest('[data-bidx]');
             if (row) {
-                state.selectedBlock = Number(row.dataset.bidx);
+                const i = Number(row.dataset.bidx), was = state.selectedBlock;
+                if (multiDoc !== doc() || !multi.size) { multi.clear(); multiDoc = doc(); if (e.ctrlKey || e.shiftKey || e.metaKey) multi.add(was); }
+                if (window.KZContext && KZContext.pick(multi, i, doc().blocks.map((b, k) => k), e, was)) { choose([...multi].filter(k => k !== i).concat(multi.has(i) ? [i] : [])); return; }
+                multi.clear();
+                state.selectedBlock = i;
                 switchInspectorTab('block');
                 renderBlockList(); renderBlockInspector(); drawStage();
             }
@@ -4325,6 +4409,24 @@
             state.selectedBlock = toIdx; state.dragIdx = -1; persistLocal(); renderAll();
         });
         listEl.addEventListener('dragend', () => { state.dragIdx = -1; $$('.tts-block-row.drag-over,.tts-block-row.dragging').forEach(x => x.classList.remove('drag-over', 'dragging')); });
+
+        if (window.KZContext) {
+            KZContext.marquee(listEl, '[data-bidx]', n => Number(n.dataset.bidx), (got) => { if (got.length) choose(got); });
+            KZContext.bind(listEl, (e) => {
+                const row = e.target.closest('[data-bidx]');
+                if (!row) return cardItems();
+                const i = Number(row.dataset.bidx);
+                if (!chosenBlocks().includes(i)) choose([i]);
+                return blockItems();
+            });
+            KZContext.bind($('#tts-pasteboard'), (e) => {
+                const i = e.target.closest('#tts-canvas') ? hitTest(e) : -1;
+                if (i < 0) return cardItems();
+                if (!chosenBlocks().includes(i)) choose([i]);
+                return blockItems();
+            });
+            document.addEventListener('contextmenu', (e) => { if (!KZContext.typing(e.target)) e.preventDefault(); });
+        }
 
         // Canvas click-to-select + direct mouse drag (reorder stacked blocks OR move freeform X/Y)
         const canvas = $('#tts-canvas');
@@ -4350,6 +4452,7 @@
             const d = doc();
             const b = d.blocks[h];
             if (!b) return;
+            multi.clear();
             state.selectedBlock = h;
             switchInspectorTab('block');
             renderBlockList(); renderBlockInspector();
@@ -5032,6 +5135,10 @@
                 if (keyLow === 'y') { e.preventDefault(); redo(); return; }
             }
             if (inInput || anyOverlayOpen()) return;
+            if (e.ctrlKey || e.metaKey) {
+                const act = { c: copyBlocks, x: () => { if (copyBlocks()) deleteBlocks(); }, v: pasteBlocks, d: duplicateBlocks, a: () => choose(doc().blocks.map((b, i) => i)) }[keyLow];
+                if (act && !(keyLow === 'c' && String(window.getSelection() || ''))) { e.preventDefault(); act(); return; }
+            }
             if (keyLow === 'n') { e.preventDefault(); openAddModal(); }
             else if (keyLow === 'm') { e.preventDefault(); openTemplatesModal(); }
             else if (e.shiftKey && keyLow === 'p') { e.preventDefault(); openPixelStudioForIcon(doc().blocks[state.selectedBlock]); }
@@ -5055,12 +5162,7 @@
                 }
             } else if (e.key === 'Delete' || e.key === 'Backspace') {
                 e.preventDefault();
-                const d = doc();
-                if (state.selectedBlock >= 0 && state.selectedBlock < d.blocks.length) {
-                    pushUndo(); d.blocks.splice(state.selectedBlock, 1);
-                    state.selectedBlock = Math.max(0, Math.min(state.selectedBlock, d.blocks.length - 1));
-                    persistLocal(); renderAll();
-                }
+                deleteBlocks();
             }
         });
     }

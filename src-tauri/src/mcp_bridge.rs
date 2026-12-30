@@ -37,6 +37,10 @@ const BUNDLED_MCP_FILES: &[(&str, &[u8])] = &[
     ("studio_js/dialogue_examples.js", include_bytes!("../../ui/js/dialogue_examples.js")),
     // GUI Studio's exporter, run by studio_export.mjs so MCP writes the same plugin YAML as the app
     ("studio_js/gs_motion.js", include_bytes!("../../ui/js/guistudio/gs_motion.js")),
+    ("studio_js/gs_chart.js", include_bytes!("../../ui/js/guistudio/gs_chart.js")),
+    ("studio_js/gs_tiles.js", include_bytes!("../../ui/js/guistudio/gs_tiles.js")),
+    ("studio_js/gs_steady.js", include_bytes!("../../ui/js/guistudio/gs_steady.js")),
+    ("studio_js/gs_worldmap.js", include_bytes!("../../ui/js/guistudio/gs_worldmap.js")),
     ("studio_js/gs_model.js", include_bytes!("../../ui/js/guistudio/gs_model.js")),
     ("studio_js/gs_mouse.js", include_bytes!("../../ui/js/guistudio/gs_mouse.js")),
     ("studio_js/gs_controls.js", include_bytes!("../../ui/js/guistudio/gs_controls.js")),

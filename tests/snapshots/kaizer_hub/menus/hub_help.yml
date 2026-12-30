@@ -556,6 +556,7 @@ elements:
     content-h: 248
     step-px: 32
     bg-color: "#0e131f"
+    bg-alpha: 0
     border-color: "#3a8ee6"
     show-scrollbar: true
   - id: "tn2ry8wx1t"

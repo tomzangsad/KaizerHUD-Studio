@@ -287,15 +287,16 @@ public final class Actions {
                     }
                 }
                 case "map" -> {
-                    // map:up / down / left / right / in / out / home — the page's big maps
+                    // map:up / down / left / right / in / out / home / to <x> <z> / markers / names — the page's big maps
+                    String move = plugin.resolveText(p, arg);
                     if (bedrock) {
-                        plugin.hudMap().bedrockMapAction(p, menu, arg);
+                        plugin.hudMap().bedrockMapAction(p, menu, move);
                         plugin.hudMap().keepViews(p);
                         after = After.OPENED_OTHER;
-                        Sched.entityLater(plugin, p, 1, () -> plugin.open(p, menu, false));
+                        plugin.hudMap().whenReady(p, menu, () -> plugin.open(p, menu, false));
                     } else {
                         JavaSession s = plugin.java() != null ? plugin.java().session(p) : null;
-                        if (s != null) s.mapAction(arg);
+                        if (s != null) s.mapAction(move);
                     }
                 }
                 case "scroll" -> {

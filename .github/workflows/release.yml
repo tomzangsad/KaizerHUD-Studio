@@ -249,6 +249,10 @@ jobs:
             if [ "$attempt" -eq 3 ]; then exit 1; fi
             sleep 5
           done
+      - name: Build KaizerMarket (addon)
+        run: |
+          mvn -B -q -f plugins/KaizerCore/pom.xml install -DskipTests
+          mvn -B -U -f plugins/KaizerMarket/pom.xml clean package
       - name: Collect plugin jars
         run: |
           mkdir -p dist-plugins
@@ -256,6 +260,7 @@ jobs:
           cp plugins/KaizerConverter/target/KaizerConverter-*.jar dist-plugins/
           cp plugins/KaizerProxy/target/KaizerProxy-*.jar dist-plugins/
           cp plugins/KaizerExtension/target/KaizerExtension-*.jar dist-plugins/
+          cp plugins/KaizerMarket/target/KaizerMarket-*.jar dist-plugins/
           rm -f dist-plugins/original-*.jar
           ls -la dist-plugins/
       - name: Upload plugin jars artifact

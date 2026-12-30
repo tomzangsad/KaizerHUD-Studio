@@ -111,6 +111,7 @@ final class CoreCommand implements TabExecutor {
             case "tooltip", "tt" -> { return tooltipCmd(sender, label, args, admin); }
             case "minimap", "map" -> {
                 HudMap mm = plugin.hudMap();
+                if (args.length >= 2 && args[1].equalsIgnoreCase("scan")) { mapScan(sender, label, args, admin); return true; }
                 if (!(sender instanceof Player p)) { sender.sendMessage(plugin.msg("players-only")); return true; }
                 if (args.length >= 2 && args[1].equalsIgnoreCase("status")) {
                     String why = mm.whyNot(p);
@@ -472,6 +473,7 @@ final class CoreCommand implements TabExecutor {
                 + "&b/" + label + " speed <x> &7— cursor speed\n"
                 + "&b/" + label + " hud [toggle|reload|status] &7— the Bedrock HUD (also /kzbos)\n"
                 + "&b/" + label + " minimap [on|off|status] &7— the map on the Bedrock HUD\n"
+                    + (sender.hasPermission("kaizerui.admin") ? "&b/" + label + " minimap scan <blocks> [world] &7— puts a generated world on the big map\n" : "")
                 + "&b/" + label + " hex [test|status|mode|material|preview|reload] &7— Bedrock Hex RGB gradients\n"
                 + "&b/" + label + " tooltip [for <player>] <key> [value] &7— set live dynamic tooltip values on held item\n"
                 + "&b/" + label + " dlg <start|stop|list|reload> &7— Interactive RPG Dialogues (Java + Bedrock)\n"
@@ -520,7 +522,7 @@ final class CoreCommand implements TabExecutor {
             if (args.length == (command.getName().equalsIgnoreCase("kzbos") ? 1 : 2))
                 for (String s : List.of("toggle", "reload", "status")) if (s.startsWith(a)) out.add(s);
         } else if (args.length == 2 && (args[0].equalsIgnoreCase("minimap") || args[0].equalsIgnoreCase("map"))) {
-            for (String s : List.of("on", "off", "status")) if (s.startsWith(args[1].toLowerCase(Locale.ROOT))) out.add(s);
+            for (String s : List.of("on", "off", "status", "scan")) if (s.startsWith(args[1].toLowerCase(Locale.ROOT))) out.add(s);
         } else if (args.length == 2 && args[0].equalsIgnoreCase("open")) {
             String a = args[1].toLowerCase(Locale.ROOT);
             for (MenuDef m : plugin.menus()) {
@@ -531,6 +533,37 @@ final class CoreCommand implements TabExecutor {
             if (sender.hasPermission("kaizerui.admin")) for (Player p : Bukkit.getOnlinePlayers()) out.add(p.getName());
         }
         return out;
+    }
+
+    /** /kcore minimap scan <blocks> [world] | stop: puts a world that is generated already on the big map */
+    private void mapScan(CommandSender sender, String label, String[] args, boolean admin) {
+        if (!admin) { sender.sendMessage(plugin.msg("no-permission")); return; }
+        MapRenderer map = plugin.hudMap().renderer();
+        if (args.length >= 3 && args[2].equalsIgnoreCase("stop")) {
+            sender.sendMessage(Texts.component(map.stopScan() ? "&7Map scan stopped. What was read stays on the map." : "&7No map scan is running."));
+            return;
+        }
+        int blocks = 0;
+        try {
+            if (args.length >= 3) blocks = Integer.parseInt(args[2]);
+        } catch (NumberFormatException ignored) { }
+        Player p = sender instanceof Player pl ? pl : null;
+        org.bukkit.World w = args.length >= 4 ? org.bukkit.Bukkit.getWorld(args[3]) : p != null ? p.getWorld() : org.bukkit.Bukkit.getWorlds().get(0);
+        if (blocks < 16 || w == null) {
+            sender.sendMessage(Texts.component(w == null ? "&cNo world &f" + args[3] + "&c." : "&7Reads what is generated already onto the big map: &f/" + label + " minimap scan <blocks from the middle, 16-16000> [world]&7, &f/" + label + " minimap scan stop"));
+            return;
+        }
+        if (MapRenderer.folia() || w.hasCeiling()) { sender.sendMessage(Texts.component("&cNot possible " + (MapRenderer.folia() ? "on Folia." : "in a world with a roof: its map depends on how high a player stands."))); return; }
+        if (!map.running()) { sender.sendMessage(Texts.component("&cNo menu has a World map and minimap.enabled is false: there is no map to fill.")); return; }
+        if (map.scanning()) { sender.sendMessage(Texts.component("&cA map scan is running. &f/" + label + " minimap scan stop &cends it.")); return; }
+        org.bukkit.Location c = p != null && p.getWorld().equals(w) ? p.getLocation() : w.getSpawnLocation();
+        int r = Math.min(16_000, blocks) / 16;
+        java.util.UUID id = p == null ? null : p.getUniqueId();
+        map.scan(w, c.getBlockX() >> 4, c.getBlockZ() >> 4, r, text -> {
+            CommandSender to = id == null ? org.bukkit.Bukkit.getConsoleSender() : org.bukkit.Bukkit.getPlayer(id);
+            if (to != null) to.sendMessage(Texts.component(text));
+        });
+        sender.sendMessage(Texts.component("&aMap scan of &f" + w.getName() + "&a: &f" + (2 * r + 1) + " x " + (2 * r + 1) + "&a chunks around &f" + c.getBlockX() + ", " + c.getBlockZ() + "&a. Nothing new is generated."));
     }
 
     private boolean tooltipCmd(CommandSender sender, String label, String[] args, boolean admin) {

@@ -354,6 +354,61 @@
 
     /* ══════════════ Grid, Armor Table & Inspector ══════════════ */
 
+    /* several items at once: Ctrl / Shift + click or a drag beside the cards */
+    const many = new Set();
+    const chosenItems = () => {
+        const keys = many.size > 1 ? [...many] : state.selectedKey ? [state.selectedKey] : [];
+        return keys.map(k => state.items.find(r => r.key === k)).filter(Boolean);
+    };
+    const shownKeys = () => [...document.querySelectorAll('#j2b-item-grid .j2b-item-card')].map(n => n.dataset.key);
+    async function copyText(text, what) {
+        try { await navigator.clipboard.writeText(text); toast(what, 'ok'); } catch (e) { toast('Could not copy: ' + e.message, 'error'); }
+    }
+    const idOf = (it) => (it.itemModel && !it.itemModel.startsWith('minecraft:') ? it.itemModel : it.bedrockId || it.modelRef);
+    function giveOf(it) {
+        const base = String(it.baseItem || 'minecraft:paper');
+        if (it.itemModel && !it.itemModel.startsWith('minecraft:')) return `/minecraft:give @s ${base}[minecraft:item_model="${it.itemModel}"]`;
+        if (it.customModelData != null) return `/minecraft:give @s ${base}[minecraft:custom_model_data={floats:[${it.customModelData}f]}]`;
+        return `/minecraft:give @s ${base}`;
+    }
+    /** Into the pack or out of it, all chosen ones */
+    async function setIncluded(on) {
+        const list = chosenItems().filter(it => !!it.excluded === on);
+        let last = null;
+        for (const it of list) {
+            try {
+                last = await invoke('j2b_tweak_item', { key: it.key, displayName: it.displayName, isHandheld: !!it.isHandheld, hideFp: !!it.hideFp, excluded: !on });
+                it.excluded = !on;
+            } catch (err) { toast(String(err), 'error'); break; }
+        }
+        if (last && typeof last.itemsConverted === 'number') { $('#st-items').textContent = last.itemsConverted; $('#tab-count-items').textContent = last.itemsConverted; }
+        const box = $('#prop-included'), cur = state.items.find(r => r.key === state.selectedKey);
+        if (box && cur) box.checked = !cur.excluded;
+        renderItemGrid();
+        if (list.length) toast(`${list.length} item${list.length > 1 ? 's' : ''} ${on ? 'back in the pack' : 'left out of the pack'}`, 'ok');
+    }
+    const copyIds = () => { const l = chosenItems(); if (l.length) copyText(l.map(idOf).join('\n'), l.length > 1 ? `Copied ${l.length} IDs` : 'Copied the ID'); };
+    function gridItems(onCard) {
+        const l = chosenItems(), n = l.length > 1 ? ` ${l.length}` : '', one = l.length === 1;
+        const start = [
+            { label: 'Add pack (.zip)…', key: 'Ctrl+O', run: () => addSource('zip') }, { label: 'Add folder…', run: () => addSource('folder') },
+            { label: 'Convert again', key: 'F5', run: () => runConvertAndRender(), disabled: $('#btn-convert').disabled }, { label: 'Export…', key: 'Ctrl+E', run: exportZip, disabled: $('#btn-export').disabled }
+        ];
+        if (!onCard) return [{ label: 'Select all shown', key: 'Ctrl+A', run: () => chooseItems(shownKeys()), disabled: !state.items.length }, '-', ...start];
+        return [
+            { label: 'Copy ID' + (l.length > 1 ? `s of ${l.length}` : ''), key: 'Ctrl+C', run: copyIds }, one && { label: 'Copy /give command', run: () => copyText(giveOf(l[0]), 'Copied the command') }, one && { label: 'Copy name', run: () => copyText(l[0].displayName, 'Copied the name') }, '-',
+            one && { label: 'Draw the icon again', run: () => $('#btn-rerender-icon').click() }, one && { label: 'Use my own picture…', run: () => $('#inp-replace-icon').click() }, '-',
+            l.some(it => it.excluded) && { label: 'Put back into the pack' + n, run: () => setIncluded(true) }, l.some(it => !it.excluded) && { label: 'Leave out of the pack' + n, run: () => setIncluded(false) }, '-',
+            { label: 'Select all shown', key: 'Ctrl+A', run: () => chooseItems(shownKeys()) }
+        ];
+    }
+    function chooseItems(keys) {
+        many.clear();
+        keys.forEach(k => many.add(k));
+        if (keys.length) selectItem(keys[keys.length - 1]);
+        renderItemGrid();
+    }
+
     function renderItemGrid() {
         const grid = $('#j2b-item-grid');
         const empty = $('#j2b-items-empty');
@@ -391,7 +446,7 @@
                     ? '<span class="j2b-pill">MODEL</span>'
                     : (it.customModelData != null ? `<span class="j2b-pill">CMD:${it.customModelData}</span>` : ''),
             ].join('');
-            const sel = it.key === state.selectedKey ? 'selected' : '';
+            const sel = it.key === state.selectedKey || (many.size > 1 && many.has(it.key)) ? 'selected' : '';
             const excCls = it.excluded ? 'excluded' : '';
             const srcAttr = it.iconDataUrl ? `src="${it.iconDataUrl}"` : '';
             return `<div class="j2b-item-card ${sel} ${excCls}" data-key="${esc(it.key)}">
@@ -787,8 +842,27 @@
 
         $('#j2b-item-grid').addEventListener('click', (e) => {
             const card = e.target.closest('.j2b-item-card');
-            if (card) selectItem(card.dataset.key);
+            if (!card) return;
+            const key = card.dataset.key;
+            if (window.KZContext) {
+                if (!many.size && state.selectedKey && (e.ctrlKey || e.shiftKey || e.metaKey)) many.add(state.selectedKey);
+                if (KZContext.pick(many, key, shownKeys(), e, state.selectedKey)) { chooseItems([...many].filter(k => k !== key).concat(many.has(key) ? [key] : [])); return; }
+            }
+            many.clear();
+            selectItem(key);
         });
+        if (window.KZContext) {
+            const grid = $('#j2b-item-grid'), area = grid.parentElement;
+            const items = (e) => {
+                const card = e.target.closest('.j2b-item-card');
+                if (card && !chosenItems().some(it => it.key === card.dataset.key)) chooseItems([card.dataset.key]);
+                return gridItems(!!card);
+            };
+            KZContext.bind(area, items);
+            KZContext.bind($('#j2b-source-list'), () => gridItems(false));
+            KZContext.marquee(area, '.j2b-item-card', n => n.dataset.key, (got) => { if (got.length) chooseItems(got); else if (many.size) { many.clear(); renderItemGrid(); } });
+            document.addEventListener('contextmenu', (e) => { if (!KZContext.typing(e.target)) e.preventDefault(); });
+        }
 
         // Inspector actions
         state.orbit = window.J2BRenderer ? new window.J2BRenderer.OrbitPreview($('#j2b-orbit-canvas')) : null;
@@ -965,6 +1039,11 @@
             if (e.ctrlKey && e.key.toLowerCase() === 'o') { e.preventDefault(); addSource('zip'); }
             else if (e.ctrlKey && e.key.toLowerCase() === 'e' && !$('#btn-export').disabled) { e.preventDefault(); exportZip(); }
             else if (e.key === 'F5' && !$('#btn-convert').disabled) { e.preventDefault(); runConvertAndRender(); }
+            else if (e.ctrlKey && window.KZContext && !KZContext.typing(e.target) && $('#j2b-item-grid').offsetParent) {
+                const k = e.key.toLowerCase();
+                if (k === 'a') { e.preventDefault(); chooseItems(shownKeys()); }
+                else if (k === 'c' && !String(window.getSelection() || '')) { e.preventDefault(); copyIds(); }
+            }
         });
     }
 

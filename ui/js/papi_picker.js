@@ -64,7 +64,9 @@
         if (!input) return;
         const start = Math.max(0, fromOffset || 0);
         input.focus();
-        const m = PARAM_RE.exec(input.value.slice(start));
+        const rest = input.value.slice(start, len != null ? start + len : undefined);
+        // KaizerCore's own {names} are finished as they are: only a <part> in them is left to fill in
+        const m = /<[^>]+>/.exec(rest) || (rest.startsWith('{') ? null : PARAM_RE.exec(rest));
         if (m) {
             const s = start + m.index;
             input.setSelectionRange(s, s + m[0].length);
@@ -138,7 +140,7 @@
                             <div class="papi-list"></div>
                         </div>
                     </div>
-                    <div class="kz-note">Click a placeholder to use it. Parts in &lt; &gt; [ ] ( ) { } must be replaced (they get selected so you can type over them). The server needs PlaceholderAPI and the expansion / plugin shown above the list.</div>
+                    <div class="kz-note">Click a placeholder to use it. Parts in &lt; &gt; [ ] ( ) { } must be replaced (they get selected so you can type over them). ${Array.isArray(extraGroups) && extraGroups.length ? 'Groups with ⚡ are built into KaizerCore. The others need' : 'The server needs'} PlaceholderAPI and the expansion / plugin shown above the list.</div>
                 </div>
             </div>`;
         document.body.appendChild(back);

@@ -188,7 +188,7 @@ body.gs-body { overflow: hidden; }
 .gs-el.gs-custom_model.no-model { outline: 1px dashed rgba(170, 130, 255, .65); background: rgba(130, 90, 255, .09); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; overflow: hidden; }
 .gs-el canvas.gs-cmodel-cv { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; image-rendering: pixelated; pointer-events: none; }
 .gs-el.gs-input { display: flex; align-items: center; box-sizing: border-box; padding: 0 4px; border-radius: 2px; overflow: hidden; }
-.gs-input-inner { flex: 1; min-width: 0; height: 100%; display: flex; align-items: center; font-family: "Minecraftia", monospace; line-height: 1.4; transform: translateY(0.25em); white-space: pre; pointer-events: none; overflow: visible; }
+.gs-input-inner { flex: 1; min-width: 0; height: 100%; display: flex; align-items: center; font-family: "Minecraftia", monospace; line-height: 1.4; transform: translateY(var(--gs-letters, 0.25em)); white-space: pre; pointer-events: none; overflow: visible; }
 .gs-input-inner.shadow span { text-shadow: 1px 1px 0 rgba(0, 0, 0, .75); }
 .gs-input-edit { font-size: 7px; opacity: .7; margin-left: 3px; pointer-events: none; flex-shrink: 0; }
 .gs-el.gs-roulette { overflow: hidden; box-sizing: border-box; }
@@ -269,7 +269,7 @@ body.gs-body { overflow: hidden; }
     justify-content: center;
     font-family: "Minecraftia", monospace;
     line-height: 1;
-    transform: translateY(0.25em);
+    transform: translateY(var(--gs-letters, 0.25em));
     white-space: pre;
     pointer-events: none;
     overflow: visible;
@@ -278,11 +278,13 @@ body.gs-body { overflow: hidden; }
 .gs-label.shadow span, .gs-text-inner.shadow span { text-shadow: 1px 1px 0 rgba(0, 0, 0, .75); }
 /* big font (GS.BigFont): capitals only, 7 px high at size 1 and in the middle of the box */
 @font-face { font-family: "KzTen"; src: url("../fonts/mc-ten-lowercase-alt.ttf") format("truetype"); }
-.gs-label.big, .gs-text-inner.big { font-family: "KzTen", "Minecraftia", monospace; text-transform: uppercase; transform: translateY(-0.115em); }
+.gs-label.big, .gs-text-inner.big { font-family: "KzTen", "Minecraftia", monospace; text-transform: uppercase; transform: translateY(var(--gs-letters-big, -0.115em)); }
 .gs-label.big.shadow span, .gs-text-inner.big.shadow span { text-shadow: 0.077em 0.077em 0 rgba(40, 40, 40, .95); }
-/* Thai: Minecraftia has no Thai glyphs and draws its own 0.62em above the baseline, so a Thai
-   font on the plain baseline looked low (and the English / numbers in the line looked raised) */
-.gs-label .th, .gs-text-inner .th, .gs-input-inner .th { font-family: "Leelawadee UI", Tahoma, "Noto Sans Thai", sans-serif; position: relative; top: -0.62em; }
+/* Thai: neither font has Thai glyphs, so it gets a font of its own. Every run is a box of its own in the row;
+   top brings its base line onto the one of the letters beside it, as in the game. alignFonts (gs_editor.js) measures
+   the fonts of this computer; the numbers here are the ones of Windows */
+.gs-label .th, .gs-text-inner .th, .gs-input-inner .th { font-family: "Leelawadee UI", Tahoma, "Noto Sans Thai", sans-serif; position: relative; top: var(--gs-th, -0.34em); }
+.gs-label.big .th, .gs-text-inner.big .th { top: var(--gs-th-big, 0.083em); }
 .gs-handle {
     position: absolute;
     width: 6px; height: 6px;
@@ -361,6 +363,7 @@ body.gs-body { overflow: hidden; }
 
 /* Map element settings (gs_editor.js mapPanel) */
 .gs-map-sub { margin-top: 4px; font-size: 11px; font-weight: 600; color: var(--ink); }
+.gs-map-parts { flex-wrap: wrap; }
 .gs-map-kinds { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 .gs-map-kind { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 7px 8px; text-align: left;
     background: var(--bg-input, rgba(255,255,255,.03)); border: 1px solid var(--line-soft, #3a3a3a); border-radius: 6px; color: var(--ink); cursor: pointer; font: inherit; }
@@ -419,6 +422,7 @@ body.gs-body { overflow: hidden; }
     font-size: 12.5px; font-weight: 600;
 }
 .gs-window-body { padding: 14px; overflow: auto; font-size: 12px; line-height: 1.55; }
+.gs-window-foot [hidden] { display: none !important; }
 .gs-window-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 10px 14px; border-top: 1px solid var(--line); }
 .gs-summary { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 10px; }
 .gs-summary div { background: var(--s-2); border: 1px solid var(--line-soft); border-radius: 5px; padding: 6px 8px; display: flex; flex-direction: column; }

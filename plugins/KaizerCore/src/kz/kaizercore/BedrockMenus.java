@@ -43,6 +43,13 @@ final class BedrockMenus {
         return sb.toString();
     }
 
+    /** a page with a big map is in the pack once for every size of it: "kz:set:menu~a|" picks one */
+    private String pageTitle(Player p, MenuDef menu) {
+        char zoom = plugin.hudMap().zoomLetter(p, menu);
+        int end = menu.bedrockTitle.indexOf('|');
+        return zoom == 0 || end < 0 ? menu.bedrockTitle : menu.bedrockTitle.substring(0, end) + '~' + zoom + menu.bedrockTitle.substring(end);
+    }
+
     /** A click does not say where the list stood, only that this element was seen: the last known place, moved as little as needed */
     private void remember(Player p, MenuDef menu, MenuDef.Element e) {
         if (!menu.bedrockSmooth || e == null || e.bedrockBar == null) return;
@@ -133,6 +140,7 @@ final class BedrockMenus {
             if (bridge != null) bridge.send(p.getUniqueId(), null);
             return;
         }
+        if (plugin.hudMap().waitFor(p, menu, () -> { if (p.isOnline()) open(p, menu); })) return;
         CumulusForms.open(this, p, menu, menu.bedrockFill && menu.bedrockTypeFirst());
     }
 
@@ -209,10 +217,21 @@ final class BedrockMenus {
         Sched.entityLater(plugin, p, 1, () -> open(p, menu));
     }
 
+    /** Text ("kzs05|Text", "kzh05|" = hidden) and picture of every form button of a page */
+    void slotTexts(Player p, MenuDef menu, String[] texts, String[] pictures) { CumulusForms.slotTexts(this, p, menu, texts, pictures); }
+
     /** bedrock.display-debug: which page a player was sent and what came back */
     void note(Player p, String what) {
         if (plugin.bedrockDisplayDebug()) plugin.getLogger().info("[Form] " + p.getName() + " " + what);
     }
+
+    /**
+     * Players whose click is being worked on. The page is shown again after it anyway: an addon that asks for a refresh in
+     * its action would send it twice, and the first one, sent while the old page still closes, could end the menu.
+     */
+    private final java.util.Set<UUID> answering = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    boolean answering(UUID id) { return answering.contains(id); }
 
     private void clicked(Player p, MenuDef menu, int slot) {
         if (!p.isOnline()) return;
@@ -260,6 +279,10 @@ final class BedrockMenus {
         }
         openDropdown.remove(p.getUniqueId());
         MenuDef.Element e = menu.bySlot(slot);
+        if (e != null && e.type == MenuDef.Type.MAP && plugin.hudMap().toSpot(p, e, slot - e.bedrockSlot)) {
+            plugin.hudMap().whenReady(p, menu, () -> { if (p.isOnline()) plugin.open(p, menu, false); });
+            return;
+        }
         if (e != null && e.type == MenuDef.Type.INPUT) {
             // the same page with real text fields; the next page is a list of buttons again
             if (menu.bedrockFill && e.bedrockInline) {
@@ -285,12 +308,20 @@ final class BedrockMenus {
             reopen(p, menu);
             return;
         }
-        Actions.After after = Actions.run(plugin, p, menu, e, true);
+        Actions.After after;
+        answering.add(p.getUniqueId());
+        try {
+            after = Actions.run(plugin, p, menu, e, true);
+        } finally {
+            answering.remove(p.getUniqueId());
+        }
         if (after == Actions.After.CLOSE) {
             plugin.fireCloseEvent(p, menu.id, MenuCloseEvent.Reason.BUTTON_CLOSE, true);
             plugin.clearBedrockSession(p.getUniqueId());
         } else if (after == Actions.After.STAY) {
-            // a form closes on every click: show the same page again unless the button closes it or opens another
+            // a form closes on every click: show the same page again unless the button closes it or opens another.
+            // A map on it stays where it was
+            plugin.hudMap().keepViews(p);
             reopen(p, menu);
         }
     }
@@ -398,7 +429,7 @@ final class BedrockMenus {
             if (!plugin.fireOpenEvent(p, menu, true)) return;
             boolean again = menu.bedrockSmooth && plugin.bedrockMenuOpen(p.getUniqueId());
             plugin.setBedrockMenu(p.getUniqueId(), menu.id);
-            plugin.hudMap().openedMenu(p);
+            plugin.hudMap().openedMenu(p, menu);
             long sent = System.currentTimeMillis();
             bm.note(p, "open " + menu.id + (typing ? " (typing)" : "") + (again ? " after another page" : ""));
             Runnable closed = () -> Sched.entity(plugin, p, () -> {
@@ -412,7 +443,7 @@ final class BedrockMenus {
             if (typing) form = fillForm(bm, p, menu, again, closed);
             else {
                 org.geysermc.cumulus.form.SimpleForm.Builder b = org.geysermc.cumulus.form.SimpleForm.builder()
-                        .title(menu.bedrockTitle)
+                        .title(bm.pageTitle(p, menu))
                         .content(bm.smoothText(p, menu, again));
                 addMenuSlotButtons(bm, b, p, menu);
                 b.validResultHandler(res -> {
@@ -527,12 +558,28 @@ final class BedrockMenus {
                 }
                 if (e.bedrockSlot < 0 || e.bedrockSlot >= slots.length) continue;
                 if (!ConditionEval.all(plugin, p, e.visibility)) {
-                    slots[e.bedrockSlot] = String.format("kzh%02d|", e.bedrockSlot);
+                    // the rows of a map have no switch of their own: hidden, they are empty
+                    int rows = e.type == MenuDef.Type.MAP && e.mapCols > 0 ? 1 + e.mapRows + e.mapFarRows : 0;
+                    for (int i = e.bedrockSlot; i < Math.min(slots.length, e.bedrockSlot + e.bedrockParts); i++) slots[i] = String.format(i > e.bedrockSlot && i < e.bedrockSlot + rows ? "kzs%02d|" : "kzh%02d|", i);
+                    continue;
+                }
+                if (e.type == MenuDef.Type.MAP && e.mapCols > 0) {
+                    String[] rows = plugin.hudMap().rows(p, e);
+                    for (int i = 0; i < rows.length && e.bedrockSlot + i < slots.length; i++) slots[e.bedrockSlot + i] = String.format(rows[i] == null ? "kzh%02d|" : "kzs%02d|", e.bedrockSlot + i) + (rows[i] == null ? "" : rows[i]);
                     continue;
                 }
                 if (e.type == MenuDef.Type.MAP) {
                     slots[e.bedrockSlot] = String.format("kzs%02d|", e.bedrockSlot)
                             + ("world".equalsIgnoreCase(e.mapMode) ? plugin.hudMap().worldSnapshot(p, e) : plugin.hudMap().snapshot(p, e));
+                    continue;
+                }
+                if (e.type == MenuDef.Type.TILES) {
+                    String[] parts = TilesData.bedrock(plugin.resolveText(p, e.tilesSource), e);
+                    for (int i = 0; i < parts.length && e.bedrockSlot + i < slots.length; i++) slots[e.bedrockSlot + i] = String.format("kzs%02d|", e.bedrockSlot + i) + parts[i];
+                    continue;
+                }
+                if (e.type == MenuDef.Type.CHART) {
+                    slots[e.bedrockSlot] = String.format("kzs%02d|", e.bedrockSlot) + ChartData.bedrock(plugin.resolveText(p, e.chartSource), e.chartColumns);
                     continue;
                 }
                 if (e.type == MenuDef.Type.ITEM) {

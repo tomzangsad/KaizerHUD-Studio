@@ -319,6 +319,7 @@ elements:
     content-h: 318
     step-px: 40
     bg-color: "#0e131f"
+    bg-alpha: 0
     border-color: "#3a8ee6"
     show-scrollbar: true
   - id: "i4vuurlnu3"

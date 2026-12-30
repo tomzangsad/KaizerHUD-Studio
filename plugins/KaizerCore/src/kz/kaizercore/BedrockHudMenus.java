@@ -100,6 +100,9 @@ final class BedrockHudMenus implements Listener {
     private final KaizerCorePlugin plugin;
     private final Map<UUID, Session> sessions = new ConcurrentHashMap<>();
     private volatile boolean tinyTextSupported = true;
+    /** A page of gs_steady.js: the first bar names the page, the others hold what its form buttons would say */
+    private static final String WIRE_PAGE = "KZHP", WIRE_SLOT = "KZHS";
+    private static final HitTarget NOTHING = new HitTarget("none", null, "", "", 0, 0, 0, 0, "", false);
 
     BedrockHudMenus(KaizerCorePlugin plugin) {
         this.plugin = plugin;
@@ -160,6 +163,7 @@ final class BedrockHudMenus implements Listener {
     /** True if this menu page can be rendered via Bedrock Dynamic HUD. */
     boolean supports(MenuDef menu) {
         if (menu == null) return false;
+        if (!menu.bedrockSteady.isEmpty()) return menu.bedrockSlots < MAX_HUD_SLOTS && plugin.bedrock() != null && plugin.bedrock().canSendForms();
         if (!"mouse".equalsIgnoreCase(menu.javaMode) && !menu.bedrockDynamic && !hasFanGroup(menu)) return false;
         if (plugin.bedrock() == null || !plugin.bedrock().canSendForms()) return false;
         boolean hasSheet = menu.bedrockSheet != null && !menu.bedrockSheet.isEmpty();
@@ -167,7 +171,7 @@ final class BedrockHudMenus implements Listener {
         int estLayers = (hasSheet ? 1 : 0) + (hasSolidBackdrop ? 1 : 0);
         int conditionalCount = 0;
         for (MenuDef.Element e : menu.elements) {
-            if (e.type == MenuDef.Type.MAP || e.type == MenuDef.Type.ROULETTE || e.type == MenuDef.Type.SCROLL_AREA) {
+            if (e.type == MenuDef.Type.MAP || e.type == MenuDef.Type.CHART || e.type == MenuDef.Type.TILES || e.type == MenuDef.Type.ROULETTE || e.type == MenuDef.Type.SCROLL_AREA) {
                 return false;
             }
             if (hasSheet && e.bedrockBaked) continue;
@@ -215,7 +219,7 @@ final class BedrockHudMenus implements Listener {
         if (!plugin.fireOpenEvent(p, menu, true)) return;
 
         plugin.setBedrockMenu(p.getUniqueId(), menu.id);
-        plugin.hudMap().openedMenu(p);
+        plugin.hudMap().openedMenu(p, null);
         if (plugin.channel() != null) plugin.channel().setMenuHidden(p, true);
         if (plugin.auctions() != null) plugin.auctions().invalidatePlayer(p.getUniqueId());
 
@@ -796,9 +800,39 @@ final class BedrockHudMenus implements Listener {
         return offsets;
     }
 
+    /**
+     * A page of gs_steady.js. Every button and live text keeps its own bar, so a press changes only the names that differ,
+     * and the form gets the same markers without the words: a button that is hidden cannot be pressed.
+     */
+    private void renderPage(Player p, Session s, MenuDef menu) {
+        String[] texts = new String[Math.max(0, menu.bedrockSlots)], pictures = new String[texts.length];
+        plugin.bedrock().slotTexts(p, menu, texts, pictures);
+        List<String> frames = new ArrayList<>(texts.length + 1), buttons = new ArrayList<>(texts.length);
+        List<HitTarget> targets = new ArrayList<>(texts.length);
+        frames.add(WIRE_PAGE + menu.bedrockSteady);
+        for (int i = 0; i < texts.length; i++) {
+            MenuDef.Element e = menu.bySlot(i);
+            boolean shown = e != null && texts[i].startsWith("kzs"), picture = e != null && e.type == MenuDef.Type.ITEM;
+            String path = pictures[i] == null ? "" : pictures[i];
+            // Geyser doubles a percent sign in a bar's name: the wide one looks the same and stays single
+            frames.add(!shown || picture && path.isBlank() ? WIRE_HIDDEN : WIRE_SLOT + (picture ? texts[i] + path : texts[i].replace('%', '\uFF05')));
+            boolean button = shown && e.type == MenuDef.Type.BUTTON;
+            buttons.add(button ? texts[i].substring(0, texts[i].indexOf('|') + 1) : String.format("kzh%02d|", i));
+            targets.add(button ? new HitTarget("btn", e, "", "", 0, 0, 0, 0, "", false) : NOTHING);
+        }
+        applyFrames(p, s, frames);
+        s.targets = List.copyOf(targets);
+        s.encodedButtons = List.copyOf(buttons);
+    }
+
     private void renderMenu(Player p, Session s, boolean sendForm) {
         MenuDef menu = s.menu;
         if (menu == null) return;
+        if (!menu.bedrockSteady.isEmpty()) {
+            renderPage(p, s, menu);
+            if (sendForm) sendMenuClickForm(p, s);
+            return;
+        }
         double k = scaleOf(menu);
         double ox = -(menu.width * k) / 2.0;
         // Shift slightly upward on Bedrock so bottom action buttons stay clear of mobile touch hotbars
@@ -1059,7 +1093,8 @@ final class BedrockHudMenus implements Listener {
         s.lastActivityAtMs = nowMs;
         s.awaitingForm = true;
         List<String> buttons = s.encodedButtons;
-        Object form = Forms.build(FORM_PREFIX + menu.id, buttons,
+        boolean steady = !menu.bedrockSteady.isEmpty();
+        Object form = Forms.build(steady ? menu.bedrockTouchTitle : FORM_PREFIX + menu.id, buttons,
                 id -> {
                     s.awaitingForm = false;
                     s.formRetries = 0;
@@ -1072,9 +1107,10 @@ final class BedrockHudMenus implements Listener {
                     long elapsed = System.currentTimeMillis() - s.lastFormSentAtMs;
                     // Bedrock rejects forms with USER_BUSY inside ~250ms when the previous screen is still popping;
                     // auto-retry up to 2 times with 250ms backoff instead of dropping or stranding the HUD.
-                    if (elapsed < 250L && s.formRetries < 2) {
+                    // A steady page is pressed again and again: it asks sooner and more often
+                    if (elapsed < 250L && s.formRetries < (steady ? 5 : 2)) {
                         s.formRetries++;
-                        scheduleClickForm(p, s, 5);
+                        scheduleClickForm(p, s, steady ? 2 : 5);
                         return;
                     }
                     close(p);
@@ -1103,7 +1139,7 @@ final class BedrockHudMenus implements Listener {
         if (expectedGen >= 0 && s.clickGen.get() != expectedGen) return;
         try {
             List<HitTarget> curTargets = s.targets;
-            if (id < 0 || id >= curTargets.size()) {
+            if (id < 0 || id >= curTargets.size() || curTargets.get(id) == NOTHING) {
                 renderMenu(p, s, false);
                 scheduleClickForm(p, s, 2);
                 return;
@@ -1178,7 +1214,7 @@ final class BedrockHudMenus implements Listener {
                     plugin.clearBedrockSession(p.getUniqueId());
                 } else if (after == Actions.After.STAY) {
                     renderMenu(p, s, false);
-                    scheduleClickForm(p, s, 2);
+                    scheduleClickForm(p, s, menu.bedrockSteady.isEmpty() ? 2 : 1);
                     if (hasMenuClosingOrNavAction(el)) {
                         Sched.entityLater(plugin, p, 4, () -> {
                             if (p.isOnline() && sessions.get(p.getUniqueId()) == s && s.menu == menu && !s.pausedForInput) {

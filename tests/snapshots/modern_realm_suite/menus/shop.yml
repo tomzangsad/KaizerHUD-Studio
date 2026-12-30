@@ -938,7 +938,7 @@ elements:
     hover-sound: ""
     bedrock-slot: 22
     actions:
-      - "prevPage"
+      - "prev"
       - "sound:minecraft:ui.button.click"
     tooltip: "Previous Page (Hub)"
   - id: "b1237599d"
@@ -961,6 +961,6 @@ elements:
     hover-sound: ""
     bedrock-slot: 23
     actions:
-      - "nextPage"
+      - "next"
       - "sound:minecraft:ui.button.click"
     tooltip: "Next Page (Skill Tree)"

@@ -195,7 +195,7 @@ public final class KaizerConverterPlugin extends JavaPlugin {
                     hashCache.clear();
                     msg(sender, "[KaizerConverter] " + res.message(), NamedTextColor.GREEN);
                     if (res.restartRecommended()) {
-                        msg(sender, "[KaizerConverter] Restart server/Geyser once so Bedrock clients load the restored .mcpack!", NamedTextColor.GOLD);
+                        msg(sender, restartHint("restored"), NamedTextColor.GOLD);
                     }
                 }
             } finally {
@@ -552,7 +552,7 @@ public final class KaizerConverterPlugin extends JavaPlugin {
                     msg(sender, SUPPORT, NamedTextColor.GOLD);
                 }
                 if (restartNeeded) {
-                    msg(sender, "[KaizerConverter] Restart server/Geyser once so Bedrock clients load the updated .mcpack!", NamedTextColor.GOLD);
+                    msg(sender, restartHint("updated"), NamedTextColor.GOLD);
                 }
             } catch (Throwable t) {
                 report.abort(t);
@@ -564,6 +564,14 @@ public final class KaizerConverterPlugin extends JavaPlugin {
                 busy.set(false);
             }
         });
+    }
+
+    /** With Geyser on a proxy both have to restart, and one of the two is easily forgotten. */
+    private String restartHint(String what) {
+        return delivery.isStandaloneGeyserLoaded()
+                ? "[KaizerConverter] Restart the server once (not /reload) so Bedrock players get the " + what + " pack and models."
+                : "[KaizerConverter] Geyser is on the proxy: restart the proxy AND this server once (not /reload) so Bedrock"
+                        + " players get the " + what + " pack and models. Join once first, so the pack reaches the proxy.";
     }
 
     private static final String SUPPORT = "[KaizerConverter] Need help? /kconvert support makes one .zip you can send.";

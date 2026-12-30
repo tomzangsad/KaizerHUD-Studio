@@ -331,6 +331,13 @@ body.no-native .tb-controls { display: none; }
     color: var(--ink-faint);
 }
 .menu-pop > button.checked span::before { content: "✓  "; }
+/* right-click menu and the drag box of lists (js/context_menu.js) */
+.kz-ctx { display: block; position: fixed; top: 0; left: 0; min-width: 210px; max-height: calc(100vh - 12px); overflow-y: auto; z-index: 9000; }
+.kz-ctx > hr { height: 1px; margin: 4px 6px; border: 0; background: #404040; }
+.kz-ctx > button:disabled { opacity: .4; pointer-events: none; }
+.kz-ctx > button.danger { color: #ff9a92; }
+.kz-ctx > button:focus-visible { outline: none; background: var(--blue); color: #fff; }
+.kz-marquee { position: fixed; z-index: 8000; border: 1px solid var(--blue); background: rgba(58, 142, 230, .15); pointer-events: none; }
 .menu-sep { height: 1px; margin: 4px 6px; background: #404040; }
 
 /* ───────────── options bar ───────────── */
@@ -1973,3 +1980,10 @@ body[data-doc-view="split"] .code-tree { width: 180px; }
 .hud-live-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--ink-faint); }
 .hud-live-dot.on { background: var(--ok, #3fb950); }
 #btn-live-hud.busy { opacity: .6; pointer-events: none; }
+
+/* Export window: which open tabs (js/export_tabs.js) */
+.kz-xt-list { display: flex; flex-direction: column; gap: 4px; max-height: 190px; overflow-y: auto; }
+.kz-xt-list input { flex: none; }
+.kz-xt-list span { min-width: 0; overflow-wrap: anywhere; }
+.kz-xt-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-top: 4px; }
+.kz-xt-bar span { flex: 1 1 180px; margin: 0; }

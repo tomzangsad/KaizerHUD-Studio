@@ -15,7 +15,7 @@
     'use strict';
     const GS = window.GS = window.GS || {};
 
-    const on = (p) => !!(p && p.settings && p.settings.bedrockSmooth);
+    const on = (p) => !!(p && p.settings && (p.settings.bedrockSmooth || p.settings.bedrockSteadyAll));   // pages that stay are built on it
     const WHITE = { type: 'image', texture: 'textures/ui/white_background', keep_ratio: false };
     const TL = { anchor_from: 'top_left', anchor_to: 'top_left' };
 
@@ -229,6 +229,27 @@
             }
         }
         return { type: 'panel', ...TL, offset: [a.x, a.y], size: [a.w, a.h], layer: a.layer, controls: out };
+    }
+
+    /**
+     * A list that is only there under a condition: its bar and its plate go with it (what lies in it has its own).
+     * at: from slide(), shown: the bindings that say whether form button `slot` is on the page, the last one as '#on'.
+     * Read the way the list reads its slider: a panel beside it knows, the list asks that panel.
+     */
+    function onlyWhen(at, slug, slot, shown) {
+        const box = `when_${slug}`, gate = `gate_${slug}`, FULL = ['100%', '100%'];
+        return Object.assign({}, at, { controls: [
+            { [box]: {
+                type: 'stack_panel', collection_name: 'form_buttons', ...TL, size: ['1px', '1px'],
+                bindings: [{ binding_type: 'view', source_control_name: gate, source_property_name: '#on', target_property_name: '#on' }],
+                controls: [{ [gate]: { type: 'panel', size: FULL, collection_index: slot, property_bag: { '#on': false }, bindings: shown } }]
+            } },
+            { [`all_${slug}`]: {
+                type: 'panel', ...TL, size: FULL, visible: false,
+                bindings: [{ binding_type: 'view', source_control_name: box, resolve_sibling_scope: true, source_property_name: '#on', target_property_name: '#visible' }],
+                controls: at.controls
+            } }
+        ] });
     }
 
     /** What is seen of the content: the area without its bar */
@@ -498,5 +519,5 @@
         return out;
     }
 
-    GS.Smooth = { on, typed, fills, field, mainButton, toFill, keepReading, fillRouter, lazyPage, numbered, slide, windowOf, placesOf, barOf, dropdown, slotOf, HEAD, STEP };
+    GS.Smooth = { onlyWhen, on, typed, fills, field, mainButton, toFill, keepReading, fillRouter, lazyPage, numbered, slide, windowOf, placesOf, barOf, dropdown, slotOf, HEAD, STEP };
 })();

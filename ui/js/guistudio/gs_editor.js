@@ -73,6 +73,31 @@
         }
         return out + (runOpen ? '</span>' : '');
     }
+    /**
+     * Texts on the canvas: capitals stand in the middle of their box and Thai on the same base line. How high a font
+     * sits in its line is not the same in every system (and the Thai font is another one), so it is measured.
+     */
+    function alignFonts() {
+        const ctx = document.createElement('canvas').getContext('2d'), PX = 200;
+        // em from the middle of a line of the font to the lower edge of the letter
+        const bottom = (font, letter) => {
+            ctx.font = PX + 'px ' + font;
+            const m = ctx.measureText(letter), v = ((m.fontBoundingBoxAscent - m.fontBoundingBoxDescent) / 2 + m.actualBoundingBoxDescent) / PX;
+            return Number.isFinite(v) && Math.abs(v) < 2 ? v : null;
+        };
+        const latin = bottom('Minecraftia', 'H'), big = bottom('KzTen', 'H'), thai = bottom('"Leelawadee UI", Tahoma, "Noto Sans Thai", sans-serif', '\u0E1A');
+        if (latin == null || big == null || thai == null) return;
+        const set = (name, em) => document.documentElement.style.setProperty(name, em.toFixed(3) + 'em');
+        // pictures with text (export, controls) draw on a "middle" base line and move the letters down by this many em
+        ctx.font = PX + 'px Minecraftia'; ctx.textBaseline = 'middle';
+        GS.letterDrop = 0.4385 - ctx.measureText('H').actualBoundingBoxDescent / PX;
+        set('--gs-letters', 0.3125 - latin);
+        set('--gs-letters-big', 0.385 - big);
+        set('--gs-th', latin - thai);
+        set('--gs-th-big', big - thai);
+    }
+    if (document.fonts && document.fonts.load) Promise.all([document.fonts.load('20px Minecraftia', 'H'), document.fonts.load('20px KzTen', 'H')]).then(alignFonts).catch(() => { });
+
     /* Placeholders shown with example values on the canvas */
     /** Is this id a ModelEngine / BetterModel 3D model (not an item)? */
     function isModelId(id) {
@@ -313,6 +338,7 @@
                     }
                 });
             });
+            Object.entries((this.project && this.project.samples) || {}).forEach(([k, v]) => { if (!(k in vars)) vars[k] = String(v); });
             Object.entries(this.previewVars || {}).forEach(([k, v]) => { vars[k] = String(v); });
             if (varsOverride) Object.entries(varsOverride).forEach(([k, v]) => { vars[k] = String(v); });
             const fmtNum = (n) => Number.isInteger(n) ? String(n) : String(Math.round(n * 100) / 100);
@@ -389,14 +415,15 @@
 
         /** call BEFORE changing the project */
         checkpoint() { this.history.push(this.project); },
-        changed() {
+        /** @param {boolean} [keepProps] the user is typing in the properties: they stay as they are */
+        changed(keepProps) {
             if (this.project) {
                 M.syncComponents(this.project, this.menu());
                 this.project.menus.forEach(m => M.pruneGroups(m));
                 this.redrawPanels();
             }
             if (this.onChange) this.onChange();
-            this.renderAll();
+            this.renderAll(keepProps === true);
         },
 
         undo() { if (this.history.undo(this.project)) { this.fixSelection(); this.changed(); } },
@@ -409,11 +436,11 @@
 
         /* ───────────── rendering ───────────── */
 
-        renderAll() {
+        renderAll(keepProps) {
             this.renderPages();
             this.renderCanvas();
             this.renderLayers();
-            this.renderProps();
+            if (!keepProps) this.renderProps();
             this.renderStatus();
             const ns = $('#gs-namespace');
             if (ns && document.activeElement !== ns) ns.value = this.project.namespace;
@@ -916,6 +943,8 @@
                 }
                 if (e.type === 'roulette') this.renderRoulette(d, e);
                 if (e.type === 'map') this.renderMap(d, e);
+                if (e.type === 'chart') this.renderChart(d, e);
+                if (e.type === 'tiles') this.renderPiece(d, e);
                 if (e.type === 'scroll_area') {
                     d.style.background = e.bgColor || '#0e131f';
                     d.style.borderColor = e.borderColor || '#3a8ee6';
@@ -967,7 +996,7 @@
                     d.appendChild(lab);
                 }
                 if (e.type === 'item') {
-                    const resolvedItem = this.resolvePreviewVars(e.item);
+                    const resolvedItem = (this.project.samples || {})[e.item] || this.resolvePreviewVars(e.item);
                     const url = GS.Items && GS.Items.url(resolvedItem);
                     const isCustom = GS.CustomAssets && GS.CustomAssets.isCustomId(resolvedItem);
                     const assetMeta = isCustom ? GS.CustomAssets.findItem(resolvedItem) : null;
@@ -1427,7 +1456,7 @@
         renderLayers() {
             const m = this.menu();
             const ul = $('#gs-layer-list');
-            const icon = { image: '#g-image', button: '#g-button', text: '#g-text', player_head: '#g-head', player_model: '#g-model', item: '#g-item', custom_model: '#g-cmodel', input: '#g-input', control: '#g-sliders', roulette: '#g-roulette', scroll_area: '#g-scroll' };
+            const icon = { image: '#g-image', button: '#g-button', text: '#g-text', player_head: '#g-head', player_model: '#g-model', item: '#g-item', custom_model: '#g-cmodel', input: '#g-input', control: '#g-sliders', roulette: '#g-roulette', scroll_area: '#g-scroll', chart: '#g-chart' };
             const row = (e, inGroup) => {
                 const offWhy = GS.Mouse ? GS.Mouse.elementOff(e, m) : '';
                 return `
@@ -1500,7 +1529,8 @@
         mapPanel(e) {
             const big = e.mapMode === 'world';
             const bpc = M.int(e.mapBlocksPerCell, 2);
-            const view = big ? 24 : 32;   // Bedrock squares across (the most it draws without freezing)
+            const rows = GS.WorldMap.on(this.project, this.menu(), e), sharp = GS.WorldMap.detail(e);
+            const view = rows ? GS.WorldMap.grid(e, true).rows : big ? 24 : 32;   // Bedrock squares across
             const tiles = M.clamp(M.int(e.mapJavaTiles, 1), 1, 4);
             const point = e.mapCenter === 'point';
             const world = String(e.mapWorld || '');
@@ -1517,6 +1547,11 @@
                     <button type="button" class="gs-map-kind ${big ? '' : 'on'}" data-map-kind="area"><b>Small map</b><span>the area around the player</span></button>
                     <button type="button" class="gs-map-kind ${big ? 'on' : ''}" data-map-kind="world"><b>World map</b><span>players move it · homes · worlds</span></button>
                   </div>`;
+            if (big) {
+                const press = e.mapMove === 'buttons';
+                h += this.field('Players move it by', 'mapMove', press ? 'buttons' : 'drag', { type: 'select', wide: true, options: [['drag', 'Dragging — mouse or finger'], ['buttons', 'Buttons — up, down, left, right']] });
+                h += say(press ? 'Arrow buttons are put on the map. Dragging is off on Java and Bedrock.' : 'Arrow buttons (<code>map:up</code> …) work too, if the page has them.');
+            }
             // 2. how far
             h += sub('2. How far it shows');
             h += this.field('Distance', 'mapBlocksPerCell', bpc, { type: 'select', wide: true, options: near.map(([n, t]) => {
@@ -1541,15 +1576,26 @@
             // 5. sharpness
             h += sub('5. Sharpness');
             h += this.field('Java', 'mapJavaTiles', tiles, { type: 'select', wide: true, options: [[1, 'Normal — 64 dots'], [2, 'Sharp — 128 dots'], [3, 'Very sharp — 192 dots'], [4, 'Full-screen — 256 dots (fills wide boxes)']] });
-            h += say(`Bedrock: ${view} × ${view} squares — the most it can draw without the form freezing. To see further on Bedrock, pick a longer Distance (or add zoom buttons: map:out).`);
+            if (big) h += this.field('Bedrock', 'mapBedrock', sharp, { type: 'select', wide: true, options: [[64, 'Smaller — light for old phones'], [96, 'Normal'], [128, 'Larger — more land, more data'], [0, 'Older map — 24 squares with bars']] });
+            h += say(rows ? `Bedrock: one sheet of land around the player. Zoomed out it is all on the screen, zoomed in (map:in) ${e.mapMove === 'buttons' ? 'the arrow buttons move it' : 'players drag it on their own device'}. Walking on brings new land.`
+                : big && sharp && !this.project.settings.bedrockSmooth ? 'Bedrock: this page still shows the older map (24 squares with bars). The sharp map that is dragged needs Smooth pages. <button type="button" class="ghost-btn small" data-map-smooth="1">Turn on Smooth pages</button>'
+                : big && sharp ? 'Bedrock: a page with a typing box in it, a roulette or Real mouse shows the older map (24 squares with bars). Give the map a page of its own to have it dragged.'
+                    : `Bedrock: ${view} × ${view} squares. To see further, pick a longer Distance (or add zoom buttons: map:out).`);
+            if (big) {
+                h += sub('Put on the map');
+                h += `<div class="gs-row-actions gs-map-parts">${[['zoom', 'Zoom'], ['arrows', 'Arrows'], ['homes', 'Homes list'], ['pins', 'Pins on / off'], ['names', 'Names on / off'], ['world', 'World name'], ['place', 'X and Z'], ['scale', 'Scale']].map(([k, t]) => `<button type="button" class="ghost-btn small" data-map-part="${k}"><span>${t}</span></button>`).join('')}</div>`;
+                const full = GS.Fit.landOf(this.menu(), this.project) === e && this.menu().bedrockFit && this.menu().fullscreen;
+                if (!full) h += `<div class="gs-row-actions"><button type="button" class="ghost-btn small" data-map-part="fill"><span>Fill the whole screen</span></button></div>`;
+                else h += say('This map fills the whole screen.');
+            }
             // how players use it
             h += sub('How players use it');
             h += `<div class="gs-map-use">${big
-                ? `<div><b>Java</b> click the map to grab it → move the mouse to drag → click to let go (a click without moving = back to you) · scroll = zoom</div>
-                   <div><b>Bedrock</b> the bars under and right of the map move the view</div>
+                ? `<div><b>Java</b> ${e.mapMove === 'buttons' ? 'the arrow buttons move it' : 'click the map to grab it → move the mouse to drag → click to let go (a click without moving = back to you)'} · scroll = zoom</div>
+                   <div><b>Bedrock</b> ${rows ? (e.mapMove === 'buttons' ? 'the arrow buttons move it' : 'zoom in, then drag the map with a finger or the mouse') + ' · zoom with buttons (<code>map:in</code>, <code>map:out</code>)' : 'the bars under and right of the map move the view'}</div>
                    <div><b>Homes</b> show as orange pins · list them with <code>{home_1}</code> … and <code>player:home {home_1}</code></div>`
                 : `<div><b>Java &amp; Bedrock</b> shows the land around the player when the page opens (a button that reopens the page refreshes it)</div>`}
-                   <div class="gs-hint">Only places someone has walked past show. Needs KaizerCore on Paper.</div></div>`;
+                   <div class="gs-hint">Places show once someone has been near them or they were generated (Chunky). For a world generated earlier: /kcore minimap scan. Needs KaizerCore on Paper.</div></div>`;
             return h + '</div>';
         },
 
@@ -1793,27 +1839,53 @@
         },
 
         /** Map element on the canvas: a made-up map in the element's shape (the server draws the real one) */
+        /** the chart with example values; in Preview the numbers written in Values, if there are any */
+        renderChart(d, e) {
+            const cv = document.createElement('canvas'), k = 2, own = GS.Chart.numbers(e.chartSource);
+            cv.width = Math.max(1, Math.round(e.w * k)); cv.height = Math.max(1, Math.round(e.h * k));
+            GS.Chart.draw(cv.getContext('2d'), e, 0, 0, cv.width, cv.height, own.length > 1 ? own : null);
+            cv.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none;';
+            d.appendChild(cv);
+        },
+
+        /** an add-on piece with its example, or with codes written in Values */
+        renderPiece(d, e) {
+            const piece = GS.Tiles.pieceOf(this.project, e), k = 2;
+            if (!piece) { d.style.outline = '1px dashed #8a8f98'; return; }
+            const cv = document.createElement('canvas');
+            cv.width = Math.max(1, Math.round(e.w * k)); cv.height = Math.max(1, Math.round(e.h * k));
+            const g = cv.getContext('2d'), paint = () => { g.clearRect(0, 0, cv.width, cv.height); GS.Tiles.draw(g, piece, e.tilesSource, 0, 0, cv.width, cv.height); };
+            GS.Tiles.draw(g, piece, e.tilesSource, 0, 0, cv.width, cv.height, paint);
+            cv.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none;';
+            d.appendChild(cv);
+        },
+        piecePanel(e) {
+            const list = Object.values(this.project.pieces || {}), x = GS.Tiles.pieceOf(this.project, e);
+            return `<div class="gs-section"><div class="gs-sec-head">Add-on piece</div>
+                ${this.field('Piece', 'piece', e.piece, { type: 'select', options: (x ? [] : [['', 'None']]).concat(list.map(q => [q.id, q.name])) })}
+                ${this.field('Values', 'tilesSource', e.tilesSource, { wide: true, placeholder: x ? x.source : '' })}
+                <div class="gs-hint">The addon on your server fills this in. ${x ? `${x.columns} x ${x.rows} cells, ${Object.keys(x.pictures).length} pictures. ` : ''}The example of the piece is drawn here.</div></div>`;
+        },
+
+        chartPanel(e) {
+            return `<div class="gs-section"><div class="gs-sec-head">Chart (KaizerCore)</div>
+                ${this.field('Values', 'chartSource', e.chartSource, { wide: true, placeholder: '{market_chart}' })}
+                <div class="gs-hint">A placeholder that gives numbers, oldest first: <code>12;12.5;13</code>. Example values are drawn here.</div>
+                <div class="gs-grid2">${this.field('Columns', 'chartColumns', e.chartColumns, { type: 'number', min: 4, max: GS.Chart.MAX_COLUMNS, step: 1 })}${this.field('Style', 'chartStyle', e.chartStyle, { type: 'select', options: [['area', 'Filled line'], ['bars', 'Bars']] })}</div>
+                <div class="gs-grid2">${this.field('Rising', 'chartUp', e.chartUp, { type: 'color' })}${this.field('Falling', 'chartDown', e.chartDown, { type: 'color' })}</div>
+                <div class="gs-hint">The lowest value is at the bottom, the highest at the top. Java follows while the page is open; Bedrock shows the values of the moment it opened.</div></div>`;
+        },
+
         renderMap(d, e) {
-            if (!GS._mapPreview) {
-                const n = 32, cv = document.createElement('canvas');
-                cv.width = n; cv.height = n;
-                const g = cv.getContext('2d');
-                for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
-                    const lake = (x - 8) * (x - 8) + (y - 22) * (y - 22) < 30;
-                    const path = Math.abs(y - (x * 0.6 + 4)) < 1;
-                    const h = Math.abs((Math.sin(x * 12.9898 + y * 78.233) * 43758.5453) % 1);
-                    const sh = ((x + y) & 1) ? 0 : 12;
-                    g.fillStyle = lake ? `rgb(${52 + sh},${52 + sh},230)` : path ? 'rgb(160,130,90)' : h < 0.12 ? 'rgb(0,100,0)' : `rgb(${100 + sh},${150 + sh},44)`;
-                    g.fillRect(x, y, 1, 1);
-                }
-                GS._mapPreview = cv.toDataURL();
-            }
+            // as many squares as the map has in game, so it looks as fine as it will be
+            const bigMap = e.mapMode === 'world', rowsMap = GS.WorldMap.on(this.project, this.menu(), e);
+            const cells = bigMap ? (rowsMap ? GS.WorldMap.grid(e, true).rows / 2 : M.clamp(M.int(e.mapJavaTiles, 1), 1, 4) * 64) : 48, per = cells / Math.max(1, Math.min(e.w, e.h));
             const circle = e.mapShape === 'circle';
             const hex = (h, a) => { const c = String(h || '#000000').replace('#', ''); const v = (i) => parseInt(c.substr(i, 2), 16) || 0; return `rgba(${v(0)},${v(2)},${v(4)},${a})`; };
             const inner = document.createElement('div');
             inner.style.cssText = `position:absolute;inset:0;overflow:hidden;border-radius:${circle ? '50%' : '0'};background:${hex(e.mapBgColor, e.mapBgAlpha == null ? 0.45 : e.mapBgAlpha)};`;
             const img = document.createElement('img');
-            img.src = GS._mapPreview;
+            img.src = GS.WorldMap.example(Math.max(8, Math.min(400, Math.round(e.w * per))), Math.max(8, Math.min(400, Math.round(e.h * per)))).toDataURL();
             img.draggable = false;
             img.style.cssText = 'width:100%;height:100%;image-rendering:pixelated;display:block;';
             inner.appendChild(img);
@@ -1830,7 +1902,7 @@
                 inner.style.inset = '5.65%';
                 inner.style.boxShadow = `0 0 0 ${(0.0722 * e.w).toFixed(2)}px ${e.mapBorder !== false ? (e.mapBorderColor || '#d9d9d9') : (e.mapBgColor || '#000000')}`;
             } else if (e.mapBorder !== false) inner.style.boxShadow = `0 0 0 2px ${e.mapBorderColor || '#d9d9d9'}`;
-            if (e.mapMode === 'world') {
+            if (bigMap && !rowsMap) {
                 // as exported: map box, then a 2 px gap and the 7 px position bars (5 each) under and right of it
                 inner.style.inset = '0 9px 9px 0';
                 inner.style.borderRadius = '0';
@@ -1860,7 +1932,7 @@
             const offWhy = isMouse ? GS.Mouse.elementOff(e, m) : '';
             const hasAct = e.type === 'button' || e.type === 'input' || e.type === 'control';
             const tab = (!['general', 'actions', 'effects'].includes(this.propTab) || (this.propTab === 'actions' && !hasAct)) ? 'general' : this.propTab;
-            let h = `<div class="gs-prop-title"><svg><use href="${{ image: '#g-image', button: '#g-button', text: '#g-text', player_head: '#g-head', player_model: '#g-model', item: '#g-item', custom_model: '#g-cmodel', input: '#g-input', roulette: '#g-roulette', scroll_area: '#g-scroll', map: '#g-map' }[e.type]}"/></svg>${{ image: 'Image', button: 'Button', text: 'Text', player_head: 'Player Head', player_model: 'Player Model', item: 'Item', custom_model: '3D Model', input: 'Input Box', roulette: 'Crate Roulette', scroll_area: 'Scroll / Map Area', map: 'Map' }[e.type]}</div>`;
+            let h = `<div class="gs-prop-title"><svg><use href="${{ image: '#g-image', button: '#g-button', text: '#g-text', player_head: '#g-head', player_model: '#g-model', item: '#g-item', custom_model: '#g-cmodel', input: '#g-input', roulette: '#g-roulette', scroll_area: '#g-scroll', map: '#g-map', chart: '#g-chart', tiles: '#g-piece' }[e.type]}"/></svg>${{ image: 'Image', button: 'Button', text: 'Text', player_head: 'Player Head', player_model: 'Player Model', item: 'Item', custom_model: '3D Model', input: 'Input Box', roulette: 'Crate Roulette', scroll_area: 'Scroll / Map Area', map: 'Map', chart: 'Chart', tiles: 'Add-on piece' }[e.type]}</div>`;
             if (this.isPanel(e)) h = '<div class="gs-prop-title"><svg><use href="#g-panel"/></svg>Panel</div>';
             if (offWhy) h += `<div class="gs-mouse-warn"><b>Not shown in Real mouse (Java)</b><span>${esc(offWhy)} It stays on Bedrock.</span></div>`;
             h += `<div class="gs-prop-tabs">
@@ -1875,6 +1947,7 @@
                 h += `<div class="gs-grid4">${this.field('X', 'x', e.x, { type: 'number' })}${this.field('Y', 'y', e.y, { type: 'number' })}${this.field('W', 'w', e.w, { type: 'number', min: 1 })}${this.field('H', 'h', e.h, { type: 'number', min: 1 })}</div>`;
                 h += `<div class="gs-grid3">${this.field('Rotation (°)', 'rotation', e.rotation || 0, { type: 'number', step: 1, min: -180, max: 180 })}${this.field('Opacity', 'opacity', e.opacity == null ? 1 : e.opacity, { type: 'number', step: 0.05, min: 0, max: 1 })}${this.field('Parent ID', 'parent', e.parent || '', { placeholder: 'card_id' })}</div>`;
                 h += this.field('Lock on canvas (prevent accidental drag)', 'locked', !!e.locked, { type: 'checkbox' });
+                if (e.type === 'button') h += this.field('Card fan', 'fanGroup', e.fanGroup || '', { wide: true, placeholder: 'e.g. cards', hint: 'Buttons with the same name here spread out like a hand of cards on Java. What lies on a card gets the card as its Parent ID.' });
                 h += `</div>`;
                 if (e.type === 'image' || e.type === 'button') h += this.panelPropsHtml(e);
                 if (e.type === 'button') {
@@ -1941,6 +2014,8 @@
                           <div class="gs-grid2">${this.field('Spin (Java)', 'spin', !!e.spin, { type: 'checkbox' })}${e.spin ? this.field('Spin (° / s)', 'spinSpeed', e.spinSpeed || 45, { type: 'number', step: 5, min: 1 }) : '<div></div>'}</div></div>`;
                 }
                 if (e.type === 'map') h += this.mapPanel(e);
+                if (e.type === 'chart') h += this.chartPanel(e);
+            if (e.type === 'tiles') h += this.piecePanel(e);
                 if (e.type === 'input') {
                     h += `<div class="gs-section"><div class="gs-sec-head">Interactive Input (Java + Bedrock)</div>
                           <div class="gs-grid2">${this.field('Variable name', 'varName', e.varName || 'qty', { placeholder: 'qty' })}${this.field('Input type', 'inputType', e.inputType || 'number', { type: 'select', options: [['number', 'Number'], ['slider', 'Slider'], ['text', 'Text'], ['password', 'Password']] })}</div>
@@ -2019,9 +2094,10 @@
                 if (e.type === 'scroll_area') {
                     const off = this.scrollOffset(e.id);
                     h += `<div class="gs-section"><div class="gs-sec-head">Scrollable / 2D Map Viewport</div>
-                          ${this.field('Scroll Mode', 'scrollMode', e.scrollMode || 'pan2d', { type: 'select', options: [['pan2d', '2D Panning Map / Skill Tree (drag or arrows)'], ['vertical', 'Vertical Scroll List (mouse wheel / swipe)'], ['horizontal', 'Horizontal Scroll Strip']] })}
+                          ${this.field('Scroll Mode', 'scrollMode', e.scrollMode || 'pan2d', { type: 'select', options: [['pan2d', 'Drag every way — own map, skill tree'], ['vertical', 'Slide up and down — list'], ['horizontal', 'Slide left and right — strip']] })}
                           <div class="gs-grid3">${this.field('Content W', 'contentW', e.contentW || Math.max(e.w, 720), { type: 'number', min: e.w })}${this.field('Content H', 'contentH', e.contentH || Math.max(e.h, 480), { type: 'number', min: e.h })}${this.field('Wheel Step', 'stepPx', e.stepPx || 28, { type: 'number', min: 4, max: 200 })}</div>
                           <div class="gs-grid2">${this.field('Background', 'bgColor', e.bgColor || '#0e131f', { type: 'color' })}${this.field('Border', 'borderColor', e.borderColor || '#3a8ee6', { type: 'color' })}</div>
+                          ${this.field('Background opacity (0 = none)', 'bgAlpha', e.bgAlpha == null ? 0.85 : e.bgAlpha, { type: 'number', step: 0.05, min: 0, max: 1 })}
                           ${this.field('Show Scrollbar', 'showScrollbar', e.showScrollbar !== false, { type: 'checkbox' })}
                           ${e.scrollMode === 'pan2d' ? `<div class="gs-hint">${this.project.settings.bedrockSmooth ? 'Bedrock: players pull the content with a finger or the mouse, starting beside the buttons. No bar.' : 'Bedrock: turn on <b>Smooth pages</b> in Cursor &amp; in-game settings to pull the content with a finger.'}</div>` : e.showScrollbar !== false ? `<div class="gs-grid3">${this.field('Bar', 'barTrack', e.barTrack || '#5b5b63', { type: 'color' })}${this.field('Handle', 'barHandle', e.barHandle || '#3fae5a', { type: 'color' })}${this.field('Bar size', 'barSize', e.barSize || 12, { type: 'number', min: 6, max: 40 })}</div>
                           <div class="gs-grid2">${this.field('Bar picture', 'barTrackImage', e.barTrackImage || '', { type: 'select', options: this.pictureOptions() })}${this.field('Handle picture', 'barHandleImage', e.barHandleImage || '', { type: 'select', options: this.pictureOptions() })}</div>
@@ -2216,6 +2292,8 @@
                   ${this.field('Dim the screen on Bedrock too', 'menu.bedrockBackdrop', !!m.bedrockBackdrop, { type: 'checkbox' })}
                   ${this.field('Fill the screen edge to edge (this page only)', 'menu.bedrockFit', !!m.bedrockFit, { type: 'checkbox' })}
                   ${m.bedrockFit && GS.Fit.why(m, this.project) ? `<div class="gs-hint">On Bedrock this page keeps its size: ${esc(GS.Fit.why(m, this.project))}.</div>` : ''}
+                  ${this.field('Stay on the screen while buttons are pressed (Bedrock)', 'menu.bedrockSteady', !!m.bedrockSteady, { type: 'checkbox', off: isMouse ? 'Real mouse pages always stay.' : '' })}
+                  ${m.bedrockSteady && !isMouse ? `<div class="gs-hint">${GS.Export.steadyWhy(m, this.project) ? `Not possible on this page: ${esc(GS.Export.steadyWhy(m, this.project))}.` : 'For pages where players press again and again, like a shop. Live texts also update by themselves. The page has no opening animation on Bedrock.'}</div>` : ''}
                   ${!isMouse ? this.field('Keyboard bindings (one per line: key = action)', 'menu.keybinds', Object.entries(m.keybinds || {}).flatMap(([kb, arr]) => (Array.isArray(arr) ? arr : [arr]).map(v => kb + ' = ' + v)).join('\n'), { type: 'textarea', rows: 3, placeholder: 'a = prev\nd = next\nspace = close' }) : ''}
                 </div>
                 <div class="gs-section"><div class="gs-sec-head gs-head-row"><span>Opening${isMouse ? '<span class="gs-tag">Bedrock only</span>' : ''}</span><button class="ghost-btn small" data-action="play-motion" title="Play in preview (P)"><svg><use href="#g-play"/></svg><span>Play</span></button></div>
@@ -2271,6 +2349,7 @@
                   <div class="gs-hint">Screen fill: how much of the screen height the menu covers (at FOV 70).</div>
                   ${this.field('Sneak to leave the menu', 'settings.exitOnSneak', s.exitOnSneak !== false, { type: 'checkbox' })}
                   ${this.field('Smooth pages on Bedrock', 'settings.bedrockSmooth', !!s.bedrockSmooth, { type: 'checkbox' })}
+                  ${this.field('All pages stay on the screen while buttons are pressed (Bedrock)', 'settings.bedrockSteadyAll', !!s.bedrockSteadyAll, { type: 'checkbox' })}
                   <div class="gs-hint">Pages of this set follow each other faster and without playing their opening again. Lists get a bar to drag, dropdowns open at once. Needs KaizerCore 1.2.1.</div>
                 </div>
                 <div class="gs-section"><div class="gs-sec-head">Sounds</div>
@@ -2341,6 +2420,7 @@
                 } else if (k === 'fullscreen') m.fullscreen = !!val;
                 else if (k === 'fovLock') m.fovLock = !!val;
                 else if (k === 'bedrockFit') m.bedrockFit = !!val;
+                else if (k === 'bedrockSteady') m.bedrockSteady = !!val;
                 else if (k === 'hideVanillaHud') m.hideVanillaHud = !!val;
                 else if (k === 'keybinds') {
                     m.keybinds = {};
@@ -2501,18 +2581,30 @@
             if (key === 'hitboxH') { e.hitboxH = M.clamp(M.num(val, 2), 0.2, 8); return this.changed(); }
             if (key === 'min' || key === 'max') { e[key] = M.num(val, e[key]); return this.changed(); }
             if (key === 'step') { e.step = Math.max(0.01, M.num(val, 1)); return this.changed(); }
+            if (e.type === 'tiles' && key === 'piece') { this.usePiece(e, val); return this.changed(); }
+            if (e.type === 'tiles' && key === 'tilesSource') { e.tilesSource = String(val); return this.changed(); }
+            if (e.type === 'chart' && key.startsWith('chart')) { e[key] = val; GS.Chart.normalize(e); return this.changed(); }
             if (e.type === 'map') {
                 if (key === 'mapWorldMode') {
                     e.mapWorld = val === 'link' ? '{world}' : val === 'named' ? (e.mapWorld && e.mapWorld !== '{world}' ? e.mapWorld : 'world') : '';
                     return this.changed();
                 }
-                if (['mapBlocksPerCell', 'mapViewCells', 'mapJavaTiles', 'mapX', 'mapZ'].includes(key)) { e[key] = M.int(val, e[key]); return this.changed(); }
+                if (['mapBlocksPerCell', 'mapViewCells', 'mapJavaTiles', 'mapBedrock', 'mapX', 'mapZ'].includes(key)) { e[key] = M.int(val, e[key]); return this.changed(); }
                 if (key === 'mapBgAlpha') { e.mapBgAlpha = M.clamp(M.num(val, 0.45), 0, 1); return this.changed(); }
                 if (key === 'mapMode') {
                     e.mapMode = val === 'world' ? 'world' : 'area';
                     if (e.mapMode === 'area' && M.int(e.mapBlocksPerCell, 2) > 8) e.mapBlocksPerCell = 8;
                     // a world map opened from a world button shows that world
                     if (e.mapMode === 'world' && !e.mapWorld) e.mapWorld = '{world}';
+                    if (e.mapMode === 'world') {
+                        this.mapButtons(e, ['home', 'in', 'out']);
+                        if (this.mapSmooth()) GS.toast('Smooth pages is on now, so the map can be dragged on Bedrock', 'ok');
+                    }
+                    return this.changed();
+                }
+                if (key === 'mapMove') {
+                    e.mapMove = val === 'buttons' ? 'buttons' : 'drag';
+                    if (e.mapMove === 'buttons') this.mapButtons(e, ['up', 'left', 'right', 'down', 'home', 'in', 'out']);
                     return this.changed();
                 }
             }
@@ -2568,7 +2660,8 @@
             if (key === 'durationSec') { e.durationSec = M.clamp(M.num(val, 4.2), 1, 60); return this.changed(); }
             if (key === 'contentW') { e.contentW = Math.max(e.w, M.int(val, e.w)); return this.changed(); }
             if (key === 'contentH') { e.contentH = Math.max(e.h, M.int(val, e.h)); return this.changed(); }
-            if (key === 'stepPx') { e.stepPx = M.clamp(M.int(val, 28), 4, 200); return this.changed(); }
+            if (key === 'bgAlpha') { e.bgAlpha = M.clamp(M.num(val, 0.85), 0, 1); return this.changed(); }
+                if (key === 'stepPx') { e.stepPx = M.clamp(M.int(val, 28), 4, 200); return this.changed(); }
             if (key === 'barSize') { e.barSize = M.clamp(M.int(val, 12), 6, 40); return this.changed(); }
             if (key === 'modelId' || key === 'item') { e[key] = String(val).trim(); return this.changed(); }
             if (['x', 'y'].includes(key)) e[key] = M.int(val, e[key]);
@@ -2579,6 +2672,7 @@
             else if (key === 'toggleDefault') { e.toggleDefault = !!val; }
             else if (key === 'rotation') { e.rotation = M.clamp(M.num(val, 0), -180, 180); }
             else if (key === 'opacity') { e.opacity = M.clamp(M.num(val, 1), 0, 1); }
+            else if (key === 'fanGroup') { e.fanGroup = String(val || '').trim(); }
             else if (key === 'parent') { e.parent = String(val || '').trim(); }
             else if (key === 'boxBgAlpha') { e.boxBgAlpha = M.clamp(M.num(val, 0.94), 0, 1); }
             else if (key === 'boxBorderWidth') { e.boxBorderWidth = M.clamp(M.num(val, 1.5), 0.5, 8); }
@@ -2607,6 +2701,146 @@
                 return;
             }
             this.addElement(type);
+        },
+
+        /* ───────────── world map ───────────── */
+
+        /** A map players drag and zoom, complete: closer, further and "back to me" on it, and Smooth pages for Bedrock */
+        addWorldMap() {
+            const m = this.menu(), e = M.newElement('map', m);
+            e.w = Math.max(60, Math.min(256, m.width - 24)); e.h = Math.max(60, Math.min(150, m.height - 24));
+            e.x = Math.max(0, Math.round((m.width - e.w) / 2)); e.y = Math.max(0, Math.round((m.height - e.h) / 2));
+            Object.assign(e, { name: 'World map', mapMode: 'world', mapWorld: '{world}', mapBlocksPerCell: 4, mapJavaTiles: 2 });
+            this.checkpoint();
+            m.elements.push(e);
+            this.mapButtons(e, ['home', 'in', 'out']);
+            this.setSel([e.id]);
+            this.propsMode = null;
+            const smooth = this.mapSmooth();
+            this.changed();
+            GS.toast('World map added with its zoom buttons' + (smooth ? '. Smooth pages is on now, so it can be dragged on Bedrock' : ''), 'ok');
+        },
+        /** The sharp map on Bedrock needs Smooth pages. Says whether it had to be turned on */
+        mapSmooth() {
+            const s = this.project.settings;
+            if (s.bedrockSmooth) return false;
+            return s.bedrockSmooth = true;
+        },
+        /** Where a part of a world map belongs on it (known by what it does or says): [x, y], or null for anything else */
+        mapPlaceOf(e, o) {
+            const act = String((o.actions || [])[0] || ''), said = o.type === 'text' ? String(o.text || '') : '';
+            const right = e.x + e.w - 5, low = e.y + e.h - 5, left = e.x + 5, top = e.y + 6, mid = Math.round(e.x + e.w / 2), step = o.w + 1;
+            const key = /^map:(up|down|left|right|home|in|out|markers|names)$/.exec(act);
+            if (key) return {
+                home: [right - o.w, low - o.h - 2 * step], in: [right - o.w, low - o.h - step], out: [right - o.w, low - o.h],
+                up: [left + step, low - o.h - 2 * step], left: [left, low - o.h - step], right: [left + 2 * step, low - o.h - step], down: [left + step, low - o.h],
+                markers: [mid - o.w - 1, low - o.h], names: [mid + 1, low - o.h]
+            }[key[1]];
+            const line = ['{map_world}', '{map_bar} blocks', 'X {map_x}  Z {map_z}'].indexOf(said);
+            if (line >= 0) return [mid - Math.round(o.w / 2), top + 12 * line];
+            if (said === 'Homes {home_count}') return [left, top];
+            const row = /^map:to\s*\{home_(\d+)_/.exec(act), name = /^\{home_(\d+)\}$/.exec(said);
+            return row ? [left, top + 12 + (row[1] - 1) * 18] : name ? [left + 6, top + 16 + (name[1] - 1) * 18] : null;
+        },
+        /** Buttons that move a world map, laid on its corners; those the page has already are left alone */
+        mapButtons(e, list) {
+            const m = this.menu(), at = m.elements.indexOf(e) + 1, s = Math.max(12, Math.min(20, Math.floor((e.h - 14) / 3)));
+            const KINDS = { home: ['home', 'Back to me'], in: ['plus', 'Closer'], out: ['minus', 'See more'], up: ['up', 'North'], left: ['left', 'West'], right: ['right', 'East'], down: ['down', 'South'] };
+            const has = (what) => m.elements.some(x => (x.actions || []).some(a => String(a).trim() === 'map:' + what));
+            const made = list.filter(what => !has(what)).map(what => {
+                const [glyph, name] = KINDS[what], b = M.newElement('button', m);
+                Object.assign(b, { name, label: '', w: s, h: s, actions: ['map:' + what], tooltip: '&f' + name });
+                [b.x, b.y] = this.mapPlaceOf(e, b);
+                if (GS.Presets) {
+                    b.gen = { kind: 'preset', opts: Object.assign(this.buttonDefaults(), { look: 'pixel', kind: 'button_icon', color: 'stone', glyph }) };
+                    this.styleLabel(b);
+                    this.drawPanel(b);
+                } else b.label = { in: '+', out: '-' }[what] || name.slice(0, 1);
+                return b;
+            });
+            m.elements.splice(at, 0, ...made);
+            return made.length;
+        },
+
+        /** More for a world map, as the World Map template has it. Each lands on the map and is an ordinary element afterwards */
+        addMapPart(e, what) {
+            const m = this.menu();
+            this.checkpoint();
+            const n = m.elements.length;
+            const put = (type, o) => { const el = Object.assign(M.newElement(type, m), o); [el.x, el.y] = this.mapPlaceOf(e, el); m.elements.push(el); return el; };
+            const text = (name, t, w, o) => put('text', Object.assign({ name, text: t, w, h: 9, scale: 1, color: '#ffffff', shadow: true, align: 'left' }, o));
+            const when = (papi, op, value) => ({ papi, op, value, invert: false });
+            const key = (name, label, w, h, action, color, o) => {
+                const b = put('button', Object.assign({ name, label, w, h, actions: [action] }, o));
+                if (GS.Presets) { b.gen = { kind: 'preset', opts: Object.assign(this.buttonDefaults(), { look: 'pixel', kind: 'button', color }) }; this.styleLabel(b); this.drawPanel(b); }
+                return b;
+            };
+            if (what === 'zoom') this.mapButtons(e, ['home', 'in', 'out']);
+            else if (what === 'arrows') this.mapButtons(e, ['up', 'left', 'right', 'down']);
+            else if (what === 'pins' || what === 'names') {
+                const layer = what === 'pins' ? 'markers' : 'names', label = what === 'pins' ? 'Pins' : 'Names';
+                for (const on of [true, false]) key(`${label} ${on ? 'on' : 'off'}`, label, 44, 18, 'map:' + layer, on ? 'green' : 'stone', { visibility: [when(`{map_${layer}}`, on ? '==' : '!=', 'ON')] });
+            } else if (what === 'world') text('World name', '{map_world}', 100, { align: 'center' });
+            else if (what === 'place') text('Place', 'X {map_x}  Z {map_z}', 110, { align: 'center' });
+            else if (what === 'scale') text('Scale', '{map_bar} blocks', 100, { align: 'center' });
+            else if (what === 'homes') {
+                const rows = Math.max(1, Math.min(10, Math.floor((e.h - 24 - 66) / 18)));   // down to the arrows
+                text('Homes', 'Homes {home_count}', 80);
+                for (let i = 1; i <= rows; i++) {
+                    const has = when('{home_count}', '>=', String(i)), row = (name, op, action, tip) => key(name, '', 80, 17, action, 'stone', { visibility: [has, when(`{home_${i}_world}`, op, '{world}')], tooltip: `&f{home_${i}}\n&7{home_${i}_world}  {home_${i}_x}, {home_${i}_z}\n&e${tip}` });
+                    row(`Show home ${i}`, '==', `map:to {home_${i}_x} {home_${i}_z}`, 'Show it on the map');
+                    text(`Home ${i}`, `{home_${i}}`, 68, { visibility: [Object.assign({}, has)] });
+                }
+            }
+            const more = m.elements.length - n;
+            this.changed();
+            GS.toast(more ? `Added to the map: ${more} element${more > 1 ? 's' : ''}` : 'The page has these buttons already', more ? 'ok' : 'info');
+        },
+        /** The map fills the page, and the page the screen. Its own parts take their places again, anything else on it keeps its distance to the nearest edges */
+        fillWithMap(e) {
+            const m = this.menu(), was = { x: e.x, y: e.y, w: e.w, h: e.h };
+            this.checkpoint();
+            const move = (at, len, from, size, to) => { const c = (at + len / 2 - from) / size; return Math.round(c < 0.36 ? at - from : c > 0.64 ? to - (from + size - at) : (to - len) / 2 + (at + len / 2 - from - size / 2)); };
+            const inside = m.elements.filter(o => o !== e && !(o.x < was.x || o.y < was.y || o.x + o.w > was.x + was.w || o.y + o.h > was.y + was.h));
+            Object.assign(e, { x: 0, y: 0, w: m.width, h: m.height, mapBorder: false, mapShape: 'square', mapJavaTiles: 4 });
+            inside.forEach(o => { const at = this.mapPlaceOf(e, o) || [move(o.x, o.w, was.x, was.w, m.width), move(o.y, o.h, was.y, was.h, m.height)]; o.x = at[0]; o.y = at[1]; });
+            m.elements = [e].concat(m.elements.filter(o => o !== e));
+            m.fullscreen = m.bedrockFit = true;
+            this.mapSmooth();
+            this.changed();
+            const no = GS.Fit.why(m, this.project);
+            GS.toast(no ? 'The map fills the page. On Bedrock the page keeps its size: ' + no : 'The map fills the screen on Java and Bedrock', no ? 'info' : 'ok');
+        },
+
+        /** Pieces from an addon's file; the first one lands on the page */
+        addPiece() {
+            const inp = document.createElement('input');
+            inp.type = 'file';
+            inp.accept = '.jar,.json,application/json,application/java-archive';
+            inp.onchange = async () => {
+                const f = inp.files && inp.files[0];
+                if (!f) return;
+                try {
+                    const list = await GS.Tiles.readFile(f);
+                    list.forEach(x => { this.project.pieces[x.id] = x; });
+                    this.addElement('tiles');
+                    const e = this.element();
+                    this.usePiece(e, list[0].id);
+                    e.x = Math.max(0, Math.round((this.menu().width - e.w) / 2));
+                    e.y = Math.max(0, Math.round((this.menu().height - e.h) / 2));
+                    e.name = list[0].name;
+                    this.changed();
+                    GS.toast(list.length > 1 ? `${list.length} pieces added: pick one under Piece` : `Added "${list[0].name}"`, 'ok');
+                } catch (err) {
+                    GS.toast('Could not add the piece: ' + err.message, 'error');
+                }
+            };
+            inp.click();
+        },
+        usePiece(e, id) {
+            const x = this.project.pieces[id];
+            if (!x) return;
+            Object.assign(e, { piece: id, tilesSource: x.source, w: x.size[0], h: x.size[1] });
         },
 
         addControl(kind) {
@@ -3133,8 +3367,14 @@
             this.changed();
         },
 
+        /** Covers (nearly) the whole page: dragging on it selects what is in front, like an empty spot */
+        isBackdrop(e) {
+            const m = this.menu();
+            return e.type !== 'button' && e.type !== 'scroll_area' && e.w >= m.width * .8 && e.h >= m.height * .8;
+        },
+
         /** Drag on an empty spot: box-select (Ctrl / Shift adds to what is selected) */
-        marquee(ev, toLocal, additive) {
+        marquee(ev, toLocal, additive, onClick) {
             const screen = $('#gs-screen');
             const start = toLocal(ev);
             const before = additive ? this.selIds() : [];
@@ -3150,7 +3390,9 @@
                 const x = Math.min(p.x, start.x), y = Math.min(p.y, start.y), w = Math.abs(p.x - start.x), h = Math.abs(p.y - start.y);
                 Object.assign(box.style, { left: x + 'px', top: y + 'px', width: w + 'px', height: h + 'px' });
                 // live: everything the box touches
-                const hit = this.menu().elements.filter(e => !e.hidden && !e.locked && e.x < x + w && e.x + e.w > x && e.y < y + h && e.y + e.h > y).map(e => e.id);
+                // (the background of the page only when the box goes all around it)
+                const hit = this.menu().elements.filter(e => !e.hidden && !e.locked && e.x < x + w && e.x + e.w > x && e.y < y + h && e.y + e.h > y
+                    && (!this.isBackdrop(e) || (x <= e.x && y <= e.y && x + w >= e.x + e.w && y + h >= e.y + e.h))).map(e => e.id);
                 this.setSel(before.concat(hit));
                 this.renderCanvas();
                 this.renderStatus();
@@ -3159,6 +3401,7 @@
                 window.removeEventListener('mousemove', onMove);
                 window.removeEventListener('mouseup', onUp);
                 if (box) box.remove();
+                else if (onClick) onClick();
                 else if (!additive) this.setSel([]);
                 this.renderAll();
             };
@@ -3305,6 +3548,7 @@
                 return c;
             });
             m.elements.splice(top + 1, 0, ...copies);
+            this.relink(copies, new Map(els.map((e, i) => [e.id, copies[i].id])), m);
             this.regroupCopies(m, m, els, copies);
             this.setSel(made);
             this.changed();
@@ -3341,36 +3585,115 @@
             });
         },
 
+        /** Every picture an element uses: fn(id) gives the new id */
+        mapImages(e, fn) {
+            ['image', 'hoverImage', 'offImage', 'offHoverImage', 'barTrackImage', 'barHandleImage'].forEach(k => { if (e[k]) e[k] = fn(e[k]); });
+            if (Array.isArray(e.frames)) e.frames = e.frames.map(fn);
+            if (e.stateImages) Object.keys(e.stateImages).forEach(k => { e.stateImages[k] = fn(e.stateImages[k]); });
+            if (e.gen) ['pic', 'hoverPic', 'offPic', 'offHoverPic'].forEach(k => { if (e.gen[k]) e.gen[k] = fn(e.gen[k]); });
+        },
+        /** Copies point at each other, not at the originals: list areas, carriers, "spin" and "scroll" of a button */
+        relink(copies, ids, m) {
+            const here = new Set(m.elements.map(e => e.id));
+            const to = (id) => ids.get(id) || (here.has(id) ? id : '');
+            copies.forEach(c => {
+                if (c.scrollGroup) c.scrollGroup = to(c.scrollGroup);
+                if (c.parent) c.parent = to(c.parent);
+                if (Array.isArray(c.actions)) c.actions = c.actions.map(a => String(a).replace(/^(\s*(?:spin|scroll):)([^:]+)/i, (all, head, id) => head + (ids.get(id.trim()) || id)));
+            });
+        },
+        /** Elements with all they need on another page or in another project: pictures, groups, variables */
+        clipOf(els, m, project) {
+            const images = {}, vars = {}, text = JSON.stringify(els);
+            els.forEach(e => this.mapImages(JSON.parse(JSON.stringify(e)), id => { if (project.images[id]) images[id] = project.images[id]; return id; }));
+            Object.entries(m.vars || {}).forEach(([k, v]) => { if (new RegExp('(^|[^\\w])' + k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '([^\\w]|$)').test(text)) vars[k] = v; });
+            const pieces = {};
+            els.forEach(e => { const x = e.type === 'tiles' && GS.Tiles.pieceOf(project, e); if (x) pieces[e.piece] = x; });
+            return { els, groups: (m.groups || []).filter(g => els.some(e => e.group === g.id)), menu: m.id, images, vars, pieces };
+        },
+
         copy() {
             const els = this.selElements();
             if (!els.length) return;
-            const m = this.menu();
-            this.clipboard = JSON.stringify({ els, groups: (m.groups || []).filter(g => els.some(e => e.group === g.id)), menu: m.id });
+            this.clipboard = JSON.stringify(this.clipOf(els, this.menu(), this.project));
             GS.toast(els.length > 1 ? `Copied ${els.length}` : 'Copied');
         },
-        paste() {
-            if (!this.clipboard) return;
-            let clip = JSON.parse(this.clipboard);
-            let list = Array.isArray(clip) ? clip : clip && clip.els ? clip.els : [clip];
-            const m = this.menu();
+        cut() {
+            const els = this.selElements();
+            if (!els.length) return;
+            this.copy();
+            this.remove();
+        },
+        /** @param {{x, y}} [at] a place on the page (right-click); without it a little beside the original */
+        paste(at) {
+            if (this.clipboard) this.pasteClip(JSON.parse(this.clipboard), { at });
+        },
+        /** @param {{at?: {x, y}, center?: boolean}} opts */
+        pasteClip(clip, opts) {
+            opts = opts || {};
+            const m = this.menu(), p = this.project, list = clip.els;
+            if (!list || !list.length) return [];
             const originals = JSON.parse(JSON.stringify(list));
             const x0 = Math.min(...list.map(c => c.x)), y0 = Math.min(...list.map(c => c.y));
             const w = Math.max(...list.map(c => c.x + c.w)) - x0, h = Math.max(...list.map(c => c.y + c.h)) - y0;
-            const dx = Math.min(x0 + 6, Math.max(0, m.width - w)) - x0, dy = Math.min(y0 + 6, Math.max(0, m.height - h)) - y0;
+            const inside = (v, size, page) => Math.round(M.clamp(v, 0, Math.max(0, page - size)));
+            const dx = (opts.center ? inside((m.width - w) / 2, w, m.width) : inside(opts.at ? opts.at.x : x0 + 6, w, m.width)) - x0;
+            const dy = (opts.center ? inside((m.height - h) / 2, h, m.height) : inside(opts.at ? opts.at.y : y0 + 6, h, m.height)) - y0;
             this.checkpoint();
+            if (Object.keys(clip.pieces || {}).length) p.pieces = Object.assign({}, clip.pieces, p.pieces || {});
+            const pics = {};
+            const picture = (id) => {
+                if (!(clip.images || {})[id]) return id;
+                if (!pics[id]) pics[id] = p.images[id] && p.images[id].data === clip.images[id].data ? id : M.addImage(p, clip.images[id]);
+                return pics[id];
+            };
+            const ids = new Map();
             const made = list.map(c => {
+                const old = c.id;
                 c.id = M.uid(c.type[0]);
+                ids.set(old, c.id);
                 c.x += dx; c.y += dy;
+                this.mapImages(c, picture);
                 m.elements.push(c);
                 return c.id;
             });
-            if (clip && clip.groups) {
-                // pasted on the page it came from: a part of a group stays in it, a whole group is a new one
-                const from = clip.menu === m.id ? m : { id: clip.menu, groups: clip.groups, elements: originals };
-                this.regroupCopies(from, m, from === m ? originals.map(o => m.elements.find(e => e.id === o.id) || o) : originals, list, clip.groups);
-            } else list.forEach(c => { c.group = ''; });
+            this.relink(list, ids, m);
+            Object.entries(clip.vars || {}).forEach(([k, v]) => { m.vars = m.vars || {}; if (!(k in m.vars)) m.vars[k] = v; });
+            // pasted on the page it came from: a part of a group stays in it, a whole group is a new one
+            const samePage = clip.menu === m.id && originals.every(o => m.elements.some(e => e.id === o.id));
+            const from = samePage ? m : { id: clip.menu, groups: clip.groups, elements: originals };
+            this.regroupCopies(from, m, samePage ? originals.map(o => m.elements.find(e => e.id === o.id)) : originals, list, clip.groups || []);
             this.setSel(made);
             this.changed();
+            return made;
+        },
+
+        copyPage() {
+            const m = this.menu();
+            this.pageClipboard = JSON.stringify({ page: m, images: this.clipOf(m.elements, m, this.project).images });
+            GS.toast(`Copied the page "${m.title || m.id}"`);
+        },
+        /** Behind the page that is open; also from another project */
+        pastePage() {
+            if (!this.pageClipboard) return;
+            const { page: c, images } = JSON.parse(this.pageClipboard), p = this.project, was = c.id;
+            this.checkpoint();
+            c.id = this.uniqueMenuId(c.id);
+            if (p.menus.some(x => x.command && x.command === c.command)) c.command = '';
+            const pics = {}, ids = new Map();
+            c.elements.forEach(e => {
+                const old = e.id;
+                e.id = M.uid(e.type[0]);
+                ids.set(old, e.id);
+                this.mapImages(e, id => (images[id] ? pics[id] || (pics[id] = M.addImage(p, images[id])) : id));
+                if (Array.isArray(e.actions)) e.actions = e.actions.map(a => (String(a).trim() === 'open:' + was ? 'open:' + c.id : a));
+            });
+            this.relink(c.elements, ids, c);
+            p.menus.splice(this.menuIndex + 1, 0, c);
+            this.menuIndex++;
+            this.selected = null;
+            this.changed();
+            GS.toast(`Pasted the page as "${c.id}"`, 'ok');
         },
 
         layer(dir) {
@@ -3573,6 +3896,12 @@
                     if (under.length) id = under[(i + 1) % under.length].id;
                 }
                 if (!id) { this.enteredGroup = null; this.marquee(ev, toLocal, additive); return; }
+                // the background: drag = box-select, click = pick it (once picked it can be moved)
+                if (!handle && !ev.altKey && !this.isSel(id) && this.isBackdrop(this.element(id))) {
+                    this.enteredGroup = null;
+                    this.marquee(ev, toLocal, additive, () => { if (additive) this.toggleSel(id); else this.setSel([id]); });
+                    return;
+                }
                 // Ctrl / Shift + click: add to or take out of the selection
                 if (!handle && additive) {
                     this.toggleSel(id);
@@ -3870,6 +4199,9 @@
                 }
                 const kind = ev.target.closest('[data-map-kind]');
                 if (kind) return this.applyField('mapMode', kind.dataset.mapKind, false);
+                const part = ev.target.closest('[data-map-part]');
+                if (part) { const el = this.element(); return el && (part.dataset.mapPart === 'fill' ? this.fillWithMap(el) : this.addMapPart(el, part.dataset.mapPart)); }
+                if (ev.target.closest('[data-map-smooth]')) return this.applyField('settings.bedrockSmooth', true, true);
                 const look = ev.target.closest('[data-look]');
                 if (look) return this.setLook(look.dataset.look);
                 const pkind = ev.target.closest('[data-panel-kind]');

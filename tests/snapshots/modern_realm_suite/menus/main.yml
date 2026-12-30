@@ -763,7 +763,7 @@ elements:
     hover-sound: ""
     bedrock-slot: 11
     actions:
-      - "prevPage"
+      - "prev"
       - "sound:minecraft:ui.button.click"
     tooltip: "Previous Page (Warps)"
   - id: "b62d7dafa"
@@ -786,6 +786,6 @@ elements:
     hover-sound: ""
     bedrock-slot: 12
     actions:
-      - "nextPage"
+      - "next"
       - "sound:minecraft:ui.button.click"
     tooltip: "Next Page (Shop)"

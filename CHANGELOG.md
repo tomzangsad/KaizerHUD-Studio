@@ -2,6 +2,94 @@
 
 > เริ่มไฟล์นี้ 2026-11-23 (ก่อนหน้านี้บันทึกอยู่ใน `HANDOFF.md` และ `docs/*.md`)
 
+## v1.3.2 (2026-12-30)
+
+### English
+
+#### Plugins Updated
+- **Updated `KaizerCore-1.2.2.jar`** and **`KaizerConverter-1.1.0.jar`** (`KaizerExtension-1.0.6.jar` and `KaizerProxy-1.0.3.jar` unchanged)
+- **New `KaizerMarket-0.1.0.jar`**: an addon for the Stock Market menu set. It goes into `plugins/KaizerCore/addons/`; the export puts it there for you. KaizerCore runs without it.
+- **Upgrade note:** replace the jars and restart. Export a menu set again to get its fixes. Menus exported earlier keep working.
+
+#### World Map (KaizerCore 1.2.2)
+- **New — World Map menu set** (Menu from Template, `/map`): the map fills the screen, with your homes in a list that folds away, pins, coordinates and a scale. It shows the world the player is in.
+  - Java: click the map and move the mouse to drag it, scroll to zoom. It glides, because only the land that comes into view is sent.
+  - Bedrock: the map is as sharp as on Java. Zoom in and drag it with a finger; the last two steps show 2 blocks and 1 block per dot. A press on a button still closes the page for a moment and opens it again; dragging does not.
+- **New look:** softer colours, hills and valleys lit by their height, water from shallow to deep.
+- **The map learns the world by itself.** Every chunk that is loaded gets onto the map, also while Chunky generates. For a world generated earlier: `/kcore minimap scan <blocks> [world]`. It generates nothing new. In the Nether only places where somebody opened the map show.
+- **In GUI Studio:** the Map tool adds a map that can be dragged, with its zoom buttons. Choose between dragging and arrow buttons, put homes, pins, names and coordinates on it with one press each, or let it fill the whole screen.
+- To go back to the older map: `minimap.smooth-world-map: false` in KaizerCore's config.yml (Java), "Older map" in the map's settings (Bedrock).
+
+#### Stock Market
+- **New — Stock Market menu set** (`/market`): prices rise when players buy and fall when they sell, with a line and a candle chart for 1 hour, 24 hours and 7 days. Goods and prices are in the addon's config.yml. Needs Vault and an economy plugin.
+- **New — Chart element**: draws any list of numbers live, on Java and Bedrock.
+- **New — Add-on pieces**: an addon can bring its own kind of element, such as a candle chart or a gauge, without an update of KaizerCore. See `docs/ADDONS_AND_SKRIPT.md`.
+
+#### GUI Studio
+- **New — right-click menus in all five studios**, and copy and paste of parts or whole pages from one project into another.
+- **New — a template can go onto the open page**, behind your pages, or in place of them.
+- **New — pick the tabs that go into an export** (GUI, Dialogue and Tooltip Studio).
+- **Simpler — the Bedrock "form slot" is chosen for you** and folded away in the Export window.
+- **New — more actions to click together**: send to another server, keep a value on the player, ask for input, player time and weather, zAuctionHouse, Skript, and a key for other plugins. The placeholder window lists all of KaizerCore's own.
+- **New — pages stay on the Bedrock screen while buttons are pressed**, without flicker. Tick "Pages stay on the screen" when you export, or set it for single pages. Pages with a scrolling list, a typing box, a slider or a map open again as before; the Export window names them. The Stock Market set has it on. It is new: with many pages, try it on an old phone first.
+- **Fixed — text fields of an action lost the cursor after one letter.**
+- **Fixed — copy and paste did nothing in HUD Studio.**
+- **Fixed — next and previous page did nothing in the Modern Realm Suite set.**
+- **Fixed — a list hidden by a condition left its scroll bar on the screen on Bedrock** (export again).
+
+#### Menus (KaizerCore 1.2.2)
+- **Fixed — pages flickered or closed on Bedrock** when an addon refreshed them during a press.
+- **Fixed — words on a button disappeared under the cursor** when two buttons lie on each other, and live text aligned left or right moved when its length changed (Java).
+- **Fixed — the bar that points to other players lay over the menus** (Java 1.21.6 and newer).
+- **Fixed — KaizerCore did not start without PacketEvents.**
+- **Better — model monsters that look like bones on Bedrock:** the console now says why and what to do, and the first `/kconvert` is picked up without a restart of KaizerCore's side. `/kconvert` also says when the proxy has to restart.
+
+#### For addon developers
+- `registerMapMarkers` puts your own pins on the map (waypoints, shops, events), and `kzpieces/*.json` in your jar brings your own elements.
+
+### ภาษาไทย
+
+#### ปลั๊กอินที่อัปเดตในเวอร์ชันนี้
+- **อัปเดต `KaizerCore-1.2.2.jar`** และ **`KaizerConverter-1.1.0.jar`** (`KaizerExtension-1.0.6.jar` และ `KaizerProxy-1.0.3.jar` ไม่เปลี่ยน)
+- **ใหม่ `KaizerMarket-0.1.0.jar`**: addon สำหรับชุดเมนู Stock Market วางใน `plugins/KaizerCore/addons/` ตอน export โปรแกรมใส่ให้เอง ไม่ลงก็ใช้ KaizerCore ได้ปกติ
+- **หมายเหตุการอัปเดต:** เปลี่ยน jar แล้วรีสตาร์ท ชุดเมนูเดิมใช้ต่อได้ ถ้าอยากได้ส่วนแก้ให้ export ใหม่
+
+#### แผนที่โลก (KaizerCore 1.2.2)
+- **ใหม่ — ชุดเมนู World Map** (Menu from Template, `/map`): แผนที่เต็มจอ มีรายการบ้านที่พับได้ หมุด พิกัด และสเกล แสดงโลกที่ผู้เล่นอยู่
+  - Java: คลิกแผนที่แล้วขยับเมาส์เพื่อลาก หมุนล้อเมาส์เพื่อซูม ลื่นเพราะส่งเฉพาะพื้นที่ที่เข้ามาในจอ
+  - Bedrock: คมชัดเท่า Java ซูมเข้าแล้วลากด้วยนิ้วได้ สองระดับสุดท้ายละเอียดถึง 2 บล็อกและ 1 บล็อกต่อจุด ตอนกดปุ่ม หน้าจะปิดแล้วเปิดใหม่ชั่วครู่ แต่ตอนลากไม่เป็น
+- **หน้าตาใหม่:** สีนุ่มขึ้น ภูเขาและหุบเขามีแสงเงาตามความสูง น้ำไล่จากตื้นไปลึก
+- **แผนที่จำโลกเอง** ทุก chunk ที่ถูกโหลดจะขึ้นแผนที่ รวมตอน Chunky กำลังเจน โลกที่เจนไว้ก่อนแล้วใช้ `/kcore minimap scan <บล็อก> [โลก]` คำสั่งนี้ไม่เจนเพิ่ม ส่วน Nether ขึ้นเฉพาะที่ที่มีคนเปิดแผนที่
+- **ใน GUI Studio:** เครื่องมือ Map ใส่แผนที่ที่ลากได้พร้อมปุ่มซูม เลือกได้ว่าจะลากหรือใช้ปุ่มลูกศร ใส่บ้าน หมุด ชื่อ และพิกัดได้ในคลิกเดียว หรือให้เต็มทั้งจอ
+- กลับไปใช้แผนที่แบบเดิม: `minimap.smooth-world-map: false` ใน config.yml ของ KaizerCore (Java) หรือเลือก "Older map" ในตั้งค่าของแผนที่ (Bedrock)
+
+#### ตลาดราคาขึ้นลง
+- **ใหม่ — ชุดเมนู Stock Market** (`/market`): ราคาขึ้นเมื่อมีคนซื้อ ลงเมื่อมีคนขาย มีกราฟเส้นและแท่งเทียนแบบ 1 ชั่วโมง 24 ชั่วโมง และ 7 วัน สินค้าและราคาตั้งใน config.yml ของ addon ต้องมี Vault กับปลั๊กอินเงิน
+- **ใหม่ — ชิ้น Chart**: วาดกราฟจากรายการตัวเลขแบบสด ทั้ง Java และ Bedrock
+- **ใหม่ — ชิ้นจาก addon**: addon พาชิ้น UI แบบของตัวเองมาได้ เช่น แท่งเทียนหรือเกจ โดยไม่ต้องอัปเดต KaizerCore ดู `docs/ADDONS_AND_SKRIPT.md`
+
+#### GUI Studio
+- **ใหม่ — เมนูคลิกขวาครบทั้ง 5 Studio** และก็อปวางชิ้นหรือทั้งหน้าข้ามโปรเจกต์ได้
+- **ใหม่ — ใส่ template ลงหน้าที่เปิดอยู่** ต่อท้ายหน้าเดิม หรือแทนที่หน้าเดิมก็ได้
+- **ใหม่ — เลือกแท็บที่จะ export ได้** (GUI, Dialogue และ Tooltip Studio)
+- **ง่ายขึ้น — "form slot" ของ Bedrock โปรแกรมเลือกให้เอง** และพับเก็บไว้ในหน้าต่าง Export
+- **ใหม่ — มี action ให้กดเลือกมากขึ้น**: ส่งไปเซิร์ฟอื่น เก็บค่าไว้กับผู้เล่น ถามข้อความ เวลาและอากาศของผู้เล่น zAuctionHouse Skript และคีย์สำหรับปลั๊กอินอื่น หน้าต่าง placeholder มีของ KaizerCore ครบ
+- **ใหม่ — หน้าเมนูค้างบนจอ Bedrock ตอนกดปุ่ม** ไม่กระพริบ ติ๊ก "Pages stay on the screen" ตอน export หรือตั้งเฉพาะบางหน้าก็ได้ หน้าที่มีรายการเลื่อน ช่องพิมพ์ แถบเลื่อนค่า หรือแผนที่ยังเปิดใหม่แบบเดิม หน้าต่าง Export บอกว่าหน้าไหนบ้าง ชุด Stock Market เปิดไว้ให้แล้ว ตัวนี้ยังใหม่ ถ้ามีหลายหน้าให้ลองกับมือถือรุ่นเก่าก่อน
+- **แก้ไข — ช่องข้อความของ action พิมพ์ได้ทีละตัวแล้วเคอร์เซอร์หลุด**
+- **แก้ไข — ก็อปวางใน HUD Studio ไม่ทำงาน**
+- **แก้ไข — ปุ่มหน้าถัดไปและย้อนกลับในชุด Modern Realm Suite กดแล้วไม่ทำงาน**
+- **แก้ไข — รายการที่ซ่อนด้วยเงื่อนไขทิ้งแถบเลื่อนไว้บนจอ Bedrock** (export ใหม่)
+
+#### เมนู (KaizerCore 1.2.2)
+- **แก้ไข — หน้าเมนูกระพริบหรือหลุดบน Bedrock** เมื่อ addon รีเฟรชหน้าระหว่างกดปุ่ม
+- **แก้ไข — ข้อความบนปุ่มหายตอนชี้** เมื่อมีสองปุ่มซ้อนกัน และข้อความสดที่ชิดซ้ายหรือขวาขยับเมื่อความยาวเปลี่ยน (Java)
+- **แก้ไข — แถบที่ชี้ตำแหน่งผู้เล่นอื่นทับเมนู** (Java 1.21.6 ขึ้นไป)
+- **แก้ไข — KaizerCore เปิดไม่ขึ้นเมื่อไม่มี PacketEvents**
+- **ดีขึ้น — มอนโมเดลที่เห็นเป็นกระดูกบน Bedrock:** คอนโซลบอกสาเหตุและวิธีแก้ และหลัง `/kconvert` ครั้งแรก KaizerCore รับโมเดลได้โดยไม่ต้องรีสตาร์ทฝั่งของมัน `/kconvert` บอกด้วยเมื่อต้องรีสตาร์ท proxy
+
+#### สำหรับผู้พัฒนา addon
+- `registerMapMarkers` ใส่หมุดของคุณบนแผนที่ได้ (จุดหมาย ร้าน กิจกรรม) และ `kzpieces/*.json` ใน jar พาชิ้น UI ของคุณมาได้
+
 ## v1.3.1 (2026-12-29)
 
 ### English

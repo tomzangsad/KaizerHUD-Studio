@@ -2,8 +2,8 @@
 
 [English](#english) · [ภาษาไทย](#ภาษาไทย)
 
-> **Status:** Available since **v1.2.2** (`KaizerCore 1.1.2+`).
-> **สถานะ:** ใช้งานได้ตั้งแต่ **v1.2.2** (`KaizerCore 1.1.2+`)
+> Needs **KaizerCore 1.1.2** or newer.
+> ต้องใช้ **KaizerCore 1.1.2** ขึ้นไป
 
 ---
 
@@ -119,6 +119,7 @@ public final class MyAddon extends KaizerAddon {
 | `registerVarProvider(prefix, provider)` | Text / Label / Tooltip | `{daily_streak}`, `{daily_status_1}` |
 | `registerItemProvider(prefix, provider)` | Item Element (`item`) | `daily:1` (Java + Bedrock) |
 | `registerTooltipProvider(prefix, provider)` | Button Tooltip (`tooltip`) | `daily:1` (Adventure Component) |
+| `registerMapMarkers(name, provider)` | World Map (KaizerCore 1.2.2+) | `(player, world) -> List.of(new MapMarker("spawn", 0, 0, "&aSpawn", 0x46D25A))` |
 | `registerListener(listener)` | Bukkit `Listener` | Auto-unregistered on unload |
 | `api().openInput(p, title, initial, cb)` | Native Input Prompt | Java Dialog / Bedrock CustomForm / Chat |
 | `extractDefaultMenus(dir)` | Bundled Menus | Extracts default YAML into `gui/` if absent |
@@ -149,6 +150,44 @@ Inside `registerAction(prefix, ctx -> ...)`:
 | `/kcore addons reload [id]` | `kaizerui.admin` | Hot-reload one addon or all addons from disk |
 
 ---
+
+### Your Own UI Pieces (no KaizerCore update needed)
+
+An addon can bring a kind of element that neither KaizerCore nor GUI Studio knows: a candle chart, a calendar, a game board, a gauge. A piece is a **grid of pictures**, and the addon says live which picture is in which cell. It works on Java holograms and on Bedrock.
+
+1. Put a file in your jar: `kzpieces/<name>.json`
+
+```json
+{
+  "kzpiece": 1,
+  "id": "my_gauge",
+  "name": "Pressure gauge",
+  "columns": 1, "rows": 1,
+  "size": [80, 80],
+  "source": "{gauge_now}",
+  "empty": "a0",
+  "sample": "a7",
+  "pictures": { "a0": "<PNG as base64>", "a1": "…", "a7": "…" }
+}
+```
+
+2. Give the text with a variable provider. It is one code per cell, row by row from the top left:
+
+```java
+registerVarProvider("gauge_", (player, key) -> key.equals("gauge_now") ? "a" + level(player) : null);
+```
+
+3. In GUI Studio: **Insert → Add-on piece…**, choose the jar, place it, export. Needs KaizerCore 1.2.2 or newer.
+
+| Rule | |
+|---|---|
+| Codes | 1-3 small letters or digits, start with a letter, all equally long |
+| Grid | at most 96 columns, 48 rows, 1200 cells; columns x code length at most 230 |
+| Pictures | PNG, at most 512, 3 MB together |
+| Missing or unknown codes | shown as the `empty` picture |
+| Pressing a cell | put buttons over the cells |
+
+`plugins/KaizerMarket` is a complete example (`Candles.java`, `Curve.java`, `tools/make-pieces.mjs`).
 
 ### Part 2: Skript Integration (`softdepend: [Skript]`)
 
@@ -267,6 +306,7 @@ api.unregisterOwner("myplugin");
 | `registerVarProvider("daily_", (p, k) -> ...)` | Text / Label / Tooltip | `{daily_streak}`, `{daily_status_1}` |
 | `registerItemProvider("daily", (p, arg) -> ...)` | Item Element | `daily:1` (แสดงทั้ง Java + Bedrock) |
 | `registerTooltipProvider("daily", (p, arg) -> ...)` | Button Tooltip | `daily:1` (รองรับ Adventure Component) |
+| `registerMapMarkers("warps", (p, world) -> ...)` | หมุดบน World Map (KaizerCore 1.2.2+) | คืนรายการ `MapMarker(id, x, z, ชื่อ, สี)` เฉพาะที่ผู้เล่นคนนั้นเห็นได้ |
 | `api().openInput(p, title, init, val -> ...)` | กล่องพิมพ์ข้อความ | Java Dialog / Bedrock CustomForm / Chat |
 
 4. **บิลด์ `.jar` แล้วนำไปวางใน `plugins/KaizerCore/addons/`** จากนั้นพิมพ์คำสั่งในเกม:
@@ -275,6 +315,16 @@ api.unregisterOwner("myplugin");
    - `/kcore addons reload [id]` — รีโหลด Addon สดโดยไม่ต้องรีเซิร์ฟ (รองรับ Windows ไม่ติดล็อกไฟล์)
 
 ---
+
+### ทำชิ้น UI ของตัวเอง (ไม่ต้องอัปเดต KaizerCore)
+
+addon พาชิ้นที่ KaizerCore และ GUI Studio ไม่รู้จักมาได้เอง เช่น แท่งเทียน ปฏิทิน กระดานเกม หรือเกจ ชิ้นหนึ่งคือ **ตารางช่องรูป** และ addon บอกสดๆ ว่าช่องไหนใช้รูปไหน ใช้ได้ทั้ง Java (hologram) และ Bedrock
+
+1. ใส่ไฟล์ `kzpieces/<ชื่อ>.json` ในไฟล์ jar (รูปแบบตามตัวอย่างภาษาอังกฤษด้านบน)
+2. ส่งข้อความด้วย `registerVarProvider`: หนึ่งรหัสต่อหนึ่งช่อง ไล่จากซ้ายบนทีละแถว
+3. ใน GUI Studio เลือก **Insert → Add-on piece…** เลือกไฟล์ jar วางบนหน้า แล้ว export
+
+ถ้าอยากให้กดช่องได้ ให้วางปุ่มทับช่องนั้น ตัวอย่างเต็มอยู่ใน `plugins/KaizerMarket`
 
 ### ส่วนที่ 2: การใช้งานร่วมกับ Skript (`.sk`)
 

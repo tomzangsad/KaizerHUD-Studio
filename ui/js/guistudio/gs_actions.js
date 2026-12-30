@@ -137,6 +137,38 @@
         return { kind: 'require', op: '>=', left: expr, right: '1', failMsg };
     }
 
+    // playertime: / playerweather: what only this player sees
+    const DAY_TIMES = [['day', 'Morning'], ['noon', 'Noon'], ['sunset', 'Sunset'], ['night', 'Night'], ['midnight', 'Midnight'], ['reset', 'Back to the real time']];
+    const WEATHERS = [['clear', 'Clear sky'], ['rain', 'Rain'], ['reset', 'Back to the real weather']];
+    // ah:<what>[:<value>]: [what, label, choices of the value | placeholder of a text box | nothing]
+    const AH_ACTIONS = [
+        ['tab', 'Open a tab', [['market', 'Market'], ['my', 'My items'], ['expired', 'Expired']]],
+        ['cat', 'Show a category', [['all', 'All'], ['weapons', 'Weapons & armor'], ['tools', 'Tools'], ['ores', 'Ores'], ['blocks', 'Blocks'], ['food', 'Food'], ['potions', 'Potions'], ['misc', 'Other']]],
+        ['sort', 'Change the order', [['next', 'Next order'], ['newest', 'Newest first'], ['price_asc', 'Cheapest first'], ['price_desc', 'Most expensive first'], ['expiring', 'Ending soon first']]],
+        ['page', 'Turn the page', [['next', 'Next page'], ['prev', 'Previous page'], ['1', 'First page']]],
+        ['search', 'Search', '{search}'],
+        ['clearsearch', 'Clear the search'],
+        ['select', 'Choose a listing (slot)', '1'],
+        ['action', 'Buy / cancel / claim the chosen listing'],
+        ['confirm_buy', 'Buy without asking again'],
+        ['sellprompt', 'Ask for a price, then sell the held item'],
+        ['sell', 'Sell the held item for', '{price}'],
+        ['claimmoney', 'Collect the money of sold items'],
+    ];
+    /** first : that is not inside a {token:…} */
+    function colonOf(s) {
+        let depth = 0;
+        for (let i = 0; i < s.length; i++) {
+            if (s[i] === '{') depth++;
+            else if (s[i] === '}') depth = Math.max(0, depth - 1);
+            else if (s[i] === ':' && !depth) return i;
+        }
+        return -1;
+    }
+    /** the value a freshly chosen ah: action starts with */
+    const ahFirst = (what) => { const d = AH_ACTIONS.find(x => x[0] === what); return d && d[2] ? (Array.isArray(d[2]) ? d[2][0][0] : d[2]) : ''; };
+    const split2 = (s) => { const c = colonOf(s); return c < 0 ? [s.trim(), ''] : [s.slice(0, c).trim(), s.slice(c + 1).trim()]; };
+
     function parseLine(raw) {
         const s = String(raw || '').trim();
         if (!s) return null;
@@ -201,6 +233,9 @@
         if ((m = /^spin(?::(.*))?$/i.exec(s))) {
             return { kind: 'spin', target: (m[1] || '').trim() };
         }
+        if ((m = /^event:(.*)$/i.exec(s))) {
+            return { kind: 'event', key: m[1].trim() };
+        }
         if ((m = /^map:(.*)$/i.exec(s))) {
             return { kind: 'map', move: m[1].trim().toLowerCase() };
         }
@@ -209,6 +244,29 @@
         }
         if ((m = /^(set|add|mul):([^=]+)=(.*)$/i.exec(s))) {
             return { kind: 'var', op: m[1].toLowerCase(), varName: m[2].trim(), val: m[3].trim() };
+        }
+        if ((m = /^save:\s*([^=]+?)\s*(\+=|-=|=)\s*(.*)$/i.exec(s))) {
+            return { kind: 'save', key: m[1], saveOp: m[2], val: m[3].trim() };
+        }
+        if ((m = /^server:(.*)$/i.exec(s))) {
+            return { kind: 'server', server: m[1].trim() };
+        }
+        if ((m = /^playertime:(.*)$/i.exec(s))) {
+            return { kind: 'ptime', when: m[1].trim() || 'reset' };
+        }
+        if ((m = /^playerweather:(.*)$/i.exec(s))) {
+            return { kind: 'pweather', weather: m[1].trim() || 'reset' };
+        }
+        if ((m = /^input:(.*)$/i.exec(s))) {
+            return { kind: 'input', target: m[1].trim() };
+        }
+        if ((m = /^ah:(.*)$/i.exec(s))) {
+            const [what, val] = split2(m[1]);
+            return { kind: 'ah', what: AH_ACTIONS.some(x => x[0] === what.toLowerCase()) ? what.toLowerCase() : what, val };
+        }
+        if ((m = /^sk:(.*)$/i.exec(s))) {
+            const [name, arg] = split2(m[1]);
+            return { kind: 'sk', name, arg };
         }
         return { kind: 'other', raw: s };
     }
@@ -264,6 +322,20 @@
         if (a.kind === 'spin') return `spin:${String(a.target || '').trim()}`;
         if (a.kind === 'scroll') return `scroll:${String(a.target || '').trim()}:${String(a.arg || '0:28').trim()}`;
         if (a.kind === 'map') return `map:${String(a.move || 'home').trim()}`;
+        if (a.kind === 'event') return `event:${String(a.key || '').trim() || 'my_event'}`;
+        if (a.kind === 'save') return `save:${String(a.key || '').trim() || 'my_value'}${a.saveOp || '='}${String(a.val == null ? '' : a.val).trim()}`;
+        if (a.kind === 'server') return `server:${String(a.server || '').trim()}`;
+        if (a.kind === 'ptime') return `playertime:${String(a.when || 'reset').trim()}`;
+        if (a.kind === 'pweather') return `playerweather:${String(a.weather || 'reset').trim()}`;
+        if (a.kind === 'input') return `input:${String(a.target || '').trim()}`;
+        if (a.kind === 'ah') {
+            const val = String(a.val == null ? '' : a.val).trim();
+            return `ah:${a.what || 'tab'}${val ? ':' + val : ''}`;
+        }
+        if (a.kind === 'sk') {
+            const arg = String(a.arg || '').trim();
+            return `sk:${String(a.name || 'my_action').trim()}${arg ? ':' + arg : ''}`;
+        }
         if (a.kind === 'var') return `${a.op || 'set'}:${String(a.varName || 'qty').trim()}=${String(a.val || '1').trim()}`;
         return String(a.raw || '').trim();
     }
@@ -291,26 +363,145 @@
         return parts.length ? parts.join('') : `<div class="gs-ab-empty">No matching placeholder</div>`;
     }
 
-    const GUI_VARS_GROUP = {
-        name: '⚡ GUI Variables',
-        install: 'Built into KaizerCore menus (session & open parameters)',
-        items: [
-            { p: '{qty}', d: 'Quantity variable from Input or URL param' },
-            { p: '{price}', d: 'Unit price parameter' },
-            { p: '{qty*price}', d: 'Calculated total price' },
-            { p: '{item_id}', d: 'Dynamic item id passed to confirm menu' },
-            { p: '{item_name}', d: 'Dynamic item display name' },
-            { p: '{mode}', d: 'Trade mode (Buy / Sell)' },
-            { p: '{cmd}', d: 'Dynamic command string' },
-        ],
-        values: {},
-    };
+    // What KaizerCore fills in by itself, in menu texts, conditions and actions (Saved, UseLimits, TextTokens, Homes, AuctionHook)
+    const BUILT_IN = 'Built into KaizerCore, no other plugin needed.';
+    const GUI_VARS_GROUPS = [
+        {
+            name: '⚡ GUI Variables',
+            install: BUILT_IN + ' They live while menus are open: a typing box, a slider or "set:" fills them, or open:page?name=value.',
+            items: [
+                { p: '{<variable>}', d: 'Any variable: the name of a typing box, slider, dropdown or switch, or from set: / open:page?name=value' },
+                { p: '{qty}', d: 'Quantity variable from Input or URL param' },
+                { p: '{price}', d: 'Unit price parameter' },
+                { p: '{qty*price}', d: 'Calculated total price (two variables with + - * /)' },
+                { p: '{item_id}', d: 'Dynamic item id passed to confirm menu' },
+                { p: '{item_name}', d: 'Dynamic item display name' },
+                { p: '{mode}', d: 'Trade mode (Buy / Sell)' },
+                { p: '{cmd}', d: 'Dynamic command string' },
+            ],
+        },
+        {
+            name: '⚡ Saved & Limits',
+            install: BUILT_IN + ' Kept on the player, also after a restart.',
+            items: [
+                { p: '{saved:<key>|0}', d: 'Value kept with save:key=…, save:key+=1 or save:key-=1. Behind the | stands what to show when there is none' },
+                { p: '{toggle:<key>}', d: 'true or false: an on / off kept with toggle:key' },
+                { p: '{cooldown:<key>}', d: 'Time left of a Cooldown with this key, such as 4m 5s. Empty when it is over' },
+                { p: '{ready:<key>}', d: 'true when the Cooldown or Usage Limit with this key lets the player click again' },
+                { p: '{uses:<key>}', d: 'How many uses of a Usage Limit with this key are left' },
+                { p: '{account:state}', d: 'AuthMe: in (signed in), out (has an account), new (no account yet)' },
+                { p: '{account:min}', d: 'AuthMe: shortest password allowed' },
+            ],
+        },
+        {
+            name: '⚡ Sums, Bars & Time',
+            install: BUILT_IN + ' PlaceholderAPI placeholders work inside them.',
+            items: [
+                { p: '{calc:<%player_level%*10+5>}', d: 'A sum: + - * / ( ) and floor( ) ceil( ) round( ) min( , ) max( , )' },
+                { p: '{calc:floor(<%player_exp%/100>)}', d: 'A sum rounded down' },
+                { p: '{bar:<%player_health%>/20:10:&c■:&8■}', d: 'Progress bar as text: value / max : cells : full cell : empty cell' },
+                { p: '{countdown:<2027-01-01 00:00>|Started!}', d: 'Time left to a date (server time). Behind the | stands the text once it is over' },
+                { p: '{countdown:daily <20:00>}', d: 'Time left to this hour every day' },
+                { p: '{countdown:weekly <sat 20:00>}', d: 'Time left to this day and hour every week (mon tue wed thu fri sat sun)' },
+            ],
+        },
+        {
+            name: '⚡ Homes & Worlds',
+            install: BUILT_IN + ' Homes come from the homes plugin of the server (such as EssentialsX or HuskHomes). Numbers start at 1.',
+            items: [
+                { p: '{home_count}', d: 'How many homes the player has' },
+                { p: '{home_1}', d: 'Name of home 1 (2, 3, … for the next ones)' },
+                { p: '{home_1_world}', d: 'World of home 1' },
+                { p: '{home_1_x}', d: 'X of home 1 (also _y and _z)' },
+                { p: '{homes_plugin}', d: 'The plugin the homes come from' },
+                { p: '{world}', d: 'World the player is in, or the one given with open:page?world=name' },
+                { p: '{world_count}', d: 'How many worlds are loaded' },
+                { p: '{world_1}', d: 'Name of loaded world 1 (2, 3, …)' },
+            ],
+        },
+        {
+            name: '⚡ Auction House',
+            install: 'Built into KaizerCore, needs zAuctionHouse. Slots start at 1.',
+            items: [
+                { p: '{ah_installed}', d: 'true when zAuctionHouse is there' },
+                { p: '{ah_total}', d: 'How many listings there are' },
+                { p: '{ah_page_text}', d: 'Page such as 1 / 4 (also {ah_page} and {ah_pages})' },
+                { p: '{ah_tab}', d: 'Open tab: market, my or expired ({ah_tab_label} = its name)' },
+                { p: '{ah_cat}', d: 'Chosen category' },
+                { p: '{ah_sort_label}', d: 'Name of the chosen order ({ah_sort} = its id)' },
+                { p: '{ah_search_display}', d: 'What is searched for ({ah_search} = empty when nothing)' },
+                { p: '{ah_s1_present}', d: 'Slot 1: true when there is a listing' },
+                { p: '{ah_s1_selected}', d: 'Slot 1: true when it is the chosen one' },
+                { p: '{ah_s1_name}', d: 'Slot 1: item name' },
+                { p: '{ah_s1_price}', d: 'Slot 1: price' },
+                { p: '{ah_s1_qty}', d: 'Slot 1: amount, empty for one' },
+                { p: '{ah_s1_time}', d: 'Slot 1: time left' },
+                { p: '{ah_s1_seller}', d: 'Slot 1: seller' },
+                { p: '{ah_s1_badge}', d: 'Slot 1: BID for a bid' },
+                { p: '{ah_s1_tip}', d: 'Slot 1: everything in one line' },
+                { p: '{ah_sel_has}', d: 'true when a listing is chosen' },
+                { p: '{ah_sel_name}', d: 'Chosen listing: item name' },
+                { p: '{ah_sel_price}', d: 'Chosen listing: price' },
+                { p: '{ah_sel_unit_price}', d: 'Chosen listing: price for one' },
+                { p: '{ah_sel_qty}', d: 'Chosen listing: amount' },
+                { p: '{ah_sel_seller}', d: 'Chosen listing: seller' },
+                { p: '{ah_sel_time}', d: 'Chosen listing: time left' },
+                { p: '{ah_sel_listed}', d: 'Chosen listing: when it was put up' },
+                { p: '{ah_sel_tag}', d: 'Chosen listing: MARKET, BID, MY ITEM or EXPIRED' },
+                { p: '{ah_sel_btn}', d: 'Chosen listing: text for the buy button' },
+            ],
+        },
+        {
+            name: '⚡ KaizerCore for PAPI',
+            install: 'For other plugins (scoreboard, chat, holograms): the same values through PlaceholderAPI.',
+            items: [
+                { p: '%kaizercore_saved_<key>%', d: 'The same as {saved:key}' },
+                { p: '%kaizercore_toggle_<key>%', d: 'The same as {toggle:key}' },
+                { p: '%kaizercore_account_state%', d: 'The same as {account:state}' },
+                { p: '%kaizercore_minimap_on%', d: 'true when the player has the HUD minimap on' },
+            ],
+        },
+    ];
+
+    /** the names this project really uses, ready to click: {saved:…}, {toggle:…}, {cooldown:…}, {ready:…}, {uses:…} and variables */
+    function usedInProject() {
+        const P = GS.Editor && GS.Editor.project;
+        if (!P || !P.menus) return null;
+        const found = new Map(), add = (p, d) => { if (!found.has(p)) found.set(p, d); };
+        const text = [], vars = [];
+        const walk = (v, k) => {
+            if (typeof v === 'string') {
+                if (k === 'varName' && v.trim()) vars.push(v.trim());
+                else if (v.length < 4000 && !v.startsWith('data:')) text.push(v);
+            } else if (Array.isArray(v)) v.forEach(x => walk(x, k));
+            else if (v && typeof v === 'object') Object.keys(v).forEach(q => walk(v[q], q));
+        };
+        walk(P.menus, '');
+        const N = '([A-Za-z0-9_.\\-]+)', all = (re, fn) => text.forEach(s => { for (const m of s.matchAll(re)) fn(m); });
+        // as written in texts first: they carry their own value behind the |
+        all(new RegExp('\\{(saved|toggle|cooldown|ready|uses):' + N + '(?:\\|[^{}]*)?\\}', 'g'), m => { if (![...found.keys()].some(p => p.startsWith('{' + m[1] + ':' + m[2]) && /[|}]/.test(p[m[1].length + m[2].length + 2]))) add(m[0], { saved: 'Kept value', toggle: 'Kept on / off', cooldown: 'Time left', ready: 'true when it can be used again', uses: 'Uses left' }[m[1]]); });
+        const has = (kind, key) => [...found.keys()].some(p => p.startsWith('{' + kind + ':' + key + '}') || p.startsWith('{' + kind + ':' + key + '|'));
+        all(/^\s*save:\s*([A-Za-z0-9_.\-]+?)\s*(?:\+=|-=|=)/g, m => { if (!has('saved', m[1])) add('{saved:' + m[1] + '|0}', 'Kept value'); });
+        all(new RegExp('^\\s*toggle:' + N, 'g'), m => { if (!has('toggle', m[1])) add('{toggle:' + m[1] + '}', 'Kept on / off'); });
+        all(new RegExp('^\\s*(cooldown|limit):[^@|]*@' + N, 'g'), m => { const k = m[1] === 'limit' ? 'uses' : 'cooldown'; if (!has(k, m[2])) add('{' + k + ':' + m[2] + '}', k === 'uses' ? 'Uses left' : 'Time left'); if (!has('ready', m[2])) add('{ready:' + m[2] + '}', 'true when it can be used again'); });
+        all(new RegExp('^\\s*(?:set|add):' + N + '\\s*=', 'g'), m => vars.push(m[1]));
+        vars.filter(v => /^[A-Za-z0-9_.\-]+$/.test(v)).forEach(v => add('{' + v + '}', 'Variable'));
+        if (!found.size) return null;
+        const rank = { v: 0, s: 1, t: 2, c: 3, r: 4, u: 5 }, of = (p) => { const m = p.match(/^\{(saved|toggle|cooldown|ready|uses):/); return m ? rank[m[1][0]] : 0; };
+        return { name: '⚡ Used in this project', install: 'Names your pages already use.', items: [...found].map(([p, d]) => ({ p, d })).sort((a, b) => of(a.p) - of(b.p) || a.p.localeCompare(b.p)) };
+    }
+
+    /** the KaizerCore groups of the placeholder window: the project's own names first */
+    function varGroups() {
+        const used = usedInProject();
+        return used ? [used].concat(GUI_VARS_GROUPS) : GUI_VARS_GROUPS;
+    }
 
     function openVarMenu(anchor, onPick, opts) {
         if (window.PapiPicker && typeof window.PapiPicker.pick === 'function') {
             window.PapiPicker.pick({
                 label: (opts && opts.label) || 'GUI',
-                extraGroups: [GUI_VARS_GROUP],
+                extraGroups: varGroups(),
                 onPick: (item) => { if (onPick) onPick(item.p, item); },
             });
             return;
@@ -367,6 +558,7 @@
                 <option value="nav:close">Close Menu</option>
                 <option value="nav:next">Next Page</option>
                 <option value="nav:prev">Previous Page</option>
+                <option value="server">Send to Another Server (proxy)</option>
               </optgroup>
               <optgroup label="Multi-Currency (PlayerPoints / CoinsEngine)">
                 <option value="cur:points_take">PlayerPoints: Take Points</option>
@@ -390,14 +582,33 @@
                 <option value="message">Send Chat Message</option>
                 <option value="toggle">Toggle Variable (ON / OFF)</option>
                 <option value="var:add">Add to Variable (+ / -)</option>
+                <option value="var:mul">Multiply Variable (×)</option>
                 <option value="var:set">Set Variable (=)</option>
-                <option value="raw:save">Keep a Value on the Player (saved)</option>
+                <option value="save">Keep a Value on the Player (saved)</option>
+                <option value="input">Ask for Input (typing box)</option>
+                <option value="ptime">Player Time (only they see it)</option>
+                <option value="pweather">Player Weather (only they see it)</option>
                 <option value="raw:login">AuthMe: Sign In</option>
                 <option value="raw:register">AuthMe: Create Account</option>
                 <option value="raw:logout">AuthMe: Sign Out</option>
                 <option value="spin">Spin Crate Roulette</option>
                 <option value="scroll">Scroll Viewport</option>
                 <option value="map">Move World Map</option>
+              </optgroup>
+              <optgroup label="Auction House (zAuctionHouse)">
+                <option value="ah:tab">Open a Tab</option>
+                <option value="ah:cat">Show a Category</option>
+                <option value="ah:sort">Change the Order</option>
+                <option value="ah:page">Turn the Page</option>
+                <option value="ah:search">Search</option>
+                <option value="ah:select">Choose a Listing</option>
+                <option value="ah:action">Buy / Cancel / Claim</option>
+                <option value="ah:sellprompt">Sell the Held Item</option>
+                <option value="ah:claimmoney">Collect Money</option>
+              </optgroup>
+              <optgroup label="Scripts">
+                <option value="sk">Call a Skript / Addon Action</option>
+                <option value="event">Tell a Plugin (event key)</option>
               </optgroup>
             </select>
             <button type="button" class="ghost-btn small ${rawMode ? 'active' : ''}" id="gs-ab-raw" title="Toggle Raw Action Code">&lt;/&gt; Raw</button>
@@ -406,7 +617,7 @@
         if (rawMode) {
             return topBar + editor.field('Actions (one per line)', 'actions', (el.actions || []).join('\n'), {
                 type: 'textarea', rows: 6,
-                hint: 'Supported: <code>require:</code> · <code>cooldown:24h@key</code> · <code>limit:3/day@key</code> · <code>points:</code> · <code>currency:</code> · <code>open:</code> · <code>buy/sell/trade:</code> · <code>player/console:</code> · <code>toggle:</code> · <code>save:key+=1</code> · <code>auth:</code> · <code>sound:</code> · <code>message:</code>'
+                hint: 'Supported: <code>require:</code> · <code>cooldown:24h@key</code> · <code>limit:3/day@key</code> · <code>points:</code> · <code>currency:</code> · <code>open:</code> · <code>buy/sell/trade:</code> · <code>player/console:</code> · <code>toggle:</code> · <code>save:key+=1</code> · <code>auth:</code> · <code>input:</code> · <code>server:</code> · <code>playertime:</code> · <code>playerweather:</code> · <code>ah:</code> · <code>sk:</code> · <code>sound:</code> · <code>message:</code>'
             });
         }
 
@@ -627,13 +838,98 @@
                 </div>`;
             }
 
+            if (a.kind === 'event') {
+                return `<div class="gs-ab-card">
+                    <div class="gs-ab-head"><b>Tell a Plugin</b>${headBtns}</div>
+                    <input type="text" data-ab-set="${idx}:key" value="${esc(a.key)}" placeholder="my_event" spellcheck="false" />
+                    <div class="gs-hint">KaizerCore passes this key to other plugins (MenuClickEvent). By itself it does nothing.</div>
+                </div>`;
+            }
+
             if (a.kind === 'map') {
                 const mOpts = [['up', '▲ Move up (north)'], ['down', '▼ Move down (south)'], ['left', '◀ Move left (west)'], ['right', '▶ Move right (east)'],
-                    ['in', '+ Zoom in (closer)'], ['out', '− Zoom out (see more)'], ['home', '● Back to the player']];
+                    ['in', '+ Zoom in (closer)'], ['out', '− Zoom out (see more)'], ['home', '● Back to the player'],
+                    ['to', '⌖ Show a place (X Z)'], ['markers', 'Pins on / off'], ['names', 'Names of the pins on / off']];
+                const place = /^to\b/i.test(a.move || '') ? String(a.move).slice(2).trim() : null;
                 return `<div class="gs-ab-card">
                     <div class="gs-ab-head"><b>Move World Map</b>${headBtns}</div>
-                    <select data-ab-set="${idx}:move">${mOpts.map(([v, l]) => `<option value="${v}" ${v === a.move ? 'selected' : ''}>${l}</option>`).join('')}</select>
+                    <select data-ab-set="${idx}:move">${mOpts.map(([v, l]) => `<option value="${v}" ${v === (place === null ? a.move : 'to') ? 'selected' : ''}>${l}</option>`).join('')}</select>
+                    ${place === null ? '' : `<input type="text" data-ab-set="${idx}:mapPlace" value="${esc(place)}" placeholder="{home_1_x} {home_1_z}" />`}
                     <div class="gs-hint">Moves the page's big maps. Bedrock: the page opens again around the new spot. Java: at once.</div>
+                </div>`;
+            }
+
+            // a value that is none of the choices (another spelling, a {variable}) stays as it is
+            const choice = (field, list, cur) => `<select data-ab-set="${idx}:${field}">${list.map(([v, l]) => `<option value="${esc(v)}" ${v === cur ? 'selected' : ''}>${esc(l)}</option>`).join('')}${list.some(([v]) => v === cur) ? '' : `<option value="${esc(cur)}" selected>${esc(cur || '(choose)')}</option>`}</select>`;
+            const textRow = (field, val, ph) => `<div class="gs-ab-rowitem">
+                        <input type="text" data-ab-set="${idx}:${field}" value="${esc(val)}" placeholder="${esc(ph)}" />
+                        <button type="button" class="ghost-btn small" data-ab-var="${idx}:${field}" title="Insert Variable">{ }</button>
+                    </div>`;
+
+            if (a.kind === 'save') {
+                return `<div class="gs-ab-card">
+                    <div class="gs-ab-head"><b>Keep a Value on the Player</b>${headBtns}</div>
+                    <div class="gs-grid3">
+                        <input type="text" data-ab-set="${idx}:key" value="${esc(a.key)}" placeholder="points" title="Name of the value" />
+                        ${choice('saveOp', [['=', 'Set (=)'], ['+=', 'Add (+)'], ['-=', 'Take (−)']], a.saveOp)}
+                        <input type="text" data-ab-set="${idx}:val" value="${esc(a.val)}" placeholder="${a.saveOp === '=' ? 'empty = forget it' : '1'}" />
+                    </div>
+                    <div class="gs-hint">Kept after a restart. Show it with <code>{saved:${esc(a.key)}|0}</code></div>
+                </div>`;
+            }
+
+            if (a.kind === 'server') {
+                return `<div class="gs-ab-card kind-cmd">
+                    <div class="gs-ab-head"><b>Send to Another Server</b>${headBtns}</div>
+                    ${textRow('server', a.server, 'lobby')}
+                    <div class="gs-hint">The server's name in the config of your proxy (Velocity / BungeeCord).</div>
+                </div>`;
+            }
+
+            if (a.kind === 'ptime') {
+                const known = DAY_TIMES.some(([v]) => v === a.when);
+                return `<div class="gs-ab-card">
+                    <div class="gs-ab-head"><b>Player Time</b>${headBtns}</div>
+                    <select data-ab-set="${idx}:when">${DAY_TIMES.map(([v, l]) => `<option value="${v}" ${v === a.when ? 'selected' : ''}>${l}</option>`).join('')}<option value="${known ? '13000' : esc(a.when)}" ${known ? '' : 'selected'}>Exact time (0 to 24000)…</option></select>
+                    ${known ? '' : textRow('when', a.when, '13000')}
+                    <div class="gs-hint">Only this player sees it. It stays until "Back to the real time" or until they leave.</div>
+                </div>`;
+            }
+
+            if (a.kind === 'pweather') {
+                return `<div class="gs-ab-card">
+                    <div class="gs-ab-head"><b>Player Weather</b>${headBtns}</div>
+                    ${choice('weather', WEATHERS, a.weather)}
+                    <div class="gs-hint">Only this player sees it. It stays until "Back to the real weather" or until they leave.</div>
+                </div>`;
+            }
+
+            if (a.kind === 'input') {
+                const boxes = editor.menu().elements.filter(x => x.type === 'input');
+                const cur = (boxes.find(x => x.id === a.target) || boxes.find(x => String(x.varName).toLowerCase() === String(a.target).toLowerCase()) || { id: a.target }).id;
+                return `<div class="gs-ab-card">
+                    <div class="gs-ab-head"><b>Ask for Input</b>${headBtns}</div>
+                    ${boxes.length ? choice('target', boxes.map(x => [x.id, `${x.name || x.id} {${x.varName}}`]), cur) : `<input type="text" data-ab-set="${idx}:target" value="${esc(a.target)}" placeholder="(no typing box on this page)" />`}
+                    <div class="gs-hint">Opens the typing window of this box, as if the player had clicked the box.</div>
+                </div>`;
+            }
+
+            if (a.kind === 'ah') {
+                const def = AH_ACTIONS.find(x => x[0] === a.what), arg = def && def[2];
+                return `<div class="gs-ab-card">
+                    <div class="gs-ab-head"><b>Auction House</b>${headBtns}</div>
+                    ${choice('what', AH_ACTIONS.map(([v, l]) => [v, l]), a.what)}
+                    ${Array.isArray(arg) ? choice('val', arg, a.val || (a.what === 'sort' ? 'next' : a.what === 'cat' ? 'all' : a.val)) : arg || a.val ? textRow('val', a.val, arg || '') : ''}
+                    <div class="gs-hint">Needs zAuctionHouse. Show listings with <code>{ah_s1_name}</code>, <code>{ah_sel_price}</code>, … (the { } list has them all).</div>
+                </div>`;
+            }
+
+            if (a.kind === 'sk') {
+                return `<div class="gs-ab-card kind-cmd">
+                    <div class="gs-ab-head"><b>Call a Skript / Addon Action</b>${headBtns}</div>
+                    <input type="text" data-ab-set="${idx}:name" value="${esc(a.name)}" placeholder="my_action" title="Name of the action" />
+                    ${textRow('arg', a.arg, 'Value to send along (optional)')}
+                    <div class="gs-hint">In Skript: <code>on kaizer action "${esc(a.name)}":</code></div>
                 </div>`;
             }
 
@@ -650,14 +946,14 @@
         if (!el || !root) return;
         const parsed = (el.actions || []).map(parseLine).filter(Boolean);
 
-        const commit = (rerender = true) => {
-            editor.checkpoint();
+        // Typing keeps the panel as it is: drawing it again would take the cursor out of the field after every letter.
+        // One field typed in is one Undo step.
+        let typing = null;
+        const commit = (rerender = true, field = null) => {
+            if (rerender || !field || field !== typing) editor.checkpoint();
+            typing = rerender ? null : field;
             el.actions = serializeList(parsed);
-            editor.changed();
-            if (!rerender) {
-                editor.renderPages();
-                editor.renderStatus();
-            }
+            editor.changed(!rerender);
         };
 
         const rawBtn = root.querySelector('#gs-ab-raw');
@@ -692,7 +988,16 @@
             else if (v === 'sound') parsed.push({ kind: 'sound', sound: 'minecraft:ui.button.click' });
             else if (v === 'message') parsed.push({ kind: 'message', text: '&aAction completed!' });
             else if (v === 'var:add') parsed.push({ kind: 'var', op: 'add', varName: 'qty', val: '1' });
-            else if (v.startsWith('raw:')) parsed.push({ kind: 'other', raw: { save: 'save:points+=1', login: 'auth:login:pw > main', register: 'auth:register:pw:pw2 > main', logout: 'auth:logout' }[v.slice(4)] });
+            else if (v === 'var:mul') parsed.push({ kind: 'var', op: 'mul', varName: 'qty', val: '2' });
+            else if (v === 'save') parsed.push({ kind: 'save', key: 'points', saveOp: '+=', val: '1' });
+            else if (v === 'server') parsed.push({ kind: 'server', server: 'lobby' });
+            else if (v === 'ptime') parsed.push({ kind: 'ptime', when: 'day' });
+            else if (v === 'pweather') parsed.push({ kind: 'pweather', weather: 'clear' });
+            else if (v === 'event') parsed.push({ kind: 'event', key: 'my_event' });
+            else if (v === 'sk') parsed.push({ kind: 'sk', name: 'my_action', arg: '' });
+            else if (v === 'input') { const box = editor.menu().elements.find(x => x.type === 'input'); parsed.push({ kind: 'input', target: box ? box.id : '' }); }
+            else if (v.startsWith('ah:')) { const what = v.slice(3); parsed.push({ kind: 'ah', what, val: ahFirst(what) }); }
+            else if (v.startsWith('raw:')) parsed.push({ kind: 'other', raw: { login: 'auth:login:pw > main', register: 'auth:register:pw:pw2 > main', logout: 'auth:logout' }[v.slice(4)] });
         else if (v === 'var:set') parsed.push({ kind: 'var', op: 'set', varName: 'qty', val: '1' });
             else if (v === 'spin') {
                 const r = editor.menu().elements.find(x => x.type === 'roulette');
@@ -723,9 +1028,9 @@
                 const [iS, field] = inp.dataset.abSet.split(':');
                 const a = parsed[Number(iS)];
                 if (!a) return;
-                a[field] = inp.value;
-                const needsRebuild = (inp.tagName === 'SELECT' && (field === 'mode' || field === 'op' || field === 'cMode'));
-                commit(needsRebuild);
+                if (field === 'mapPlace') a.move = 'to ' + inp.value; else a[field] = inp.value;
+                if (a.kind === 'ah' && field === 'what') a.val = ahFirst(a.what);
+                commit(inp.tagName === 'SELECT', inp);
             });
         });
 
@@ -733,14 +1038,14 @@
             const [iS, piS] = inp.dataset.abPk.split(':').map(Number);
             if (parsed[iS] && parsed[iS].params[piS]) {
                 parsed[iS].params[piS].k = inp.value;
-                commit(false);
+                commit(false, inp);
             }
         }));
         root.querySelectorAll('[data-ab-pv]').forEach(inp => inp.addEventListener('input', () => {
             const [iS, piS] = inp.dataset.abPv.split(':').map(Number);
             if (parsed[iS] && parsed[iS].params[piS]) {
                 parsed[iS].params[piS].v = inp.value;
-                commit(false);
+                commit(false, inp);
             }
         }));
         root.querySelectorAll('[data-ab-addp]').forEach(b => b.addEventListener('click', () => {
@@ -817,5 +1122,5 @@
         }));
     }
 
-    GS.ActionBuilder = { renderHtml, bind, openVarMenu, PAPI_GROUPS, parseLine, serializeAction };
+    GS.ActionBuilder = { renderHtml, bind, openVarMenu, varGroups, PAPI_GROUPS, parseLine, serializeAction };
 })();

@@ -647,7 +647,7 @@ elements:
     hover-sound: ""
     bedrock-slot: 6
     actions:
-      - "prevPage"
+      - "prev"
       - "sound:minecraft:ui.button.click"
     tooltip: "Previous Page (Crates)"
   - id: "bbafad196"
@@ -670,6 +670,6 @@ elements:
     hover-sound: ""
     bedrock-slot: 7
     actions:
-      - "nextPage"
+      - "next"
       - "sound:minecraft:ui.button.click"
     tooltip: "Next Page (Warps)"

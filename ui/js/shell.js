@@ -361,7 +361,7 @@
     function showShortcuts() {
         const rows = [
             ['New project', 'Ctrl+N'], ['Open project', 'Ctrl+O'], ['Save', 'Ctrl+S'], ['Save as', 'Ctrl+Shift+S'],
-            ['Export .mcpack', 'Ctrl+E'], ['Undo / Redo', 'Ctrl+Z / Ctrl+Y'], ['Copy / Paste', 'Ctrl+C / Ctrl+V'],
+            ['Export .mcpack', 'Ctrl+E'], ['Undo / Redo', 'Ctrl+Z / Ctrl+Y'], ['Copy / Cut / Paste', 'Ctrl+C / X / V'], ['Tools for what you point at', 'Right-click'],
             ['Duplicate', 'Ctrl+D'], ['Delete', 'Del'], ['Select all in group', 'Ctrl+A'], ['Deselect', 'Esc'],
             ['Nudge 0.1 / 1.0', 'Arrows / Ctrl+Arrows'], ['Zoom in / out', 'Mouse wheel  ·  Ctrl++ / Ctrl+−'],
             ['Pan canvas', 'Space+Drag  ·  Middle drag'], ['Select the element underneath', 'Alt+Click'],
@@ -389,8 +389,9 @@
         'exit': () => { if (appWindow) appWindow.close(); },
         'undo': () => App.undo(),
         'redo': () => App.redo(),
-        'copy': () => App.copySelected && App.copySelected(),
-        'paste': () => App.pasteClipboard && App.pasteClipboard(),
+        'cut': () => App.cutSelected(),
+        'copy': () => App.copySelected(),
+        'paste': () => App.pasteClipboard(),
         'duplicate': () => App.duplicateSelected && App.duplicateSelected(),
         'delete': () => App.removeSelected && App.removeSelected(),
         'select-all': selectAllInGroup,
@@ -561,10 +562,42 @@
             if (e.target.id === 'pasteboard') deselect();
         });
 
+        setupContextMenus();
         // No browser context menu outside text fields
         document.addEventListener('contextmenu', (e) => {
             if (!isTyping(e)) e.preventDefault();
         });
+    }
+
+    /** Right-click on an element (screen or list) and on an empty spot */
+    function setupContextMenus() {
+        const C = window.KZContext;
+        if (!C) return;
+        const it = (label, key, cmd, more) => Object.assign({ label, key, run: typeof cmd === 'function' ? cmd : () => run(cmd) }, more);
+        const elementItems = () => {
+            const els = App.getAllSelected(), n = els.length > 1 ? ` ${els.length}` : '', locked = els.every(e => e.lockPosition);
+            return [
+                it('Cut' + n, 'Ctrl+X', () => App.cutSelected()), it('Copy' + n, 'Ctrl+C', 'copy'), it('Paste', 'Ctrl+V', 'paste', { disabled: !App.clipboard }), it('Duplicate' + n, 'Ctrl+D', 'duplicate'), '-',
+                it('Bring forward', '', () => App.moveSelectedLayer(1)), it('Send backward', '', () => App.moveSelectedLayer(-1)), '-',
+                els.some(e => e.type === 'nameplate') ? null : it(locked ? 'Unlock position' : 'Lock position', '', () => { App.pushHistory(); els.forEach(e => { e.lockPosition = !locked; }); App.render(); }),
+                it('Select all in group', 'Ctrl+A', 'select-all'), '-',
+                it('Delete' + n, 'Del', 'delete', { danger: true })
+            ];
+        };
+        const emptyItems = () => [
+            it('Paste', 'Ctrl+V', 'paste', { disabled: !App.clipboard }), it('Select all in group', 'Ctrl+A', 'select-all'), '-',
+            it('Add image…', 'I', 'add-image'), it('Add text', 'T', 'add-text'), it('Add status bar…', 'B', 'add-bar'), it('Add player figure', 'H', 'add-head'), it('Add minimap', 'M', 'add-minimap'),
+            it('HUD from templates…', 'F', 'hud-forge'), '-', it('Undo', 'Ctrl+Z', 'undo'), it('Actual size', 'Ctrl+0', 'zoom-reset')
+        ];
+        const itemsFor = (e) => {
+            const node = e.target.closest('.preview-element[data-id], .element-item[data-id]');
+            if (!node) return emptyItems();
+            const id = parseInt(node.dataset.id, 10);
+            if (!App.selectedIds.includes(id)) App.selectElement(id);
+            return elementItems();
+        };
+        C.bind($('#pasteboard'), itemsFor);
+        C.bind(document.getElementById('element-list') || document.querySelector('.element-list'), itemsFor);
     }
 
     /* ───────────── tool strip tooltips ───────────── */

@@ -72,6 +72,11 @@ public abstract class KaizerAddon {
         api.registerAction(id(), prefix, handler);
     }
 
+    /** Pins on the big map of a menu, see {@link MapMarkerProvider} (KaizerCore 1.2.2) */
+    protected final void registerMapMarkers(String name, MapMarkerProvider provider) {
+        api.registerMapMarkers(id(), name, provider);
+    }
+
     protected final void registerVarProvider(String prefix, VarProvider provider) {
         api.registerVarProvider(id(), prefix, provider);
     }

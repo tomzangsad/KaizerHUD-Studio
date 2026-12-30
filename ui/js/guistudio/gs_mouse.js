@@ -18,6 +18,8 @@
         'add-model': 'A turning player model needs a Hologram page.',
         'add-roulette': 'The crate roulette needs a Hologram page.',
         'add-map': 'The live map needs a Hologram page.',
+        'add-chart': 'The live chart needs a Hologram page.',
+        'add-piece': 'Add-on pieces need a Hologram page.',
         'add-scroll-area': 'Scroll areas need a Hologram page. Use pages instead.'
     };
 
@@ -26,6 +28,8 @@
         player_model: OFF_TOOLS['add-model'],
         roulette: OFF_TOOLS['add-roulette'],
         map: OFF_TOOLS['add-map'],
+        chart: OFF_TOOLS['add-chart'],
+        tiles: OFF_TOOLS['add-piece'],
         scroll_area: OFF_TOOLS['add-scroll-area']
     };
 
@@ -34,6 +38,8 @@
         player_model: 'Player Model',
         roulette: 'Crate Roulette',
         map: 'Map',
+        chart: 'Chart',
+        tiles: 'Add-on piece',
         scroll_area: 'Scroll Area',
         item: 'Dynamic Item'
     };

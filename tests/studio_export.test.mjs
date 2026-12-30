@@ -302,7 +302,7 @@ for (const file of fs.readdirSync(SETS).filter((f) => f.endsWith('.json')).sort(
   checked++;
   if (!X.bundleProblems([a, mk('set_a', 3)]).some((e) => e.msg.includes('namespace'))) fail('bundleProblems must catch a shared namespace');
   checked++;
-  if (!X.bundleProblems([a, mk('set_c', 0)]).some((e) => e.msg.includes('slot'))) fail('bundleProblems must catch a shared form slot');
+  if (!X.bundleProblems([a, mk('set_c', 0)]).some((e) => e.msg.includes('number'))) fail('bundleProblems must catch a shared form slot');
   checked++;
   const auto = M.normalize(M.newProject());
   delete auto.settings.bedrockFormSlot;

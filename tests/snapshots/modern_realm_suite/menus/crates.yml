@@ -337,7 +337,7 @@ elements:
     hover-sound: ""
     bedrock-slot: 9
     actions:
-      - "prevPage"
+      - "prev"
       - "sound:minecraft:ui.button.click"
     tooltip: "Previous Page (Quests)"
   - id: "b9e7cfa8b"
@@ -360,7 +360,7 @@ elements:
     hover-sound: ""
     bedrock-slot: 10
     actions:
-      - "nextPage"
+      - "next"
       - "sound:minecraft:ui.button.click"
     tooltip: "Next Page (Profile)"
   - id: "crate_tease"

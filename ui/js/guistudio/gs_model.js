@@ -19,7 +19,7 @@
         return (prefix || 'e') + Math.random().toString(36).slice(2, 8) + Date.now().toString(36).slice(-3);
     }
 
-    const TYPES = ['image', 'button', 'text', 'player_head', 'player_model', 'item', 'custom_model', 'input', 'control', 'roulette', 'scroll_area', 'map'];
+    const TYPES = ['image', 'button', 'text', 'player_head', 'player_model', 'item', 'custom_model', 'input', 'control', 'roulette', 'scroll_area', 'map', 'chart', 'tiles'];
     const isPlayer = (e) => !!e && (e.type === 'player_head' || e.type === 'player_model');
     /** [a, b] numbers, or null (= worked out from the size) */
     function pair(v) {
@@ -112,6 +112,8 @@
             bedrockBackdrop: false,
             // Bedrock: the page grows and shrinks with the screen (GS.Fit) instead of keeping its size
             bedrockFit: false,
+            // Bedrock: drawn on the HUD, so the page stays while a button is pressed (GS.Steady)
+            bedrockSteady: false,
             prevPage: '',
             nextPage: '',
             // opening + cascade animation (GS.Motion presets)
@@ -127,6 +129,10 @@
             namespace: 'kaizerui',
             menus: [newMenu('main', 'Main Menu')],
             images: {},
+            // words the editor shows in place of a plugin's live values: { market_name: 'Diamond' }. They are not exported
+        samples: {},
+        // pieces of addons (GS.Tiles), by id
+            pieces: {},
             cursor: { image: null, height: 12, hotX: 0, hotY: 0 },
             settings: {
                 cameraLock: true,
@@ -144,6 +150,8 @@
                 bedrockTooltipStyle: 'kaizer_slate',
                 // Bedrock: pages of this set follow each other without a flash, sliders, own dropdowns (GS.Smooth)
                 bedrockSmooth: false,
+            // every page that can stays on the Bedrock screen while buttons are pressed (else only pages with bedrockSteady)
+            bedrockSteadyAll: false,
                 bedrockTooltipImage: '',
                 bedrockTooltipSlice: 4
             },
@@ -235,8 +243,13 @@
             // a live map of the area (KaizerCore draws it when the menu opens): Bedrock form; Java later
             Object.assign(base, {
                 w: 128, h: 128, mapMode: 'area', mapViewCells: 24, mapCenter: 'player', mapWorld: '', mapX: 0, mapZ: 0, mapBlocksPerCell: 2,
-                mapShape: 'square', mapBgColor: '#000000', mapBgAlpha: 0.45, mapBorder: true, mapBorderColor: '#d9d9d9', mapJavaTiles: 1, tooltip: ''
+                mapShape: 'square', mapBgColor: '#000000', mapBgAlpha: 0.45, mapBorder: true, mapBorderColor: '#d9d9d9', mapJavaTiles: 1, mapBedrock: 96, mapMove: 'drag', tooltip: ''
             });
+        } else if (type === 'chart') {
+            Object.assign(base, GS.Chart.DEFAULTS);
+        } else if (type === 'tiles') {
+            // a piece an addon brings along (GS.Tiles): p.pieces[piece]
+            Object.assign(base, { w: 120, h: 80, piece: '', tilesSource: '', tooltip: '' });
         } else if (type === 'scroll_area') {
             // Scrollable / 2D Pannable viewport container inside a menu
             Object.assign(base, {
@@ -255,7 +268,7 @@
     }
 
     function defaultName(type, menu) {
-        const label = { image: 'Image', button: 'Button', text: 'Text', player_head: 'Player Head', player_model: 'Player Model', item: 'Item', custom_model: '3D Model', input: 'Input', control: 'Control', roulette: 'Crate Roulette', scroll_area: 'Scroll / Map Area', map: 'Map' }[type] || 'Element';
+        const label = { image: 'Image', button: 'Button', text: 'Text', player_head: 'Player Head', player_model: 'Player Model', item: 'Item', custom_model: '3D Model', input: 'Input', control: 'Control', roulette: 'Crate Roulette', scroll_area: 'Scroll / Map Area', map: 'Map', chart: 'Chart', tiles: 'Piece' }[type] || 'Element';
         let n = 1;
         const names = new Set(menu.elements.map(e => e.name));
         while (names.has(`${label} ${n}`)) n++;
@@ -268,12 +281,14 @@
         p = p && typeof p === 'object' ? p : {};
         const out = Object.assign(d, p);
         out.kind = 'kaizer-gui';
+        GS.Tiles.normalizeProject(out);
         out.liveId = typeof out.liveId === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(out.liveId) ? out.liveId : newLiveId();
         out.namespace = slug(out.namespace, 'kaizerui');
         out.images = out.images && typeof out.images === 'object' ? out.images : {};
         out.cursor = Object.assign(newProject().cursor, out.cursor || {});
         out.settings = Object.assign(newProject().settings, out.settings || {});
         out.settings.mouseHideWarning = out.settings.mouseHideWarning !== false;
+        out.settings.bedrockSteadyAll = !!out.settings.bedrockSteadyAll;
         out.settings.bedrockTooltipStyle = String(out.settings.bedrockTooltipStyle || 'kaizer_slate');
         out.settings.bedrockTooltipImage = String(out.settings.bedrockTooltipImage || '');
         out.settings.bedrockTooltipSlice = clamp(int(out.settings.bedrockTooltipSlice, 4), 2, 16);
@@ -284,6 +299,7 @@
             mm.javaMode = mm.javaMode === 'mouse' ? 'mouse' : 'hologram';
             mm.fullscreen = !!mm.fullscreen;
             mm.bedrockFit = !!mm.bedrockFit;
+            mm.bedrockSteady = !!mm.bedrockSteady;
             mm.fovLock = !!mm.fovLock;
             mm.hideVanillaHud = !!mm.hideVanillaHud;
             mm.vars = cleanVars(mm.vars);
@@ -423,9 +439,15 @@
                         ee.textColor = String(ee.textColor || '#eef4ff');
                         ee.borderColor = String(ee.borderColor || '#3b4f73');
                         ee.actions = Array.isArray(ee.actions) ? ee.actions.filter(Boolean) : [];
+                    } else if (ee.type === 'chart') {
+                        GS.Chart.normalize(ee);
+                    } else if (ee.type === 'tiles') {
+                        GS.Tiles.normalize(ee);
                     } else if (ee.type === 'map') {
                         ee.mapMode = ee.mapMode === 'world' ? 'world' : 'area';
                         ee.mapViewCells = 24;   // Bedrock big map: 24 x 24 only (bigger ones froze the form in game)
+                        ee.mapBedrock = GS.WorldMap ? GS.WorldMap.detail(ee) : int(ee.mapBedrock, 96);
+                        ee.mapMove = ee.mapMove === 'buttons' ? 'buttons' : 'drag';
                         ee.mapCenter = ee.mapCenter === 'point' ? 'point' : 'player';
                         ee.mapWorld = String(ee.mapWorld || '').trim();
                         ee.mapX = int(ee.mapX, 0);

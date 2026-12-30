@@ -191,6 +191,15 @@ README_KaizerCore.txt
 - `auth:login:pw > หน้าถัดไป`, `auth:register:pw:pw2`, `auth:change:old:new:new2`, `auth:logout` ใช้กับ AuthMe · `pw` คือชื่อตัวแปรของช่องพิมพ์ชนิด password · `{account:state}` = new / out / in / none, ข้อความผิดพลาดอยู่ใน `{auth_msg}` · เปิดหน้าให้ตอนเข้าเกมด้วย `authme:` ใน config
 - **พิมพ์ในเมนูบน Java:** `java.typing-in-menu` คลิกช่อง กด `/` แล้วพิมพ์ · `java.typing-shaders` คลิกแล้วพิมพ์ได้เลย (1.21–26.3) ต้องรวม `plugins/KaizerCore/typing-pack` เข้ากับ resource pack ก่อน และปิดไว้ถ้าใช้ BetterHud · ปิดทั้งสองอย่าง = หน้าต่างของเกม (`java.typing-window`)
 
+### เพิ่มใน KaizerCore 1.2.2
+- **World Map** (ชิ้น Map แบบ World map, เทมเพลต World Map): `map:up / down / left / right / in / out / home`, `map:to <x> <z>` ไปที่พิกัด, `map:markers` และ `map:names` เปิดปิดหมุดกับชื่อ · ค่าสด `{map_world}` `{map_x}` `{map_z}` `{map_zoom}` `{map_bar}` `{map_markers}` `{map_names}`
+- เลือกได้ว่าผู้เล่นเลื่อนแผนที่ด้วยการลากหรือปุ่ม (Players move it by) · Bedrock แบบลากต้องเปิด Smooth pages (เครื่องมือ Map เปิดให้เอง) และหน้านั้นต้องไม่มีช่องพิมพ์ในหน้า กล่องสุ่ม หรือ Real mouse
+- แผนที่จำทุก chunk ที่โหลด (`minimap.learn`) · โลกที่เจนไว้ก่อน: `/kcore minimap scan <บล็อก> [โลก]`, หยุดด้วย `/kcore minimap scan stop`
+- **Chart** (กราฟจากรายการตัวเลข) และ **Add-on piece** (ชิ้นจาก addon) · วิธีทำชิ้นของตัวเอง: [ADDONS_AND_SKRIPT.md](ADDONS_AND_SKRIPT.md)
+- **หน้าค้างบนจอ** (Bedrock): หน้าไม่ปิดเปิดตอนกด · ติ๊ก "Pages stay on the screen" ตอน Export (ทุกหน้าที่ทำได้) หรือตั้งเฉพาะหน้า · ไม่เกิน 120 ปุ่มและข้อความสด, ไม่มีกรอบเลื่อนหรือแผนที่
+- `event:<key>` บอกปลั๊กอินอื่นผ่าน `MenuClickEvent`
+- หน้าที่ใช้ตลาด (`market:`) จะมี `plugins/KaizerCore/addons/KaizerMarket.jar` ติดไปกับ export
+
 ## 5. ปลั๊กอิน KaizerCore (`plugins/KaizerCore`)
 - Paper / Purpur / Folia 1.21+ (Java 21) · softdepend: PacketEvents, PlaceholderAPI, floodgate, Geyser-Spigot
 - **source อยู่ที่ `src/kz/kaizercore/`** (ไม่ใช่ `src/main/java/...`) เพราะเครื่องมือ sync ไฟล์ของแชทเข้าโฟลเดอร์ลึกเกิน 7 ชั้นไม่ได้ → pom ตั้ง `sourceDirectory=src`, resources = `resources/`

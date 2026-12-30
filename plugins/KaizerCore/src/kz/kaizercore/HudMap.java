@@ -163,6 +163,228 @@ final class HudMap {
         onCache.put(p.getUniqueId(), on);
     }
 
+    /* ───────────── the big map of menus ───────────── */
+
+    /** which world a big map shows, whether the player is in it, the place it opens on and the cave band */
+    record BigView(World world, boolean here, double x, double z, int band) {}
+
+    BigView bigView(Player p, MenuDef.Element e) {
+        if (MapRenderer.folia()) return null;
+        if (!renderer.running()) renderer.start(cfg.chunksPerTick(), cfg.refreshSeconds());
+        World w = p.getWorld();
+        String wanted = plugin.resolveText(p, e.mapWorld).trim();
+        if (!wanted.isEmpty() && !wanted.contains("{")) {
+            World named = org.bukkit.Bukkit.getWorld(wanted);
+            if (named != null) w = named;
+        }
+        boolean here = w.equals(p.getWorld());
+        org.bukkit.Location c = here ? p.getLocation() : w.getSpawnLocation();
+        boolean point = "point".equalsIgnoreCase(e.mapCenter);
+        return new BigView(w, here, point ? e.mapX + 0.5 : c.getX(), point ? e.mapZ + 0.5 : c.getZ(), band(w, c.getY()));
+    }
+
+    /** config.yml minimap.smooth-world-map: false = the big map on Java as KaizerCore 1.2.1 drew it */
+    boolean smoothWorldMap() { return !MapRenderer.folia() && plugin.getConfig().getBoolean("minimap.smooth-world-map", true); }
+
+    /** menus with a big map are here: the map keeps up with the world from now on, whether somebody looks at it or not */
+    void menusLoaded(java.util.Collection<MenuDef> menus) {
+        if (MapRenderer.folia()) return;
+        boolean big = menus.stream().anyMatch(m -> m.elements.stream().anyMatch(e -> e.type == MenuDef.Type.MAP && "world".equalsIgnoreCase(e.mapMode)));
+        renderer.learning(big && plugin.getConfig().getBoolean("minimap.learn", true));
+        if (big && !renderer.running()) renderer.start(cfg.chunksPerTick(), cfg.refreshSeconds());
+    }
+
+    void warmAround(World w, double x, double z, int radius, int band) {
+        if (w != null) renderer.warm(w, (int) Math.floor(x), (int) Math.floor(z), radius, 12, band);
+    }
+
+    static final int HOME_COLOR = 0xFF961E;
+
+    /** pins on a big map: the player's homes and what add-ons give, at most 120 */
+    List<kz.kaizercore.api.addon.MapMarker> markers(Player p, World w) {
+        List<kz.kaizercore.api.addon.MapMarker> out = new java.util.ArrayList<>();
+        for (Homes.Home h : homesOf(p)) {
+            if (h.world().equalsIgnoreCase(w.getName())) out.add(new kz.kaizercore.api.addon.MapMarker("home:" + h.name(), h.x(), h.z(), h.name(), HOME_COLOR));
+        }
+        if (plugin.addons() != null) out.addAll(plugin.addons().mapMarkers(p, w));
+        return out.size() > 120 ? out.subList(0, 120) : out;
+    }
+
+    /** what a player switched off on the big map: "markers", "names" */
+    private final Map<UUID, Set<String>> layersOff = new ConcurrentHashMap<>();
+
+    boolean layerOn(UUID id, String layer) {
+        Set<String> off = layersOff.get(id);
+        return off == null || !off.contains(layer);
+    }
+
+    /** map:markers / map:names, true when it was one of them */
+    boolean toggleLayer(Player p, String what) {
+        String w = what.trim().toLowerCase(Locale.ROOT);
+        if (!w.equals("markers") && !w.equals("names")) return false;
+        Set<String> off = layersOff.computeIfAbsent(p.getUniqueId(), k -> ConcurrentHashMap.newKeySet());
+        if (!off.remove(w)) off.add(w);
+        return true;
+    }
+
+    /** "to 120 -340" → {120, -340}, else null */
+    static double[] place(String what) {
+        String[] s = what.trim().split("[\\s,]+");
+        if (s.length < 3 || !s[0].equalsIgnoreCase("to")) return null;
+        try {
+            return new double[]{Double.parseDouble(s[1]), Double.parseDouble(s[2])};
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
+    /** a world's name for people: "world_the_end" → "World the end" */
+    static String worldName(World w) {
+        String s = w.getName().replaceAll("[_\\-]+", " ").trim();
+        return s.isEmpty() ? w.getName() : Character.toUpperCase(s.charAt(0)) + s.substring(1);
+    }
+
+    /** {map_world} {map_x} {map_z} {map_zoom} {map_bar} (blocks in a sixth of the map's short side) {map_markers} {map_names} for the texts of the page; true when one of them changed */
+    boolean publish(Player p, World world, int x, int z, int step, double shortCells) {
+        UUID id = p.getUniqueId();
+        boolean changed = false;
+        String[][] all = {{"map_world", worldName(world)}, {"map_x", String.valueOf(x)}, {"map_z", String.valueOf(z)}, {"map_zoom", String.valueOf(step)}, {"map_bar", String.valueOf(Math.round(shortCells * step / 6))},
+                {"map_markers", layerOn(id, "markers") ? "ON" : "OFF"}, {"map_names", layerOn(id, "names") ? "ON" : "OFF"}};
+        for (String[] kv : all) {
+            if (kv[1].equals(plugin.getSessionVar(id, kv[0], null))) continue;
+            plugin.setSessionVar(id, kv[0], kv[1]);
+            changed = true;
+        }
+        return changed;
+    }
+
+    /** the first block of the middle cell of a Bedrock big map, in cells of the view's step */
+    private static int middle(double at, int pan, int step) { return Math.floorDiv((int) Math.floor(at), step) + pan; }
+
+    /**
+     * Bedrock's big map as rows of coloured strips (BedrockMapText): the first text is the way the player faces (a..p,
+     * z = no arrow), then one text per row. All of it is on the player's device, so it is dragged without the server.
+     */
+    String[] rows(Player p, MenuDef.Element e) {
+        int rows = e.mapRows, cols = e.mapCols;
+        String[] out = new String[e.bedrockParts];
+        java.util.Arrays.fill(out, "");
+        out[0] = "z";
+        BigView v = bigView(p, e);
+        if (v == null || rows < 1) return out;
+        int[] view = bedrockView(p, e);
+        int st = view[2], left = middle(v.x(), view[0], st) - cols / 2, top = middle(v.z(), view[1], st) - rows / 2;
+        renderer.warm(v.world(), (left + cols / 2) * st, (top + rows / 2) * st, (Math.max(cols, rows) / 2 + 1) * st, 16, v.band());
+        MapRenderer.Sampler sampler = renderer.bigSampler(v.world(), v.band(), 60);
+        short[][] g = new short[rows][cols];
+        for (int r = 0; r < rows; r++) for (int c = 0; c < cols; c++) {
+            g[r][c] = (short) BedrockMapText.colour(sampler.cell((left + c) * st, (top + r) * st, st));
+        }
+        for (short[] row : g) BedrockMapText.calm(row);
+        if (layerOn(p.getUniqueId(), "markers")) for (kz.kaizercore.api.addon.MapMarker m : markers(p, v.world())) {
+            BedrockMapText.pin(g, Math.floorDiv((int) Math.floor(m.x()), st) - left, Math.floorDiv((int) Math.floor(m.z()), st) - top, m.color());
+        }
+        if (v.here()) {
+            org.bukkit.Location me = p.getLocation();
+            int c = Math.floorDiv(me.getBlockX(), st) - left, r = Math.floorDiv(me.getBlockZ(), st) - top;
+            // the picture of the arrow stands in the middle of the map; anywhere else the player is a dot in the land
+            if (c == cols / 2 && r == rows / 2) out[0] = String.valueOf(direction(me.getYaw()));
+            else BedrockMapText.dot(g, c, r);
+        }
+        for (int r = 0; r < rows; r++) out[r + 1] = BedrockMapText.row(g[r], e.mapPage);
+        // the land around it, coarser. The four sharp cells of a coarse one start at the middle cell, so both lie on each
+        // other whatever the middle is
+        int far = st * 4, midC = left + cols / 2, midR = top + rows / 2;
+        short[] line = new short[e.mapFarCols];
+        for (int r = 0; r < e.mapFarRows; r++) {
+            int z = (midR + (r - e.mapFarRows / 2) * 4 + 2) * st;
+            for (int c = 0; c < line.length; c++) line[c] = (short) BedrockMapText.colour(sampler.far((midC + (c - line.length / 2) * 4 + 2) * st, z, far));
+            out[1 + rows + r] = BedrockMapText.row(line, e.mapPage);
+        }
+        // a spot is offered only where somebody has been
+        for (int i = 0; i < e.mapSpots.length / 2; i++) {
+            boolean land = false;
+            for (int dz = -1; dz <= 1 && !land; dz++) for (int dx = -1; dx <= 1 && !land; dx++) {
+                land = sampler.far((midC + e.mapSpots[i * 2] + dx * 24) * st, (midR + e.mapSpots[i * 2 + 1] + dz * 16) * st, Math.max(16, far)) != 0;
+            }
+            out[1 + rows + e.mapFarRows + i] = land ? "" : null;
+        }
+        return out;
+    }
+
+    /** a Bedrock player pressed form button {@code part} of the map: true when it was a spot, the sheet's middle goes there */
+    boolean toSpot(Player p, MenuDef.Element e, int part) {
+        int i = part - 1 - e.mapRows - e.mapFarRows;
+        if (e.mapCols == 0 || i < 0 || i >= e.mapSpots.length / 2) return false;
+        int[] v = bedrockView(p, e);
+        v[0] = Math.max(-1_000_000, Math.min(1_000_000, v[0] + e.mapSpots[i * 2]));
+        v[1] = Math.max(-1_000_000, Math.min(1_000_000, v[1] + e.mapSpots[i * 2 + 1]));
+        keepViews(p);
+        return true;
+    }
+
+    /** the letter the pack picks the size of the map by ('a' = the whole sheet), 0 when no map of the page has sizes */
+    char zoomLetter(Player p, MenuDef menu) {
+        for (MenuDef.Element e : menu.elements) if (e.type == MenuDef.Type.MAP && e.mapCols > 0 && e.mapZooms > 1) return (char) ('a' + Math.min(e.mapZooms - 1, bedrockView(p, e)[3]));
+        return 0;
+    }
+
+    /**
+     * Zooms of the Bedrock map: first the same sheet in the sizes the pack has (mapZooms), then sheets of finer land,
+     * half the blocks per cell each, down to one block. Close up every house is there; the coarse land goes on around it.
+     */
+    private static int zooms(MenuDef.Element e) { return e.mapZooms + Integer.numberOfTrailingZeros(Integer.highestOneBit(Math.max(1, e.mapBlocksPerCell))); }
+
+    private static void zoomTo(int[] view, MenuDef.Element e, int zoom) {
+        zoom = Math.max(0, Math.min(zooms(e) - 1, zoom));
+        int step = Math.max(1, Math.max(1, Math.min(16, e.mapBlocksPerCell)) >> Math.max(0, zoom - e.mapZooms + 1));
+        view[0] = (int) Math.round(view[0] * (double) view[2] / step);
+        view[1] = (int) Math.round(view[1] * (double) view[2] / step);
+        view[2] = step;
+        view[3] = zoom;
+    }
+
+    private final Set<UUID> waited = ConcurrentHashMap.newKeySet();
+
+    /** the page has a big map whose files are not read yet: it opens a moment later (at most a second). true = wait */
+    boolean waitFor(Player p, MenuDef menu, Runnable open) {
+        if (waited.remove(p.getUniqueId())) return false;
+        boolean map = false;
+        for (MenuDef.Element e : menu.elements) map |= e.type == MenuDef.Type.MAP && e.mapCols > 0;
+        if (!map || MapRenderer.folia() || !org.bukkit.Bukkit.isPrimaryThread()) return false;
+        if (!keepViews.contains(p.getUniqueId())) bedrockViews.remove(p.getUniqueId());
+        if (allReady(p, menu)) return false;
+        whenReady(p, menu, () -> {
+            waited.add(p.getUniqueId());
+            open.run();
+        });
+        return true;
+    }
+
+    private boolean allReady(Player p, MenuDef menu) {
+        boolean ready = true;
+        for (MenuDef.Element e : menu.elements) {
+            if (e.type != MenuDef.Type.MAP || e.mapCols == 0) continue;
+            BigView v = bigView(p, e);
+            if (v == null) continue;
+            int[] view = bedrockView(p, e);
+            int st = view[2], x = middle(v.x(), view[0], st) * st, z = middle(v.z(), view[1], st) * st, w = (e.mapCols / 2 + 1) * st, h = (e.mapRows / 2 + 1) * st;
+            ready &= st >= 16 ? renderer.farReady(v.world(), v.band(), x - w, z - h, x + w, z + h) : renderer.ready(v.world(), v.band(), x - w, z - h, x + w, z + h);
+            if (e.mapFarRows == 0) continue;
+            int fw = (e.mapFarCols / 2 + 1) * 4 * st, fh = (e.mapFarRows / 2 + 1) * 4 * st;
+            ready &= st * 4 >= 16 ? renderer.farReady(v.world(), v.band(), x - fw, z - fh, x + fw, z + fh) : renderer.ready(v.world(), v.band(), x - fw, z - fh, x + fw, z + fh);
+        }
+        return ready;
+    }
+
+    /** opens a Bedrock page again once the files of its big maps are read (at most a second) */
+    void whenReady(Player p, MenuDef menu, Runnable open) { whenReady(p, menu, open, 10); }
+
+    private void whenReady(Player p, MenuDef menu, Runnable open, int tries) {
+        boolean ready = tries <= 0 || allReady(p, menu);
+        Sched.entityLater(plugin, p, ready ? 1 : 2, ready ? open : () -> whenReady(p, menu, open, tries - 1));
+    }
+
     /** null when the player should see the map, else why not (for /kcore map status) */
     String whyNot(Player p) {
         if (!running()) return "the minimap is off on this server (minimap.enabled)";
@@ -357,21 +579,29 @@ final class HudMap {
     private final Map<UUID, Map<String, int[]>> bedrockViews = new ConcurrentHashMap<>();
     private final Set<UUID> keepViews = ConcurrentHashMap.newKeySet();
 
-    /** a Bedrock player's big map: {pan x, pan z (cells), blocks per cell} */
+    /** a Bedrock player's big map: {pan x, pan z (cells), blocks per cell, size it is drawn in: 0 = the whole sheet} */
     int[] bedrockView(Player p, MenuDef.Element e) {
         return bedrockViews.computeIfAbsent(p.getUniqueId(), k -> new ConcurrentHashMap<>())
-                .computeIfAbsent(e.id, k -> new int[]{0, 0, Math.max(1, Math.min(16, e.mapBlocksPerCell))});
+                .computeIfAbsent(e.id, k -> new int[]{0, 0, Math.max(1, Math.min(16, e.mapBlocksPerCell)), e.mapZooms / 2});
     }
 
     /** the next opening of a page is a map button's reopen: keep where the map was */
     void keepViews(Player p) { keepViews.add(p.getUniqueId()); }
 
     /** a Bedrock page opens: the map starts on the player again, unless a map button reopened it */
-    void openedMenu(Player p) {
+    void openedMenu(Player p, MenuDef menu) {
         if (!keepViews.remove(p.getUniqueId())) bedrockViews.remove(p.getUniqueId());
+        if (menu == null) return;
+        for (MenuDef.Element e : menu.elements) {
+            if (e.type != MenuDef.Type.MAP || !"world".equalsIgnoreCase(e.mapMode)) continue;
+            BigView v = bigView(p, e);
+            if (v == null) continue;
+            int[] view = bedrockView(p, e);
+            publish(p, v.world(), (int) Math.floor(v.x()) + view[0] * view[2], (int) Math.floor(v.z()) + view[1] * view[2], view[2], e.mapCols > 0 ? e.mapShort / (double) (1 << Math.min(e.mapZooms - 1, view[3])) : e.mapViewCells);
+        }
     }
 
-    void forgetViews(UUID id) { bedrockViews.remove(id); keepViews.remove(id); onCache.remove(id); }
+    void forgetViews(UUID id) { layersOff.remove(id); waited.remove(id); bedrockViews.remove(id); keepViews.remove(id); onCache.remove(id); }
 
     /** one map button on a view {pan x, pan z, blocks per cell}; move = cells per press */
     static void mapAction(int[] v, String what, int move) {
@@ -400,9 +630,25 @@ final class HudMap {
 
     /** a map button on Bedrock: every big map of the page moves (the page is then opened again) */
     void bedrockMapAction(Player p, MenuDef menu, String what) {
+        if (toggleLayer(p, what)) return;
         for (MenuDef.Element e : menu.elements) {
             if (e.type != MenuDef.Type.MAP || !"world".equalsIgnoreCase(e.mapMode)) continue;
-            mapAction(bedrockView(p, e), what, Math.max(1, e.mapViewCells / 2));
+            String how = what.trim().toLowerCase(Locale.ROOT);
+            if (e.mapCols > 0 && e.mapZooms > 1 && (how.endsWith("in") || how.endsWith("out"))) {
+                // the same sheet, drawn larger or smaller
+                int[] view = bedrockView(p, e);
+                zoomTo(view, e, view[3] + (how.endsWith("in") ? 1 : -1));
+                continue;
+            }
+            double[] at = place(what);
+            BigView v = at == null ? null : bigView(p, e);
+            if (v != null) {
+                int[] view = bedrockView(p, e);
+                view[0] = middle(at[0], 0, view[2]) - middle(v.x(), 0, view[2]);
+                view[1] = middle(at[1], 0, view[2]) - middle(v.z(), 0, view[2]);
+                continue;
+            }
+            mapAction(bedrockView(p, e), what, Math.max(1, e.mapCols > 0 ? e.mapCols / 4 : e.mapViewCells / 2));
         }
     }
 

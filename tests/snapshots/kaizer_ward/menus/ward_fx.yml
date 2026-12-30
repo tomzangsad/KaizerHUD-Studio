@@ -956,6 +956,7 @@ elements:
     content-h: 69
     step-px: 32
     bg-color: "#0e131f"
+    bg-alpha: 0
     border-color: "#3a8ee6"
     show-scrollbar: true
   - id: "barbwpiay9"

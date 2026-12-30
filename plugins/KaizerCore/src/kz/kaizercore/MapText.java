@@ -101,6 +101,77 @@ final class MapText {
         return out.build();
     }
 
+    static final int PIN_W = 7, PIN_H = 8;
+    /** a map pin: k = dark edge, c = its colour, w = white middle; the place is under its tip */
+    private static final String[] PIN = {"..kkk..", ".kccck.", "kccwcck", "kcwwwck", "kccwcck", ".kccck.", "..kck..", "...k..."};
+
+    static Component pin(int rgb, Key font) {
+        int[][] g = new int[PIN_H][PIN_W];
+        for (int r = 0; r < PIN_H; r++) for (int c = 0; c < PIN_W; c++) {
+            char ch = PIN[r].charAt(c);
+            g[r][c] = ch == '.' ? 0 : 0xFF000000 | (ch == 'k' ? 0x1C1C1C : ch == 'w' ? 0xFFFFFF : rgb & 0xFFFFFF);
+        }
+        return build(g, 0, 0, PIN_H, PIN_W, -1, 0, 0, font);
+    }
+
+    /** One tile of the big map (size x size colours, row by row); only columns c0..c1 and rows r0..r1 are drawn */
+    static Component tile(int[] px, int size, int c0, int c1, int r0, int r1, Key font) {
+        // one part of the text per colour, not one per strip: a letter knows its row, so only the column has to be
+        // reached, and a tile needs about a dozen parts instead of hundreds
+        Map<Integer, StringBuilder> parts = new java.util.LinkedHashMap<>();
+        Map<Integer, int[]> pens = new java.util.HashMap<>();   // colour → {column, rows it was in}
+        int[] starts = new int[size], ends = new int[size];
+        for (int r = r0; r < r1; r++) {
+            int n = 0;
+            for (int c = c0; c < c1; ) {
+                int col = px[r * size + c], end = c + 1;
+                while (end < c1 && px[r * size + end] == col) end++;
+                if (col != 0) { starts[n] = c; ends[n++] = end; }
+                c = end;
+            }
+            // each colour takes its strips of this row from the side it is at
+            for (int i = 0; i < n; i++) {
+                int col = px[r * size + starts[i]];
+                boolean first = true;
+                for (int k = 0; k < i && first; k++) first = px[r * size + starts[k]] != col;
+                if (!first) continue;
+                StringBuilder sb = parts.computeIfAbsent(col, k -> new StringBuilder());
+                int[] pen = pens.computeIfAbsent(col, k -> new int[1]);
+                int last = i;
+                for (int k = i + 1; k < n; k++) if (px[r * size + starts[k]] == col) last = k;
+                boolean back = Math.abs(pen[0] - ends[last]) < Math.abs(pen[0] - starts[i]);
+                for (int k = back ? last : i; k >= i && k <= last; k += back ? -1 : 1) {
+                    if (px[r * size + starts[k]] != col) continue;
+                    move(sb, starts[k] - pen[0]);
+                    int len = ends[k] - starts[k];
+                    for (int q = 0; q < RUNS.length; q++) for (; len >= RUNS[q]; len -= RUNS[q]) {
+                        sb.append((char) (0xE000 + (RUNS.length - 1 - q) * ROWS + r)).append(BACK1);
+                    }
+                    pen[0] = ends[k];
+                }
+            }
+        }
+        if (parts.isEmpty()) return Component.empty();
+        TextComponent.Builder out = Component.text().font(font).color(NamedTextColor.WHITE);
+        int left = parts.size();
+        for (Map.Entry<Integer, StringBuilder> e : parts.entrySet()) {
+            // on to the first column for the next colour, to the right edge after the last one
+            move(e.getValue(), (--left == 0 ? size : 0) - pens.get(e.getKey())[0]);
+            out.append(Component.text(e.getValue().toString(), COLOR_CACHE.computeIfAbsent(e.getKey() & 0xFFFFFF, TextColor::color)));
+        }
+        return out.build();
+    }
+
+    private static void move(StringBuilder sb, int n) {
+        // a strip ends with -1: "-1 +1" is nothing
+        while (n > 0 && sb.length() > 0 && sb.charAt(sb.length() - 1) == BACK1) { sb.setLength(sb.length() - 1); n--; }
+        // 6 back, for example, is 8 back and 2 on
+        if (n < 0 && -n % 8 > 5) { back(sb, -n + 8 - (-n % 8)); forward(sb, 8 - (-n % 8)); }
+        else if (n < 0) back(sb, -n);
+        else if (n % 8 > 5) { forward(sb, n + 8 - n % 8); back(sb, 8 - n % 8); }
+        else forward(sb, n);
+    }
+
     /** the player arrow alone (top row 0 of its display), turned d of 16 */
     static Component arrow(int d, Key font) {
         return Component.text(String.valueOf((char) (0xE200 + (d & 15))) + BACK1).font(font).color(NamedTextColor.WHITE);

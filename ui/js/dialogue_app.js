@@ -1230,7 +1230,7 @@ const collapsedAnsKeys = new Set();
     proj.pages.forEach((p, idx) => {
       const li = document.createElement('li');
       const unreachable = !info.reach[idx];
-      li.className = 'dlg-page-item' + (idx === activePageIdx ? ' active' : '') + (unreachable ? ' unreachable' : '');
+      li.className = 'dlg-page-item' + (idx === activePageIdx || (pageSelOf === proj && pageSel.size > 1 && pageSel.has(idx)) ? ' active' : '') + (unreachable ? ' unreachable' : '');
       const ansN = (p.answers || []).length;
       let meta = ansN ? `${ansN} choice${ansN > 1 ? 's' : ''}` : (p.goto ? `→ ${p.goto}` : 'End');
       if (unreachable) meta += ' · not linked';
@@ -1250,7 +1250,7 @@ const collapsedAnsKeys = new Set();
       if (info.incoming[idx]) tip.push(`${info.incoming[idx]} link(s) point here`);
       if (warn) tip.push(`⚠ ${warn}`);
       li.title = tip.filter(Boolean).join('\n');
-      li.addEventListener('click', () => selectPage(idx));
+      li.addEventListener('click', (e) => { if (!pickPage(idx, e)) selectPage(idx); });
       list.appendChild(li);
     });
     renderFlowIfOpen();
@@ -1808,7 +1808,7 @@ const collapsedAnsKeys = new Set();
     proj.pages.forEach((p, idx) => {
       const at = pos[p.id] || { x: 30, y: 30 };
       const node = document.createElement('div');
-      node.className = 'dlg-fnode' + (idx === activePageIdx ? ' active' : '') + (idx === 0 ? ' start' : '') + (!info.reach[idx] ? ' unreachable' : '');
+      node.className = 'dlg-fnode' + (idx === activePageIdx || (pageSelOf === proj && pageSel.size > 1 && pageSel.has(idx)) ? ' active' : '') + (idx === 0 ? ' start' : '') + (!info.reach[idx] ? ' unreachable' : '');
       node.style.left = `${at.x}px`;
       node.style.top = `${at.y}px`;
       node.dataset.idx = String(idx);
@@ -2010,7 +2010,7 @@ const collapsedAnsKeys = new Set();
       drag = null;
       $$('.dlg-fnode.drop').forEach(n => n.classList.remove('drop'));
       if (d.type === 'node') {
-        if (!d.moved) selectPage(d.idx);
+        if (!d.moved) { if (!pickPage(d.idx, e)) selectPage(d.idx); }
         else { saveLocal(); renderFlow(); }
         return;
       }
@@ -2660,6 +2660,94 @@ const collapsedAnsKeys = new Set();
     setStatus(`Duplicated → "${copy.id}"`);
   }
 
+  /* ── several pages at once (Ctrl / Shift + click, or a drag beside the cards), copy and paste ── */
+  let pageClip = null, pageSel = new Set(), pageSelOf = null;
+  /** The chosen pages by their place in the list */
+  function chosenPages() {
+    if (pageSelOf !== proj) pageSel.clear();
+    const list = [...pageSel].filter(i => i < proj.pages.length).sort((a, b) => a - b);
+    return list.length > 1 ? list : [activePageIdx];
+  }
+  function choosePages(list) {
+    pageSel = new Set(list);
+    pageSelOf = proj;
+    if (list.length) selectPage(list[list.length - 1]);
+    else renderPageList();
+  }
+  /** a click on a page; true when Ctrl / Shift made it a choice of several */
+  function pickPage(idx, e) {
+    if (!window.KZContext) return false;
+    if (pageSelOf !== proj || !pageSel.size) { pageSel = new Set(e.ctrlKey || e.shiftKey || e.metaKey ? [activePageIdx] : []); pageSelOf = proj; }
+    if (!KZContext.pick(pageSel, idx, proj.pages.map((p, i) => i), e, activePageIdx)) { pageSel.clear(); return false; }
+    choosePages([...pageSel].filter(i => i !== idx).concat(pageSel.has(idx) ? [idx] : []));
+    return true;
+  }
+  function copyPages() {
+    pageClip = JSON.stringify(chosenPages().map(i => proj.pages[i]));
+    const n = chosenPages().length;
+    setStatus(n > 1 ? `Copied ${n} pages` : `Copied page "${currentPage().id}"`);
+  }
+  /** Behind the page that is open; links between the pasted pages stay among them */
+  function pastePages() {
+    if (!pageClip) return;
+    const list = JSON.parse(pageClip), ids = {}, at = Math.max(...chosenPages()) + 1;
+    list.forEach((p, i) => {
+      const was = p.id;
+      p.id = proj.pages.some(o => o.id === was) || !was ? nextUniquePageId() : was;
+      ids[was] = p.id;
+      proj.pages.splice(at + i, 0, p);
+    });
+    const to = (id) => ids[id] || (proj.pages.some(o => o.id === id) ? id : '');
+    list.forEach(p => {
+      if (p.goto) p.goto = to(p.goto);
+      (p.answers || []).forEach(a => { if (a.goto) a.goto = to(a.goto); });
+    });
+    overrideReply = null;
+    choosePages(list.map((p, i) => at + i));
+    saveLocal();
+    setStatus(list.length > 1 ? `Pasted ${list.length} pages` : `Pasted as "${list[0].id}"`);
+  }
+  async function deletePages() {
+    const list = chosenPages();
+    if (list.length < 2) { await deletePage(); return; }
+    if (list.length >= proj.pages.length) { setStatus('A dialogue needs at least 1 page.'); return; }
+    const ask = window.kzConfirm || ((m) => Promise.resolve(window.confirm(m)));
+    if (!(await ask(`Delete ${list.length} pages?`))) return;
+    proj.pages = proj.pages.filter((p, i) => !list.includes(i));
+    pageSel.clear();
+    activePageIdx = Math.min(list[0], proj.pages.length - 1);
+    overrideReply = null;
+    selectPage(activePageIdx);
+    saveLocal();
+    setStatus(`Deleted ${list.length} pages`);
+  }
+  function pageItems(onPage) {
+    const n = chosenPages().length, s = n > 1 ? ` ${n} pages` : ' page';
+    return [
+      onPage && { label: 'Copy' + s, key: 'Ctrl+C', run: copyPages }, { label: 'Paste', key: 'Ctrl+V', run: pastePages, disabled: !pageClip }, onPage && n === 1 && { label: 'Duplicate page', key: 'Ctrl+D', run: duplicatePage }, '-',
+      { label: 'New page', key: 'Ctrl+M', run: addPage }, onPage && n === 1 && { label: 'Add a choice', run: addAnswer }, onPage && n === 1 && { label: 'Make it the start page', run: makeStartPage, disabled: activePageIdx === 0 }, '-',
+      { label: 'Select all pages', key: 'Ctrl+A', run: () => choosePages(proj.pages.map((p, i) => i)) }, { label: 'Templates…', key: 'M', run: openTemplateModal }, { label: 'Play', key: 'Space', run: () => runCommand('play-toggle') }, '-',
+      onPage && { label: 'Delete' + s, key: '', run: deletePages, danger: true, disabled: proj.pages.length < 2 }
+    ];
+  }
+  function initPageMenus() {
+    const C = window.KZContext;
+    if (!C) return;
+    const list = $('#dlg-page-list'), at = (e, sel) => { const n = e.target.closest(sel); return n ? (n.dataset.idx != null ? +n.dataset.idx : [...list.children].indexOf(n)) : -1; };
+    const menu = (sel) => (e) => {
+      if (e.target.closest('.dlg-fport')?.dataset.target) return null;   // right-click on a link takes it off
+      const i = at(e, sel);
+      if (i >= 0 && !chosenPages().includes(i)) { pageSel.clear(); selectPage(i); }
+      return pageItems(i >= 0);
+    };
+    C.bind(list, menu('.dlg-page-item'));
+    C.bind($('#dlg-flow'), menu('.dlg-fnode'));
+    C.bind($('#dlg-stage'), () => pageItems(true));
+    C.marquee(list, '.dlg-page-item', n => [...list.children].indexOf(n), (got) => { if (got.length) choosePages(got); });
+    C.marquee($('#dlg-flow-canvas'), '.dlg-fnode, .dlg-fport, .dlg-fedge-hit', n => (n.dataset.idx != null ? +n.dataset.idx : -1), (got) => { const p = got.filter(i => i >= 0); if (p.length) choosePages(p); else if (pageSel.size) { pageSel.clear(); renderPageList(); } });
+    document.addEventListener('contextmenu', (e) => { if (!C.typing(e.target)) e.preventDefault(); });
+  }
+
   async function deletePage() {
     if (proj.pages.length <= 1) { setStatus('A dialogue needs at least 1 page.'); return; }
     const p = currentPage();
@@ -2857,23 +2945,32 @@ const collapsedAnsKeys = new Set();
     const longPages = proj.pages.filter(p => wrapPage(p.lines || []).length > boxLines()).length;
     const all = openDialogues();
     const multi = all.length > 1;
-    let scope = multi ? 'all' : 'one';
+    const here = Math.max(0, all.indexOf(proj));
+    const pick = window.ExportTabs.create(all.map(p => ({ name: p.id || 'dialogue', note: `${(p.pages || []).length} page${(p.pages || []).length === 1 ? '' : 's'}` })), here, {
+      fieldset: 'dlg-fieldset', check: 'dlg-check', muted: 'dlg-muted small',
+      together: 'one zip, ONE Bedrock pack and one Java pack for every ticked dialogue', alone: "still works next to the other dialogues' packs",
+    });
+    const picks = () => pick.list().map(i => all[i]);
+    const onlyThis = () => pick.size === 1 && pick.has(here);
     const own = hasOwnPictures(proj);
     const safe = (s) => String(s || 'dialogue_1').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '_').replace(/^_+|_+$/g, '') || 'dialogue_1';
     // problems of the whole set: the same id twice, two dialogues with own pictures in one slot
     const issues = () => {
-      if (scope !== 'all') {
+      if (!pick.size) return { errors: ['Tick at least one tab to export.'], warns: [] };
+      if (onlyThis()) {
         const errors = one.errors.slice();
         const other = all.find(p => p !== proj && hasOwnPictures(p) && own && skinSlotOf(p) === skinSlotOf(proj));
         if (other) errors.push(`Bedrock picture slot ${skinSlotOf(proj)} is used by the open dialogue "${other.id}": pick a free slot below.`);
         return { errors, warns: one.warns };
       }
       const errors = [], warns = [];
-      one.errors.forEach(x => errors.push(`[${proj.id}] ${x}`));
-      one.warns.forEach(x => warns.push(`[${proj.id}] ${x}`));
-      all.forEach(p => { if (p !== proj && !String(p.id || '').trim()) errors.push('An open dialogue has no ID.'); });
+      if (pick.has(here)) {
+        one.errors.forEach(x => errors.push(`[${proj.id}] ${x}`));
+        one.warns.forEach(x => warns.push(`[${proj.id}] ${x}`));
+      }
+      picks().forEach(p => { if (p !== proj && !String(p.id || '').trim()) errors.push('A ticked dialogue has no ID.'); });
       const ids = new Map(), slots = new Map();
-      all.forEach(p => {
+      picks().forEach(p => {
         const sid = safe(p.id);
         if (ids.has(sid)) errors.push(`Two open dialogues use the id "${sid}": give every dialogue its own id.`);
         ids.set(sid, true);
@@ -2891,11 +2988,11 @@ const collapsedAnsKeys = new Set();
         + (warns.length ? `<div class="dlg-problems"><b>Check:</b><br>${warns.map(x => '• ' + escAttr(x)).join('<br>')}</div>` : '');
     };
     // one dialogue with its own pictures gets a pack of its own (it can sit next to the others)
-    const packLabel = () => (scope === 'one' && own ? `${ns}_${safe(id)}` : ns);
+    const packLabel = () => { const l = picks(); return l.length === 1 && hasOwnPictures(l[0]) ? `${ns}_${safe(l[0].id)}` : ns; };
     const bedrockDestOf = (plat) => gp ? gp.packPath(plat, `KaizerDialogue_${packLabel()}.mcpack`) : `plugins/Geyser-Spigot/packs/KaizerDialogue_${packLabel()}.mcpack`;
     const geyserHintOf = (plat) => gp ? gp.get(plat).hint : "Drag this zip's plugins/ folder onto the server's plugins/ folder.";
     const javaDestOf = (h) => PACK_HOSTS[h].dir ? PACK_HOSTS[h].dir(ns) : `KaizerDialogue_${packLabel()}_java_pack.zip`;
-    const ymlList = () => (scope === 'all' ? all.map(p => safe(p.id)) : [safe(id)]).map(x => `plugins/KaizerCore/dialogues/${escAttr(x)}.yml`).join('<br>');
+    const ymlList = () => picks().map(p => `plugins/KaizerCore/dialogues/${escAttr(safe(p.id))}.yml`).join('<br>') || '—';
     const slotOwner = (s) => { const o = all.find(p => p !== proj && hasOwnPictures(p) && skinSlotOf(p) === s); return o ? o.id : ''; };
     const mySlot = skinSlotOf(proj);
 
@@ -2906,19 +3003,14 @@ const collapsedAnsKeys = new Set();
         <div><span>Long pages</span><b title="Pages that show in several parts (click to continue)">${longPages}</b></div>
         <div><span>Template</span><b>${escAttr(activeThemeObj().name)}</b></div>
       </div>
-      ${multi ? `<fieldset class="dlg-fieldset">
-        <legend>What to export</legend>
-        <label class="dlg-check"><input type="radio" name="dlg-x-scope" value="all" checked> <span><b>All ${all.length} open tabs together</b> <em>— one zip, ONE Bedrock pack and one Java pack for every dialogue (recommended)</em></span></label>
-        <label class="dlg-check"><input type="radio" name="dlg-x-scope" value="one"> <span><b>Only this tab (${escAttr(id)})</b> <em>— still works next to the other dialogues' packs</em></span></label>
-        <p class="dlg-muted small" style="margin:4px 0 0">All dialogues in one export share the namespace <b>${escAttr(ns)}</b> (Java pictures + fonts).</p>
-      </fieldset>` : ''}
+      ${multi ? `${pick.html()}<p class="dlg-muted small" style="margin:4px 0 0">All dialogues in one export share the namespace <b>${escAttr(ns)}</b> (Java pictures + fonts).</p>` : ''}
       <p class="dlg-muted" id="dlg-x-geyser-hint">${escAttr(geyserHintOf(geyserPlatform))}</p>
       <ul class="dlg-export-list">
         <li><b id="dlg-x-yml">${ymlList()}</b> dialogue file(s)</li>
         <li><b id="dlg-x-bedrock">${escAttr(bedrockDestOf(geyserPlatform))}</b> Bedrock players</li>
         <li><b id="dlg-x-java"></b> Java players</li>
       </ul>
-      ${own ? `<fieldset class="dlg-fieldset">
+      ${own ? `<fieldset class="dlg-fieldset" id="dlg-x-slot-box">
         <legend>Bedrock picture slot (this dialogue has its own PNGs)</legend>
         <div class="dlg-x-row">
           <label class="dlg-muted" for="dlg-x-slot">Slot</label>
@@ -2947,12 +3039,14 @@ const collapsedAnsKeys = new Set();
             root.querySelector('#dlg-x-bedrock').textContent = bedrockDestOf(geyserPlatform);
             root.querySelector('#dlg-x-yml').innerHTML = ymlList();
             root.querySelector('#dlg-x-issues').innerHTML = issuesHtml();
+            const slotBox = root.querySelector('#dlg-x-slot-box');
+            if (slotBox) slotBox.style.display = pick.has(here) ? '' : 'none';
             const btn = root.querySelector('[data-btn="export"]');
             if (btn) btn.disabled = issues().errors.length > 0;
           };
           refresh();
           root.querySelectorAll('[name="dlg-x-host"]').forEach(x => x.addEventListener('change', () => { host = x.value; refresh(); }));
-          root.querySelectorAll('[name="dlg-x-scope"]').forEach(x => x.addEventListener('change', () => { scope = x.value; refresh(); }));
+          pick.bind(root, refresh);
           const slotSel = root.querySelector('#dlg-x-slot');
           if (slotSel) slotSel.addEventListener('change', () => { proj.bedrockSkinSlot = parseInt(slotSel.value, 10) || 0; saveLocal(); refresh(); });
           const sel = root.querySelector('#dlg-x-platform');
@@ -2971,10 +3065,11 @@ const collapsedAnsKeys = new Set();
     // keep the picture slot with the dialogue, so the next export of it uses the same one
     if (own && !Number.isInteger(proj.bedrockSkinSlot)) proj.bedrockSkinSlot = skinSlotOf(proj);
     saveLocal();
-    exportBundle(scope === 'all' ? openDialogues() : null);
+    const now = openDialogues();
+    exportBundle(pick.list().map(i => now[i]));
   }
 
-  /** Exports the active dialogue, or several (the open tabs) together when `list` is given */
+  /** Exports the active dialogue, or the ones in `list` (the ticked tabs) together */
   async function exportBundle(list) {
     if (!invoke) { setStatus('Export requires the KaizerHUD Studio desktop app.'); return; }
     const host = PACK_HOSTS[proj.packHost] ? proj.packHost : 'craftengine';
@@ -2982,12 +3077,13 @@ const collapsedAnsKeys = new Set();
     try {
       setStatus(`Building KaizerCore YAML + Bedrock .mcpack + Java pack (${PACK_HOSTS[host].label})…`);
       const several = Array.isArray(list) && list.length > 1;
-      const ready = await Promise.all((several ? list : [proj]).map(p => withLayoutBuild({ ...p })));
+      const first = Array.isArray(list) && list.length ? list[0] : proj;
+      const ready = await Promise.all((several ? list : [first]).map(p => withLayoutBuild({ ...p })));
       const saved = await invoke('dialogue_export_bundle', {
         payload: {
           namespace: ns,
           geyserPlatform: proj.geyserPlatform || 'spigot',
-          fileName: several ? `KaizerDialogue_${ns}_${list.length}_dialogues.zip` : `KaizerDialogue_${proj.id || 'dialogue'}.zip`,
+          fileName: several ? `KaizerDialogue_${ns}_${list.length}_dialogues.zip` : `KaizerDialogue_${first.id || 'dialogue'}.zip`,
           packHost: host,
           project: ready[0],
           projects: several ? ready : [],
@@ -3334,6 +3430,10 @@ const collapsedAnsKeys = new Set();
       else if (e.ctrlKey && k === 'i') { e.preventDefault(); importLux(); }
       else if (e.ctrlKey && k === 'n') { e.preventDefault(); runCommand('new'); }
       else if (e.ctrlKey && k === 'm') { e.preventDefault(); addPage(); }
+      else if (e.ctrlKey && !typing && !$('.dlg-wmodal') && $('#dlg-tpl-modal').hidden && !document.documentElement.classList.contains('kps-open') && 'cvda'.includes(k) && !(k === 'c' && String(window.getSelection() || ''))) {
+        e.preventDefault();
+        ({ c: copyPages, v: pastePages, d: duplicatePage, a: () => choosePages(proj.pages.map((p, i) => i)) })[k]();
+      }
       else if (!e.ctrlKey && !e.altKey && k === 'm' && !typing) { e.preventDefault(); openTemplateModal(); }
       else if (!e.ctrlKey && !e.altKey && e.shiftKey && k === 'p' && !typing && !$('.dlg-wmodal')) { e.preventDefault(); drawTextures(); }
       else if (e.key === ' ' && !typing && $('#dlg-tpl-modal').hidden && !$('.dlg-wmodal')) {
@@ -3343,6 +3443,7 @@ const collapsedAnsKeys = new Set();
     });
 
     bindFlow();
+    initPageMenus();
     initRichBar();
     bindInPlaceEditing();
 

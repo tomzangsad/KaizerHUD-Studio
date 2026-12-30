@@ -337,7 +337,7 @@ elements:
     hover-sound: ""
     bedrock-slot: 9
     actions:
-      - "prevPage"
+      - "prev"
       - "sound:minecraft:ui.button.click"
     tooltip: "Previous (Mystery Flip)"
   - id: "b5ba189bb"
@@ -360,7 +360,7 @@ elements:
     hover-sound: ""
     bedrock-slot: 10
     actions:
-      - "nextPage"
+      - "next"
       - "sound:minecraft:ui.button.click"
     tooltip: "Next (CS:GO Tease)"
   - id: "crate_flash_r"

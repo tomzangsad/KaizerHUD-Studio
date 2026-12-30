@@ -193,6 +193,12 @@ minimap:
   worlds: []
   # Worlds with a roof (the Nether): cave = the floor around the player's height (like a cave map), off = no map there
   roofed-worlds: cave
+  # The big map of menus on Java: true = it glides under the mouse, false = drawn as in KaizerCore 1.2.1
+  smooth-world-map: true
+  # The big map of menus knows a place as soon as it was loaded once: players walk there, a pre-generator (Chunky)
+  # works on it. false = only places where somebody opened a map. A world that is generated already:
+  # /kcore minimap scan <blocks> [world]
+  learn: true
   # Java HUD minimap (drawn only when a HUD exported from HUD Studio for BetterHud has a Minimap element,
   # or a GUI Studio menu has a Map element — never puts a map in the player's off hand). Needs PlaceholderAPI.
   java:

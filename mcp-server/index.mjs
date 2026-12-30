@@ -1417,6 +1417,7 @@ Start every multi-page GUI project with \`art_generate_ui_kit\` (\`attach_to_pro
   - Page Title: \`scale: 1.5-1.8\`, high-contrast \`#f8fafc\` or theme accent (\`#f5d27a\`, \`#22d3ee\`) with \`shadow: true\`.
   - Big letters: \`font: 'big'\` on a text (\`labelFont: 'big'\` on a button) = large capital letters on both editions, placeholders work (a capital is 7 px high at scale 1).
   - Full screen on Bedrock: \`bedrockFit: true\` on the menu makes the whole page grow and shrink with the player's screen (pages with only pictures, buttons, texts, items and players).
+  - Repeated presses on Bedrock: \`bedrockSteady: true\` on the menu keeps the page on the screen while buttons are pressed (shops, markets, counters). Not with maps, roulettes or scroll areas; the page then keeps its size.
   - Section / Card Title: \`scale: 1.0-1.2\`, crisp white \`#ffffff\`.
   - Price / Stat / Caption: \`scale: 0.85-0.95\`, muted tint (\`#cbd5e1\` / \`#a99ec2\`, still >= 4.5:1 over dark surface).
   - Never place dark gray (\`#555\` / \`&8\`) text on dark obsidian panels — unreadable in 3D world lighting.

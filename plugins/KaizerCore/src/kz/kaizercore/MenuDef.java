@@ -15,7 +15,7 @@ import java.util.Map;
  */
 public final class MenuDef {
 
-    public enum Type { IMAGE, BUTTON, TEXT, PLAYER_HEAD, PLAYER_MODEL, ITEM, CUSTOM_MODEL, INPUT, CONTROL, ROULETTE, SCROLL_AREA, MAP }
+    public enum Type { IMAGE, BUTTON, TEXT, PLAYER_HEAD, PLAYER_MODEL, ITEM, CUSTOM_MODEL, INPUT, CONTROL, ROULETTE, SCROLL_AREA, MAP, CHART, TILES }
 
     public record Reward(String id, String name, String item, String color, double weight, List<String> actions) {}
 
@@ -175,6 +175,20 @@ public final class MenuDef {
         public final int mapX, mapZ, mapBlocksPerCell, mapViewCells, mapDataCells;
         /** Java: the map as tiles x tiles pictures of 64 x 64 (1..4; GUI Studio "Java detail") */
         public final int mapJavaTiles;
+        /** Bedrock's big map as rows of text (see BedrockMapText): columns, and the first of its three glyph pages; 0 = an older export */
+        public final int mapCols, mapPage;
+        /** and its cells along the short side of the window */
+        public final int mapShort;
+        /** rows of the sharp map, of the coarse one around it (cells four times as wide, as many columns), 0 = none */
+        public final int mapRows, mapFarRows, mapFarCols;
+        /** sizes the sheet can be drawn in on Bedrock (map:in / map:out), 1 = only one */
+        public final int mapZooms;
+        /** the big map is dragged; false = it only moves by buttons (map:left, map:in …) */
+        public final boolean mapDrag;
+        /** buttons on the coarse land: cells from the middle, sideways and down, one pair each */
+        public final int[] mapSpots;
+        /** 0..1 behind a scroll area, -1 = as ever */
+        public final double bgAlpha;
         /** Animated picture: every frame laid out like {@link #tiles} (empty = still picture) */
         public final List<List<Tile>> frames;
         public final double fps;
@@ -193,6 +207,16 @@ public final class MenuDef {
         public final String controlKind;
         public final String controlUnit, controlOnLabel, controlOffLabel;
         public final List<String> controlValues;
+        /** Chart: a text that becomes numbers ("12;12.5;13"), how many columns, and its colours (see {@link ChartData}) */
+        public final String chartSource, chartUp, chartDown;
+        public final int chartColumns;
+        public final boolean chartBars;
+        /** Add-on piece: a text with one code per cell, the grid, and the character of every code (see {@link TilesData}) */
+        public final String tilesSource, tilesEmpty;
+        public final int tilesColumns, tilesRows, tilesCell;
+        /** Form buttons this element fills, one after another: a big piece does not fit into one text */
+        public final int bedrockParts;
+        public final Map<String, Character> tilesGlyphs;
         /** The player's choice is kept (saved on the player) instead of starting over each time the menu opens */
         public final boolean controlRemember;
         /** What each choice is called on screen (value -> words), where the two differ */
@@ -220,6 +244,8 @@ public final class MenuDef {
                 case "roulette" -> Type.ROULETTE;
                 case "scroll_area" -> Type.SCROLL_AREA;
                 case "map" -> Type.MAP;
+                case "chart" -> Type.CHART;
+                case "tiles" -> Type.TILES;
                 default -> Type.IMAGE;
             };
             this.name = str(m.get("name"), id);
@@ -270,6 +296,20 @@ public final class MenuDef {
             }
             this.visibility = Collections.unmodifiableList(vis);
             this.text = str(m.get("text"), "");
+            this.chartSource = str(m.get("chart-source"), "");
+            this.chartUp = str(m.get("chart-up"), "#3fae5a");
+            this.chartDown = str(m.get("chart-down"), "#d84a4a");
+            this.chartColumns = Math.max(4, Math.min(48, num(m.get("chart-columns"), 32)));
+            this.chartBars = "bars".equalsIgnoreCase(str(m.get("chart-style"), "area"));
+            this.tilesSource = str(m.get("tiles-source"), "");
+            this.tilesEmpty = str(m.get("tiles-empty"), "a");
+            this.tilesColumns = Math.max(1, Math.min(96, num(m.get("tiles-columns"), 1)));
+            this.tilesRows = Math.max(1, Math.min(48, num(m.get("tiles-rows"), 1)));
+            this.bedrockParts = Math.max(1, Math.min(type == Type.MAP ? 900 : this.tilesRows, num(m.get("bedrock-parts"), 1)));
+            this.tilesCell = Math.max(1, num(m.get("tiles-cell"), 10));
+            Map<String, Character> tg = new java.util.HashMap<>();
+            if (m.get("tiles-pictures") instanceof Map<?, ?> tm) tm.forEach((k, v) -> { if (v != null && !v.toString().isEmpty()) tg.put(k.toString(), v.toString().charAt(0)); });
+            this.tilesGlyphs = Map.copyOf(tg);
             this.color = str(m.get("color"), "#ffffff");
             this.scale = dbl(m.get("scale"), 1.0);
             this.shadow = bool(m.get("shadow"), true);
@@ -363,6 +403,18 @@ public final class MenuDef {
             this.mapBorder = !"false".equalsIgnoreCase(str(m.get("map-border"), "true").trim());
             this.mapJavaTiles = Math.max(1, Math.min(4, num(m.get("map-java-tiles"), 1)));
             this.mapBorderColor = str(m.get("map-border-color"), "#d9d9d9").trim();
+            this.mapFarRows = Math.max(0, Math.min(400, num(m.get("map-far-rows"), 0)));
+            this.mapFarCols = Math.max(0, Math.min(400, num(m.get("map-far-cols"), 0)));
+            this.mapZooms = Math.max(1, Math.min(5, num(m.get("map-zooms"), 1)));
+            this.mapDrag = !"false".equalsIgnoreCase(str(m.get("map-drag"), "true").trim());
+            this.bgAlpha = dbl(m.get("bg-alpha"), -1);
+            List<?> spots = m.get("map-spots") instanceof List<?> l ? l : List.of();
+            this.mapSpots = new int[Math.min(200, spots.size()) / 2 * 2];
+            for (int i = 0; i < mapSpots.length; i++) mapSpots[i] = num(spots.get(i), 0);
+            this.mapRows = Math.max(0, this.bedrockParts - 1 - this.mapFarRows - mapSpots.length / 2);
+            this.mapShort = Math.max(8, Math.min(400, num(m.get("map-short"), 96)));
+            this.mapCols = Math.max(0, Math.min(600, num(m.get("map-cols"), 0)));
+            this.mapPage = Math.max(0xE0, Math.min(0xF6, num(m.get("map-page"), 0xF6)));
             int view = num(m.get("map-view-cells"), 32);
             this.mapViewCells = view >= 40 ? 40 : view >= 32 ? 32 : 24;
             // cells across the big map's data (GUI Studio bigMapSize: 24 -> 32, else 2 x view)
@@ -593,6 +645,11 @@ public final class MenuDef {
     public final int bedrockScroll;
     /** True when Bedrock should render this page with zero-blink Dynamic HUD even if Java uses hologram mode. */
     public final boolean bedrockDynamic;
+    /**
+     * A page that stays on the Bedrock screen while buttons are pressed: its four letters in the HUD pack, and the title
+     * of the form that takes the clicks. Empty = an ordinary page. See gs_steady.js.
+     */
+    public final String bedrockSteady, bedrockTouchTitle;
     /** Java: size the menu to (almost) the whole screen and dim everything around it */
     public final boolean fullscreen;
     /** Full screen without the safe edge around it */
@@ -661,6 +718,8 @@ public final class MenuDef {
         this.bedrockSheet = y.getString("bedrock-sheet", "").trim();
         this.bedrockScroll = Math.max(0, y.getInt("bedrock-scroll", 0));
         this.bedrockDynamic = y.getBoolean("bedrock-dynamic", false);
+        this.bedrockSteady = y.getString("bedrock-steady", "").trim();
+        this.bedrockTouchTitle = y.getString("bedrock-touch-title", "").trim();
         this.fullscreen = y.getBoolean("fullscreen", false);
         this.fillScreen = fullscreen && y.getBoolean("fill-screen", false);
         this.fovLock = y.getBoolean("fov-lock", false);
@@ -752,7 +811,8 @@ public final class MenuDef {
     }
 
     public Element bySlot(int slot) {
-        for (Element e : elements) if (e.bedrockSlot == slot) return e;
+        if (slot < 0) return null;
+        for (Element e : elements) if (e.bedrockSlot >= 0 && slot >= e.bedrockSlot && slot < e.bedrockSlot + e.bedrockParts) return e;
         return null;
     }
 
@@ -792,6 +852,9 @@ public final class MenuDef {
         /** The set's namespace (folder gui/&lt;namespace&gt;/, Java font namespace, Bedrock title marker) */
         public final String namespace;
         public final String font;
+        /** Newest kind of export this KaizerCore knows; a higher number comes from a newer Studio (see STUDIO_FORMAT in gs_export.js) */
+        static final int FORMAT = 2;
+        public final int format;
         /** Font of Player Head / Model pixels (see {@link Skins}) */
         public final String skinFont;
         /** "" when the set has none; widths: advances of the characters 32..126 in font pixels */
@@ -799,6 +862,10 @@ public final class MenuDef {
         public final int[] bigWidths;
         /** Java map font (64 x 64 pictures and an arrow, see MapText); empty for an export older than it */
         public final String mapFont;
+        /** Java chart font (see ChartData); empty when the set has no chart */
+        public final String chartFont;
+        /** Java font of the add-on pieces (see TilesData); empty when the set has none */
+        public final String tilesFont;
         /** "Real mouse" (Dialog) fonts: pictures, space steps, and ASCII y-shifted text prefix (0..8) */
         public final String dialogFont, dialogSpaceFont, dialogTextFont;
         public final String cursorGlyph;
@@ -811,6 +878,7 @@ public final class MenuDef {
         public final String packSignature;
 
         public Studio(YamlConfiguration y) {
+            this.format = y.getInt("format", 1);
             this.font = y.getString("font", y.getString("namespace", "kaizerui") + ":gui");
             this.namespace = y.getString("namespace", font.contains(":") ? font.substring(0, font.indexOf(':')) : "kaizerui")
                     .trim().toLowerCase(java.util.Locale.ROOT);
@@ -818,6 +886,8 @@ public final class MenuDef {
             this.bigWidths = Fonts.widths(y.getString("big-font-widths", ""));
             this.skinFont = y.getString("skin-font", y.getString("namespace", "kaizerui") + ":kz_skin");
             this.mapFont = y.getString("map-font", "");
+            this.chartFont = y.getString("chart-font", "").trim();
+            this.tilesFont = y.getString("tiles-font", "").trim();
             this.dialogFont = y.getString("dialog-font", "").trim();
             this.dialogSpaceFont = y.getString("dialog-space-font", "").trim();
             this.dialogTextFont = y.getString("dialog-text-font", "").trim();

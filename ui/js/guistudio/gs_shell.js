@@ -97,7 +97,7 @@
         const X = GS.Export;
         if (Tabs.list.some(o => o !== t && X.formSlotOf(o.project) === X.formSlotOf(t.project))) {
             t.project.settings.bedrockFormSlot = freeSlot(t);
-            if (id) { t.dirty = true; GS.toast(`"${t.name}" moved to Bedrock form slot ${t.project.settings.bedrockFormSlot} (another tab used its slot) — save it.`); }
+            if (id) { t.dirty = true; GS.toast(`"${t.name}" has number ${t.project.settings.bedrockFormSlot} on Bedrock now (another open set had its number). Save it.`); }
         }
         showTab(Tabs.list.length - 1);
         return t;
@@ -438,25 +438,40 @@
         stashActive();
         const multi = Tabs.list.length > 1;
         const X = GS.Export;
+        // two open sets with one number: a set that was never exported takes a free one
+        Tabs.list.forEach((t, i) => Tabs.list.slice(0, i).forEach(o => {
+            if (X.formSlotOf(o.project) !== X.formSlotOf(t.project)) return;
+            const move = !M.int(t.project.packVersion, 0) ? t : !M.int(o.project.packVersion, 0) ? o : null, free = move && freeSlot(move);
+            if (Number.isInteger(free)) { move.project.settings.bedrockFormSlot = free; move.dirty = true; }
+        }));
         const one = exportCheck(p);
-        const { bedrockReport } = one;
-        // every open tab, for "all open tabs together"
-        const tabChecks = multi ? Tabs.list.map((t, i) => ({ t, i, c: i === Tabs.active ? one : exportCheck(t.project) })) : [];
-        const allIssues = () => {
+        const tabChecks = Tabs.list.map((t, i) => ({ t, i, c: i === Tabs.active ? one : exportCheck(t.project) }));
+        const pick = window.ExportTabs.create(Tabs.list.map(t => ({ name: t.name, note: `${t.project.namespace}, ${t.project.menus.length} menu${t.project.menus.length === 1 ? '' : 's'}` })), Tabs.active, {
+            fieldset: 'gs-fieldset', check: 'gs-check', muted: 'gs-muted small',
+            together: 'one zip, ONE Bedrock pack with every ticked GUI set', alone: 'its own Bedrock pack, it still works next to the packs of other sets'
+        });
+        const picks = () => pick.list().map(i => Tabs.list[i]);
+        const onlyThis = () => pick.size === 1 && pick.has(Tabs.active);
+        const setIssues = () => {
             const errors = [], warns = [];
-            tabChecks.forEach(({ t, c }) => {
+            tabChecks.filter(({ i }) => pick.has(i)).forEach(({ t, c }) => {
                 c.errors.forEach(x => errors.push({ msg: `[${t.name}] ${x.msg}` }));
                 c.warns.forEach(x => warns.push({ msg: `[${t.name}] ${x.msg}` }));
             });
             Tabs.list.forEach(t => Object.defineProperty(t.project, '__tabName', { value: t.name, configurable: true, enumerable: false }));
-            X.bundleProblems(Tabs.list.map(t => t.project)).forEach(x => errors.push(x));
+            X.bundleProblems(picks().map(t => t.project)).forEach(x => errors.push(x));
+            // a tab left out can still be installed next to these: the same slot would hide one of them
+            Tabs.list.forEach((t, i) => {
+                const twin = pick.has(i) ? null : picks().find(x => X.formSlotOf(x.project) === X.formSlotOf(t.project));
+                if (twin) warns.push({ msg: `"${twin.name}" and the tab "${t.name}" (not ticked) both have number ${X.formSlotOf(t.project)} on Bedrock: only one of them would show if both are on the server.` });
+            });
             return { errors, warns };
         };
-        let scope = multi ? 'all' : 'one';
         const issuesOf = () => {
-            if (scope === 'all') return allIssues();
+            if (!pick.size) return { errors: [{ msg: 'Tick at least one tab to export.' }], warns: [] };
+            if (!onlyThis()) return setIssues();
             const owner = slotOwner(X.formSlotOf(p));
-            const errors = owner ? one.errors.concat({ msg: `Bedrock form slot ${X.formSlotOf(p)} is used by the open tab "${owner}": pick a free slot below.` }) : one.errors;
+            const errors = owner ? one.errors.concat({ msg: `The open tab "${owner}" has the same number on Bedrock (${X.formSlotOf(p)}): pick a free one under "Number of this set on Bedrock".` }) : one.errors;
             return { errors, warns: one.warns };
         };
         const issuesHtml = () => {
@@ -464,54 +479,70 @@
             return (errors.length ? `<div class="gs-problems error"><b>Fix these first:</b><br>${errors.map(x => '• ' + esc(x.msg)).join('<br>')}</div>` : '')
                 + (warns.length ? `<div class="gs-problems"><b>Check:</b><br>${warns.map(x => '• ' + esc(x.msg)).join('<br>')}</div>` : '');
         };
-        const elCount = p.menus.reduce((n, m) => n + m.elements.length, 0);
+        // numbers of everything that is ticked
+        const sums = () => {
+            const cs = tabChecks.filter(({ i }) => pick.has(i)), reps = cs.map(x => x.c.bedrockReport).filter(Boolean);
+            const total = reps.reduce((n, b) => n + b.totalControls, 0);
+            return {
+                menus: cs.reduce((n, { t }) => n + t.project.menus.length, 0),
+                elements: cs.reduce((n, { t }) => n + t.project.menus.reduce((k, m) => k + m.elements.length, 0), 0),
+                bedrock: reps.length ? `${total.toLocaleString()} ${reps.some(b => b.errors.length) ? '✕' : reps.some(b => b.warnings.length) ? '⚠' : '✓'}` : '—',
+                version: cs.length === 1 ? String((M.int(cs[0].t.project.packVersion, 0) || 0) + 1) : cs.length ? 'per set' : '—'
+            };
+        };
         const gp = window.GeyserPlatforms;
         let geyserPlatform = gp ? gp.read() : (p.settings.geyserPlatform || 'spigot');
         const packLabel = () => {
-            if (scope !== 'all') return p.namespace;
-            const nss = Tabs.list.map(t => t.project.namespace);
+            const nss = picks().map(t => t.project.namespace);
+            if (!nss.length) return p.namespace;
             return nss.length <= 3 ? nss.join('+') : `${nss.slice(0, 2).join('+')}+${nss.length - 2}_more`;
         };
-        const bedrockDestOf = (plat) => gp ? gp.packPath(plat, `KaizerUI_${packLabel()}.mcpack`) : `plugins/Geyser-Spigot/packs/KaizerUI_${packLabel()}.mcpack`;
+        const bedrockDestOf = (plat) => !pick.size ? '—' : gp ? gp.packPath(plat, `KaizerUI_${packLabel()}.mcpack`) : `plugins/Geyser-Spigot/packs/KaizerUI_${packLabel()}.mcpack`;
         const geyserHintOf = (plat) => gp ? gp.get(plat).hint : "Drag this zip's plugins/ folder onto the server's plugins/ folder.";
-        const bedrockCtrlLabel = bedrockReport
-            ? `${bedrockReport.totalControls.toLocaleString()} ${bedrockReport.errors.length ? '✕' : bedrockReport.warnings.length ? '⚠' : '✓'}`
-            : '—';
         const mySlot = X.formSlotOf(p);
         const slotOwner = (s) => { const o = Tabs.list.find((t, i) => i !== Tabs.active && X.formSlotOf(t.project) === s); return o ? o.name : ''; };
         const slotOptions = () => Array.from({ length: X.GUI_FORM_SLOTS }, (_, s) => {
             const owner = slotOwner(s);
-            return `<option value="${s}" ${s === mySlot ? 'selected' : ''}>Slot ${s}${owner ? ` — used by "${esc(owner)}"` : ''}</option>`;
+            return `<option value="${s}" ${s === mySlot ? 'selected' : ''}>${s}${owner ? ` — used by "${esc(owner)}"` : ''}</option>`;
         }).join('');
-        const pluginLine = () => scope === 'all'
-            ? Tabs.list.map(t => `plugins/KaizerCore/gui/${t.project.namespace}/`).join('<br>')
-            : `plugins/KaizerCore/gui/${p.namespace}/`;
+        // pages that stay on the Bedrock screen: which can, and why the others cannot
+        let steadyAll = !!p.settings.bedrockSteadyAll;
+        const steadyInfo = () => {
+            const rs = picks().map(t => ({ t, r: X.steadyPages(t.project) })), can = rs.reduce((n, x) => n + x.r.can.length, 0), not = rs.flatMap(x => x.r.cannot.map(c => ({ ...c, tab: multi ? x.t.name + ' › ' : '' })));
+            if (!can && !not.length) return '';
+            return `<b>${can} of ${can + not.length}</b> page${can + not.length === 1 ? '' : 's'} can stay.`
+                + (not.length ? ` These close and open as before: ${not.slice(0, 6).map(c => `<b>${esc(c.tab + c.page.id)}</b> (${esc(c.why)})`).join(', ')}${not.length > 6 ? ` and ${not.length - 6} more` : ''}.` : '')
+                + (steadyAll && can > 8 ? ' <br><b>Many pages:</b> each one is kept ready on the player\'s screen. Try it on an old phone first, or tick only the pages that need it in their page settings.' : '');
+        };
+        const pluginLine = () => picks().map(t => `plugins/KaizerCore/gui/${esc(t.project.namespace)}/`).join('<br>') || '—';
+        const s0 = sums();
         const body = `
             <div class="gs-summary">
-              <div><span>Menus</span><b>${p.menus.length}</b></div>
-              <div><span>Elements</span><b>${elCount}</b></div>
-              <div><span>Bedrock UI</span><b title="Generated Bedrock server_form JSON UI controls">${esc(bedrockCtrlLabel)}</b></div>
-              <div><span>Next pack version</span><b>${(M.int(p.packVersion, 0) || 0) + 1}</b></div>
+              <div><span>Menus</span><b id="gs-sum-menus">${s0.menus}</b></div>
+              <div><span>Elements</span><b id="gs-sum-elements">${s0.elements}</b></div>
+              <div><span>Bedrock UI</span><b id="gs-sum-bedrock" title="Generated Bedrock server_form JSON UI controls">${esc(s0.bedrock)}</b></div>
+              <div><span>Next pack version</span><b id="gs-sum-version" title="Every GUI set counts its own pack version">${esc(s0.version)}</b></div>
             </div>
-            ${multi ? `<fieldset class="gs-fieldset">
-              <legend>What to export</legend>
-              <label class="gs-check"><input type="radio" name="gs-export-scope" value="all" checked> <span><b>All ${Tabs.list.length} open tabs together</b> <em>— one zip, ONE Bedrock pack with every GUI set (recommended: nothing to layer wrongly)</em></span></label>
-              <label class="gs-check"><input type="radio" name="gs-export-scope" value="one"> <span><b>Only this tab (${esc(Doc.name)})</b> <em>— its own Bedrock pack; it still works next to the other sets' packs</em></span></label>
-            </fieldset>` : ''}
+            ${multi ? pick.html() : ''}
             <p class="gs-muted" id="gs-geyser-hint">${esc(geyserHintOf(geyserPlatform))}</p>
             <ul class="gs-export-list">
               <li><b id="gs-plugin-dest">${pluginLine()}</b> menus/*.yml + studio.yml (needs KaizerCore 1.0.9+)</li>
               <li><b id="gs-bedrock-dest">${esc(bedrockDestOf(geyserPlatform))}</b> Bedrock players (server form)</li>
               <li><b id="gs-java-dest"></b> Java players (menu pictures)</li>
             </ul>
-            <fieldset class="gs-fieldset" style="min-width:0">
-              <legend>Bedrock form slot of this GUI set</legend>
-              <div style="display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 10px;align-items:center">
-                <label class="gs-muted" for="gs-form-slot" style="white-space:nowrap">Slot</label>
+            <fieldset class="gs-fieldset" style="min-width:0" id="gs-steady-box">
+              <legend>Bedrock: pressing buttons</legend>
+              <label class="gs-check"><input type="checkbox" id="gs-steady-all" ${steadyAll ? 'checked' : ''}> <span><b>Pages stay on the screen</b> <em>— no flicker: only what changes is drawn again. Needs KaizerCore 1.2.2</em></span></label>
+              <p class="gs-muted small" id="gs-steady-info" style="margin:6px 0 0">${steadyInfo()}</p>
+            </fieldset>
+            <details class="gs-fieldset" style="min-width:0" id="gs-slot-box">
+              <summary style="cursor:pointer">Number of this set on Bedrock: <b id="gs-slot-now">${mySlot}</b> <span class="gs-muted">(chosen for you)</span></summary>
+              <div style="display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 10px;align-items:center;margin-top:8px">
+                <label class="gs-muted" for="gs-form-slot" style="white-space:nowrap">Number${multi ? ` of ${esc(Doc.name)}` : ''}</label>
                 <select id="gs-form-slot" style="width:100%;min-width:0;max-width:100%;box-sizing:border-box">${slotOptions()}</select>
               </div>
-              <p class="gs-muted small" style="margin:6px 0 0">Every GUI set (namespace) needs its own slot (16 in all), so separately installed GUI packs never hide each other on Bedrock.</p>
-            </fieldset>
+              <p class="gs-muted small" style="margin:6px 0 0">One number for the whole set, however many pages it has. A server can hold 16 sets at once (0 to 15). Change it only when two sets that were exported apart have the same number: then only one of them shows on Bedrock.</p>
+            </details>
             <fieldset class="gs-fieldset" style="min-width:0">
               <legend>Geyser server (shared with HUD Studio)</legend>
               <div style="display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 10px;align-items:center">
@@ -544,7 +575,8 @@
             <p class="gs-muted small">The server also needs the KaizerCore plugin: <code>plugins/KaizerCore</code> (build with <code>mvn package</code> there, or get the jar from GitHub Releases).</p>`;
         const destOf = (host) => {
             const h = X.PACK_HOSTS[host] || X.PACK_HOSTS.itemsadder;
-            const nss = scope === 'all' ? Tabs.list.map(t => t.project.namespace) : [p.namespace];
+            const nss = picks().map(t => t.project.namespace);
+            if (!nss.length) return '—';
             return h.dir ? Array.from(new Set(nss.map(ns => h.dir(ns)))).join(' · ') : `KaizerUI_${packLabel()}_java_pack.zip`;
         };
         let host = p.settings.packHost || 'itemsadder';
@@ -578,6 +610,14 @@
                     root.querySelector('#gs-bedrock-dest').textContent = bedrockDestOf(geyserPlatform);
                     root.querySelector('#gs-plugin-dest').innerHTML = pluginLine();
                     root.querySelector('#gs-export-issues').innerHTML = issuesHtml();
+                    const s = sums();
+                    for (const k of ['menus', 'elements', 'bedrock', 'version']) root.querySelector('#gs-sum-' + k).textContent = s[k];
+                    root.querySelector('#gs-slot-box').style.display = pick.has(Tabs.active) ? '' : 'none';
+                    root.querySelector('#gs-slot-now').textContent = X.formSlotOf(p);
+                    if (slotOwner(X.formSlotOf(p)) && pick.has(Tabs.active)) root.querySelector('#gs-slot-box').open = true;
+                    root.querySelector('#gs-steady-info').innerHTML = steadyInfo();
+                    const mouse = root.querySelector('#gs-mouse-opts');
+                    if (mouse) mouse.style.display = picks().some(t => (t.project.menus || []).some(m => m.javaMode === 'mouse')) ? '' : 'none';
                     refreshTipPreview();
                     const btn = root.querySelector('[data-btn="export"]');
                     if (btn) btn.disabled = issuesOf().errors.length > 0;
@@ -610,7 +650,9 @@
                 });
                 const ts = root.querySelector('#gs-tip-slice');
                 if (ts) ts.addEventListener('change', () => { tipSlice = Math.max(2, Math.min(16, parseInt(ts.value, 10) || 4)); });
-                root.querySelectorAll('[name="gs-export-scope"]').forEach(x => x.addEventListener('change', () => { scope = x.value; refresh(); }));
+                pick.bind(root, refresh);
+                const stay = root.querySelector('#gs-steady-all');
+                stay.addEventListener('change', () => { steadyAll = stay.checked; refresh(); });
                 const slotSel = root.querySelector('#gs-form-slot');
                 if (slotSel) slotSel.addEventListener('change', () => {
                     p.settings.bedrockFormSlot = parseInt(slotSel.value, 10) || 0;
@@ -629,11 +671,12 @@
         if (issuesOf().errors.length) return;
         if (gp) geyserPlatform = gp.write(geyserPlatform);
         stashActive();
-        const targets = scope === 'all' ? Tabs.list.slice() : [Tabs.list[Tabs.active]];
+        const targets = picks();
         // the slot is kept with the project, so the next export of this set uses the same one
         targets.forEach(t => {
             let changed = false;
             if (t.project.settings.packHost !== host) { t.project.settings.packHost = host; changed = true; }
+            if (!!t.project.settings.bedrockSteadyAll !== steadyAll) { t.project.settings.bedrockSteadyAll = steadyAll; changed = true; }
             if ((t.project.settings.mouseHideWarning !== false) !== hideWarn) { t.project.settings.mouseHideWarning = hideWarn; changed = true; }
             if (t.project.settings.bedrockTooltipStyle !== tipStyle) { t.project.settings.bedrockTooltipStyle = tipStyle; changed = true; }
             if (t.project.settings.bedrockTooltipImage !== tipImage) { t.project.settings.bedrockTooltipImage = tipImage; changed = true; }
@@ -729,7 +772,7 @@
         const rows = [
             ['Ctrl+N / O / S', 'New / Open / Save'], ['Ctrl+Shift+S', 'Save As'], ['Ctrl+E', 'Export'],
             ['I / B / T', 'Add image / button / text'], ['H / L / K', 'Add player head / player model / item'], ['M', 'Menu from template'], ['Ctrl+M', 'New menu page'],
-            ['Ctrl+Z / Ctrl+Y', 'Undo / Redo'], ['Ctrl+C / V / D', 'Copy / Paste / Duplicate'], ['Ctrl+G / Ctrl+Shift+G', 'Group / Ungroup (one set of PAPI conditions for many)'], ['Del', 'Delete'], ['Ctrl+A · Ctrl/Shift+click · drag on empty space', 'Select many (move, align, delete together)'],
+            ['Ctrl+Z / Ctrl+Y', 'Undo / Redo'], ['Ctrl+C / X / V / D', 'Copy / Cut / Paste (also into another project) / Duplicate'], ['Right-click', 'Tools for what you point at: page, layers, list of pages'], ['Ctrl+G / Ctrl+Shift+G', 'Group / Ungroup (one set of PAPI conditions for many)'], ['Del', 'Delete'], ['Ctrl+A · Ctrl/Shift+click · drag on empty space or the background', 'Select many (move, align, delete together)'],
             ['Arrows (Shift = 10px)', 'Move the selection'], ['Alt+Click', 'Select the element underneath'], ['Mouse wheel, Ctrl++ / −', 'Zoom (at the mouse)'], ['Space + drag / middle button', 'Move around'], ['Shift+Wheel', 'Scroll sideways'], ['Ctrl+0', 'Fit to window'],
             ['G', 'Snap to 4px'], ['P', 'Play preview'], ['Esc', 'Deselect / leave preview'], ['F1', 'Guide']
         ];
@@ -764,6 +807,7 @@
         'undo': () => E.undo(),
         'redo': () => E.redo(),
         'copy': () => E.copy(),
+        'cut': () => E.cut(),
         'paste': () => E.paste(),
         'duplicate': () => E.duplicate(),
         'group': () => E.groupSelection(),
@@ -792,7 +836,10 @@
         'add-switch': () => E.addControl('switch'),
         'add-checkbox': () => E.addControl('checkbox'),
         'add-roulette': () => E.add('roulette'),
-        'add-map': () => E.add('map'),
+        'add-map': () => E.addWorldMap(),
+        'add-small-map': () => E.add('map'),
+        'add-chart': () => E.add('chart'),
+        'add-piece': () => E.addPiece(),
         'add-scroll-area': () => E.add('scroll_area'),
         'add-block': () => GS.Blocks && GS.Blocks.open(E),
         'custom-assets': () => GS.CustomAssets && GS.CustomAssets.openManagerDialog(() => E.renderAll()),
@@ -927,7 +974,7 @@
                 if (k.toLowerCase() === 's') { e.preventDefault(); run(e.shiftKey ? 'save-as' : 'save'); return; }
                 if (map[k.toLowerCase()]) { e.preventDefault(); run(map[k.toLowerCase()]); return; }
                 if (isTyping(e)) return;
-                const map2 = { z: e.shiftKey ? 'redo' : 'undo', y: 'redo', c: 'copy', v: 'paste', d: 'duplicate', a: 'select-all', g: e.shiftKey ? 'ungroup' : 'group' };
+                const map2 = { z: e.shiftKey ? 'redo' : 'undo', y: 'redo', c: 'copy', x: 'cut', v: 'paste', d: 'duplicate', a: 'select-all', g: e.shiftKey ? 'ungroup' : 'group' };
                 if (map2[k.toLowerCase()]) { e.preventDefault(); run(map2[k.toLowerCase()]); }
                 return;
             }

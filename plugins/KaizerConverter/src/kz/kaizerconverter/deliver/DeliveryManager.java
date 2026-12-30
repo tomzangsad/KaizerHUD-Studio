@@ -261,7 +261,7 @@ public final class DeliveryManager implements Listener {
         }
     }
 
-    private static boolean isStandaloneGeyserLoaded() {
+    public static boolean isStandaloneGeyserLoaded() {
         return Bukkit.getPluginManager().getPlugin("Geyser-Spigot") != null;
     }
 

@@ -1,8 +1,52 @@
 # KaizerHUD Studio
 
+![KaizerHUD Studio](docs/images/banner.webp)
+
 Visual **HUD Studio**, **GUI Studio**, **Dialogue Studio (DLG)**, **Tooltip Studio (TT)**, and **J2B Java-to-Bedrock Pack Converter** for **Minecraft Bedrock Edition** (via GeyserMC) and **Minecraft Java Edition** — 100% free and open source under **GPL-3.0**.
 
 > **[Download Latest Release](https://github.com/tomzangsad/KaizerHUD-Studio/releases/latest)** (Windows Installer `.exe` / Linux `.AppImage` & `.deb` + `KaizerCore`, `KaizerConverter`, `KaizerProxy` & `KaizerExtension` `.jar`) · **[Wiki (EN / TH)](https://github.com/tomzangsad/KaizerHUD-Studio/wiki)** · **[User Guide (EN / TH)](docs/USER_GUIDE.md)** · **[Dialogue Studio](docs/DIALOGUE_STUDIO.md)** · **[J2B Pack Converter](docs/J2B_PACK_CONVERTER.md)** · **[Zero-PC KaizerConverter](docs/KAIZER_CONVERTER.md)** · **[Plugin Setup (EN / TH)](plugins/README.md)** · **[Addons & Skript](docs/ADDONS_AND_SKRIPT.md)** · **[Developer & Build Guide](docs/DEVELOPMENT.md)**
+
+---
+
+## See it work
+
+Every clip is the app itself, with the menus and HUDs that come with it.
+
+**Start from a ready menu. Click a word to change it, drag what should move:**
+
+![Editing a menu in GUI Studio](docs/images/edit.webp)
+
+**Press Preview and use the menu like a player:**
+
+![Trying a menu in the preview](docs/images/preview.webp)
+
+**Draw your own pictures in Pixel Studio. Draw one half, the other half follows, then add it to the menu:**
+
+![Drawing a heart in Pixel Studio](docs/images/pixel_studio.webp)
+
+**Pick a HUD, change its colours, and it is on the screen:**
+
+![Making a HUD with HUD Forge](docs/images/hud.webp)
+
+**Choose how an NPC talks: a speech bubble, a side card or a visual novel. Then play it:**
+
+![A dialogue in Dialogue Studio](docs/images/dialogue.webp)
+
+**Write an item card and change its look with one click:**
+
+![An item card in Tooltip Studio](docs/images/tooltip.webp)
+
+**Menus can show live charts. This one is KaizerMarket, a free addon where prices follow what players buy and sell:**
+
+![A market with line and candle charts](docs/images/market.webp)
+
+### Menus in the box
+
+![Five of the menu sets](docs/images/menus.webp)
+
+### In the game
+
+![What Bedrock players see](docs/images/in_game.webp)
 
 ---
 

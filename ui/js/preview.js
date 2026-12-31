@@ -602,6 +602,7 @@ function renderPreview() {
       
       // DEBUG: Red center marker at panel origin (1x1 pixel center)
       const centerDot = document.createElement("div");
+      centerDot.className = "kz-origin";
       centerDot.style.position = "absolute";
       centerDot.style.width = "6px";
       centerDot.style.height = "6px";

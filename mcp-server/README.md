@@ -35,7 +35,7 @@ Add the server to your MCP client configuration (replace `<path-to-KaizerHUD-Stu
 ### 1. Studio Live & Vision (`studio_*`)
 - `studio_status` — Inspect live connection, active workspace (`hud`, `gui`, `dlg`, `tt`, `j2b`), open project, active group/menu, and selection
 - `studio_switch_workspace` — Switch live window between `hud`, `gui`, `dlg` and `tt`
-- `studio_capture_preview` — Capture a real-time PNG screenshot of the open HUD, GUI page, dialogue or tooltip for visual AI inspection (tooltips: `view: "all"` = Java, Bedrock PC and phone)
+- `studio_capture_preview` — Capture a real-time PNG screenshot of the open HUD, GUI page, dialogue or tooltip for visual AI inspection, drawn as the app shows it. `values` = what the server would answer (placeholders, permissions, variables), `hover` = the button under the cursor, `menu_id`, `edition` (tooltips: `view: "all"` = Java, Bedrock PC and phone)
 - `studio_layout_helper` — Align, distribute, stack, mirror, or snap elements to grid
 - `studio_undo` / `studio_redo` / `studio_save`
 
@@ -76,7 +76,7 @@ The same picture model as the app's **Pixel Studio** (layers × frames, up to 51
 ### 4. GUI Studio (All 17 Original Tools + Live Upgrades)
 - `list_projects`, `get_project`, `create_project`, `delete_project`, `gui_open_project`, `gui_open_menu`
 - `list_menus`, `get_menu`, `upsert_menu`, `delete_menu`
-- `add_element`, `gui_batch_elements`, `update_element`, `delete_element`, `gui_set_animation`
+- `add_element`, `gui_batch_elements`, `update_element`, `delete_element`, `gui_set_animation` — a batch is done as a whole or refused, and the error names the wrong entry: `{ "op": "update", "id": "buy", "props": { "label": "Buy" } }`. Pictures that are not placed yet stay until the user saves in the app
 - `link_menus`, `get_ui_flow`, `generate_panel_image`, `add_image_from_file`, `validate_project`, `export_plugin_yaml`
 - `gui_group` — group elements: one set of PAPI visibility conditions for all of them, `repeat` a group as a list / grid with `{i}` (create / update / ungroup / list)
 - `gui_review_menu` — design review of a page: text that may not fit, dead / overlapping / tiny buttons, things off the page, pages nothing opens or with no way out

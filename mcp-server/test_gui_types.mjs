@@ -11,6 +11,11 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { TYPES, newElement, newProject, newMenu, normalizeProject, validateProject } from './studio_bridge.mjs';
 import { ProjectStorage } from './storage.mjs';
+import { runGuiBatch } from './studio_bridge.mjs';
+import { auditGuiMenu, neverTogether } from './design_critic.mjs';
+import { answersFromRequest } from './design_brief.mjs';
+import { encodeRgbaPng } from './png_gen.mjs';
+import { loadStudio } from './studio_export.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
@@ -125,3 +130,58 @@ try {
 }
 
 console.log('GUI element-type regression tests passed: control/map survive newElement + normalize + offline save.');
+
+// What an AI relies on -------------------------------------------------------
+{
+  // a batch is done as a whole or not at all, and says which entry is wrong
+  const menu = newMenu('batch', 'Batch');
+  runGuiBatch(menu, [{ op: 'add', type: 'button', id: 'buy', x: 1, y: 2, w: 30, h: 20, props: { label: 'Buy' } }, { type: 'text', id: 't', text: 'flat fields', x: 5 }]);
+  assert.deepEqual(menu.elements.map((e) => [e.id, e.label || e.text]), [['buy', 'Buy'], ['t', 'flat fields']]);
+  runGuiBatch(menu, [{ op: 'update', id: 'buy', props: { label: 'Sell' } }, { op: 'update', element_id: 't', patch: { text: 'patched' } }, { op: 'update', id: 'buy', x: '7' }]);
+  assert.deepEqual([menu.elements[0].label, menu.elements[0].x, menu.elements[1].text], ['Sell', 7, 'patched']);
+  const before = JSON.stringify(menu.elements);
+  for (const [ops, says] of [
+    [[{ op: 'update', id: 'buy', props: { label: 'x' } }, { op: 'update', id: 'nope', props: { x: 1 } }], /operations\[1\].*no element "nope"/],
+    [[{ op: 'delete', id: 'nope' }], /no element "nope"/], [[{ op: 'add', type: 'text', id: 'buy' }], /already/], [[{ op: 'update', id: 'buy' }], /nothing to change/],
+    [[{ op: 'add', type: 'bogus' }], /unknown type/], [[{ op: 'move', id: 'buy' }], /add, update or delete/], [[], /at least one/],
+  ]) { assert.throws(() => runGuiBatch(menu, ops), says); assert.equal(JSON.stringify(menu.elements), before, 'a refused batch changes nothing'); }
+  runGuiBatch(menu, [{ op: 'delete', id: 'buy' }]);
+  assert.deepEqual(menu.elements.map((e) => e.id), ['t']);
+}
+{
+  // the review: a nearly empty page is not good, contrast is measured on the picture behind a text, states may share a place
+  const png = (r, g, b) => 'data:image/png;base64,' + encodeRgbaPng(Buffer.from(Array.from({ length: 16 }, () => [r, g, b, 255]).flat()), 4, 4).toString('base64');
+  const page = (elements, groups = []) => ({ id: 'p', width: 320, height: 200, fullscreen: true, backdrop: '#101014', elements, groups }), low = (a) => a.issues.filter((i) => i.category === 'contrast').length, clash = (a) => a.issues.filter((i) => i.category === 'overlap').length;
+  const bare = auditGuiMenu(page([{ id: 'a', type: 'text', text: 'Hello', x: 20, y: 20, w: 200, h: 12, color: '#ffffff' }, { id: 'b', type: 'item', item: 'diamond', x: 20, y: 50, w: 24, h: 24 }]), {});
+  assert.ok(bare.score < 70, `a page with one text and one item got ${bare.score}`);
+  const project = { images: { paper: { data: png(243, 228, 192) } } }, ground = { id: 'g', type: 'image', image: 'paper', x: 0, y: 0, w: 320, h: 200 };
+  const text = (color) => ({ id: 't', type: 'text', text: 'Quest', x: 20, y: 20, w: 100, h: 10, color, align: 'left' });
+  assert.equal(low(auditGuiMenu(page([ground, text('#2a1a10')]), project)), 0, 'dark text on paper is fine');
+  assert.equal(low(auditGuiMenu(page([ground, text('#fbf1d8')]), project)), 1, 'pale text on paper is not');
+  const row = { id: 'r', type: 'image', image: 'dark', group: 'rows', x: 10, y: 20, w: 200, h: 20 }, rep = [{ id: 'rows', repeat: { count: 3, cols: 1, dx: 0, dy: 30, start: 1 } }];
+  assert.equal(low(auditGuiMenu(page([ground, row, { ...text('#fbf1d8'), y: 85 }], rep), { images: { ...project.images, dark: { data: png(60, 30, 10) } } })), 0, 'the copies of a repeated group count too');
+  const state = (id, op, more) => ({ id, type: 'button', label: id, x: 20, y: 60, w: 80, h: 24, image: 'paper', labelColor: '#000000', visibility: [{ papi: '%money%', op, value: '100', ...more }] });
+  assert.equal(clash(auditGuiMenu(page([ground, state('buy', '>='), state('poor', '<')]), project)), 0);
+  assert.equal(clash(auditGuiMenu(page([ground, state('buy', '>='), state('other', '>=')]), project)), 1);
+  assert.ok(neverTogether({ visibility: [{ papi: 'group.vip', op: 'perm' }] }, { visibility: [{ papi: 'group.vip', op: 'perm', invert: true }] }, {}));
+  assert.deepEqual(answersFromRequest('a rank menu in fantasy gold'), { style: 'dark_fantasy', accent: 'gold' });
+}
+{
+  const studio = loadStudio();
+  if (studio) {
+    const M = studio.GS.Model, menu = M.newMenu('rep', 'Rep');
+    // a member of a repeated group without {i} stays where it is, however often the page is drawn
+    const frame = Object.assign(M.newElement('image', menu), { id: 'frame', x: 10, y: 20, group: 'g' });
+    menu.elements.push(frame);
+    menu.groups = [{ id: 'g', name: 'G', visibility: [], repeat: { count: 3, cols: 1, dx: 0, dy: 25, start: 1 } }];
+    for (let i = 0; i < 3; i++) assert.equal(M.expandRepeats(menu).map((e) => e.id + '@' + e.y).join(' '), 'frame@20 frame_r2@45 frame_r3@70');
+    assert.deepEqual([frame.id, frame.y], ['frame', 20]);
+    // two states at one place are no overlap for the review
+    const p = M.newProject('rev'), m = p.menus[0], b = (id, op) => Object.assign(M.newElement('button', m), { id, name: id, x: 20, y: 20, w: 60, h: 20, actions: ['close'], visibility: [{ papi: '%money%', op, value: '5' }] });
+    m.elements = [b('one', '>='), b('two', '<')];
+    assert.ok(!M.review(p).some((x) => /overlaps/.test(x.msg)));
+    m.elements[1].visibility[0].op = '>=';
+    assert.ok(M.review(p).some((x) => /overlaps/.test(x.msg)));
+  }
+}
+console.log('AI rules passed: batches, review, repeated groups.');

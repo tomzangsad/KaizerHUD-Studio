@@ -409,6 +409,46 @@ export function groupOp(menu, args) {
     throw new Error(`Unknown group action: ${action} (create, update, ungroup, list)`);
 }
 
+/** The fields of one batch operation: written directly, in props or in patch (the last one wins) */
+export function opFields(item) {
+  const { op: _op, id: _id, element_id: _eid, type: _t, props, patch, ...flat } = item;
+  return { ...flat, ...(props && typeof props === 'object' ? props : {}), ...(patch && typeof patch === 'object' ? patch : {}) };
+}
+
+/** GUI operations on a copy of the elements: all of them, or none and a message that names the wrong one (same rules as ui/js/mcp_live.js) */
+export function runGuiBatch(menu, operations) {
+  if (!Array.isArray(operations) || !operations.length) throw new Error('operations must be a list with at least one entry');
+  let els = JSON.parse(JSON.stringify(menu.elements));
+  const results = [];
+  operations.forEach((item, n) => {
+    const op = item.op || 'add', where = `operations[${n}] (${op})`, id = item.element_id !== undefined ? String(item.element_id) : item.id !== undefined ? String(item.id) : null;
+    const fields = opFields(item);
+    delete fields.id; delete fields.type;
+    for (const k of ['x', 'y', 'w', 'h']) if (fields[k] !== undefined) { fields[k] = Number(fields[k]); if (!Number.isFinite(fields[k])) throw new Error(`${where}: ${k} is not a number`); }
+    if (op === 'add') {
+      if (!TYPES.includes(item.type)) throw new Error(`${where}: unknown type "${item.type}". Types: ${TYPES.join(', ')}`);
+      if (id !== null && els.some((e) => e.id === id)) throw new Error(`${where}: "${id}" is on this page already. Change it with op "update"`);
+      const el = Object.assign(newElement(item.type, menu), fields);
+      if (id !== null) el.id = id;
+      els.push(el);
+      results.push({ op, id: el.id });
+      return;
+    }
+    if (op !== 'update' && op !== 'delete') throw new Error(`${where}: op is add, update or delete`);
+    if (id === null) throw new Error(`${where}: id is missing`);
+    const el = els.find((e) => e.id === id);
+    if (!el) throw new Error(`${where}: no element "${id}" on page "${menu.id}"`);
+    if (op === 'delete') els = els.filter((e) => e !== el);
+    else {
+      if (!Object.keys(fields).length) throw new Error(`${where}: nothing to change. Write the fields directly, or in props`);
+      Object.assign(el, fields);
+    }
+    results.push({ op, id });
+  });
+  menu.elements = els;
+  return results;
+}
+
 export function pruneImages(project) {
   const used = new Set();
   if (project.cursor && project.cursor.image) used.add(project.cursor.image);

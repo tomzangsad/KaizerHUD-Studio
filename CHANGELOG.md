@@ -2,6 +2,44 @@
 
 > เริ่มไฟล์นี้ 2026-11-23 (ก่อนหน้านี้บันทึกอยู่ใน `HANDOFF.md` และ `docs/*.md`)
 
+## v1.3.3 (2026-12-31)
+
+### English
+
+#### Plugins
+- **Only the program is new.** The plugins are the same as in 1.3.2 (`KaizerCore-1.2.2.jar`, `KaizerConverter-1.1.0.jar`, `KaizerExtension-1.0.6.jar`, `KaizerProxy-1.0.3.jar`, `KaizerMarket-0.1.0.jar`). Nothing to replace on the server.
+
+#### Building menus with an AI (MCP)
+- **New — the AI sees the page as you do:** the game's letters, items, repeated groups and conditions. It can also try values, such as too little money or a rank that is owned, and look at a button under the cursor.
+- **New — the AI can set** the starting values of a page, *Fill the screen edge to edge* and *Hide Vanilla HUD on Java*.
+- **Better — the review:** contrast is measured on the picture behind a text, two states of one button are no longer reported as an overlap, and a nearly empty page no longer gets a high score.
+- **Fixed — pictures an AI had drawn but not placed yet disappeared.**
+- **Fixed — changes in the wrong form were answered with "done" although nothing happened.** The AI is now told what is wrong.
+- **Fixed — HUD texts added by an AI lost their placeholder.**
+
+#### GUI Studio
+- **Fixed — a part of a repeated group moved down by itself** each time the page was drawn, when it had no `{i}` in it. If a page of yours has this, put the part back in its place once.
+- **Better — test values in Preview** now also show in texts and labels, not only in conditions.
+- **Fixed — the export warned about a missing map picture** in menus without a map.
+
+### ภาษาไทย
+
+#### ปลั๊กอิน
+- **รอบนี้อัปเดตเฉพาะโปรแกรม** ปลั๊กอินเป็นตัวเดียวกับ 1.3.2 (`KaizerCore-1.2.2.jar`, `KaizerConverter-1.1.0.jar`, `KaizerExtension-1.0.6.jar`, `KaizerProxy-1.0.3.jar`, `KaizerMarket-0.1.0.jar`) ไม่ต้องเปลี่ยนอะไรในเซิร์ฟ
+
+#### สร้างเมนูด้วย AI (MCP)
+- **ใหม่ — AI เห็นหน้าเมนูเหมือนที่คุณเห็น** ทั้งตัวหนังสือในเกม ไอเทม กลุ่มที่ทำซ้ำ และเงื่อนไข ลองค่าต่าง ๆ ได้ เช่น เงินไม่พอหรือมีแรงก์แล้ว และดูปุ่มตอนเมาส์ชี้ได้
+- **ใหม่ — AI ตั้งค่าเหล่านี้ได้เอง** ค่าเริ่มต้นของหน้า, *Fill the screen edge to edge* และ *Hide Vanilla HUD on Java*
+- **ดีขึ้น — การรีวิว** วัดความชัดของตัวหนังสือจากภาพที่อยู่ข้างหลังจริง ไม่เตือนว่าปุ่มทับกันเมื่อเป็นคนละสถานะ และหน้าที่แทบว่างไม่ได้คะแนนสูงแล้ว
+- **แก้ — ภาพที่ AI วาดไว้แต่ยังไม่ได้วางหายไป**
+- **แก้ — คำสั่งผิดรูปแบบตอบว่าสำเร็จทั้งที่ไม่ได้ทำอะไร** ตอนนี้บอก AI ว่าผิดตรงไหน
+- **แก้ — ข้อความ HUD ที่ AI เพิ่มไม่มี placeholder**
+
+#### GUI Studio
+- **แก้ — ชิ้นในกลุ่ม Repeat เลื่อนลงเอง** ทุกครั้งที่วาดหน้า ถ้าชิ้นนั้นไม่มี `{i}` อยู่ หน้าไหนเจอแล้วให้ย้ายชิ้นนั้นกลับที่เดิมครั้งเดียว
+- **ดีขึ้น — ค่าทดสอบใน Preview** แสดงในข้อความและป้ายปุ่มด้วย ไม่ใช่แค่ในเงื่อนไข
+- **แก้ — Export เตือนว่าขาดภาพแผนที่** ในเมนูที่ไม่มีแผนที่
+
 ## v1.3.2 (2026-12-30)
 
 ### English

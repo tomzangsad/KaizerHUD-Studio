@@ -39,7 +39,8 @@ import {
   newElement,
   normalizeProject,
   addImage,
-  pruneImages,
+  runGuiBatch,
+  opFields,
   validateProject,
   buildUiFlow,
   exportPluginYaml,
@@ -61,9 +62,9 @@ import {
 } from './dlg_bridge.mjs';
 import { TT_TOOLS, TT_PICTURES, createTtTools, resolveTtProjectsDir } from './tt_bridge.mjs';
 
-import { briefQuestions, missingQuestions, elicitationSchema, chatQuestions, buildDesignSpec } from './design_brief.mjs';
+import { briefQuestions, missingQuestions, elicitationSchema, chatQuestions, buildDesignSpec, answersFromRequest } from './design_brief.mjs';
 
-const SERVER_INFO = { name: 'kaizer-studio-mcp', version: '2.5.0' };
+const SERVER_INFO = { name: 'kaizer-studio-mcp', version: '2.6.0' };
 const SUPPORTED_PROTOCOLS = ['2025-06-18', '2025-03-26', '2024-11-05'];
 
 // What the connected client said it can do (initialize), e.g. { elicitation: {} }
@@ -170,7 +171,7 @@ const TOOLS = [
   },
   {
     name: 'studio_capture_preview',
-    description: 'Capture a real-time PNG screenshot of the currently open HUD, GUI, dialogue or tooltip so AI can visually inspect alignment, contrast, and spacing. Supports optional debug overlays (grid, hitboxes with red overlap highlights, safezones for hotbar/mobile/margins, or all).',
+    description: 'Capture a real-time PNG screenshot of the currently open HUD, GUI, dialogue or tooltip so AI can visually inspect alignment, contrast, and spacing. HUD and GUI pages are drawn as the app shows them: the game letters, items, repeated groups and conditions. Give values for your placeholders and variables to see a state. Supports optional debug overlays (grid, hitboxes with red overlap highlights, safezones for hotbar/mobile/margins, or all).',
     inputSchema: {
       type: 'object',
       properties: {
@@ -181,6 +182,10 @@ const TOOLS = [
           description: 'Optional visual audit overlay drawn on top of the preview (default "none"). Tooltips: hitboxes = the outline and index of every block',
         },
         view: { type: 'string', enum: ['single', 'all'], description: 'Tooltip Studio: all = Java, Bedrock PC and phone next to each other' },
+        menu_id: { type: 'string', description: 'GUI: the page (default: the open one)' },
+        values: { type: 'object', description: 'HUD and GUI: what the server would answer, for this picture only: { "%vault_eco_balance%": "1200", "%my_quest_1%": "3", "perm:group.vip": "false", "tab": "blocks", "saved:quest": "2", "ready:daily": "false", "cooldown:daily": "3h 12m" }. Take pictures of every state: enough and too little money, owned and not owned' },
+        hover: { type: 'string', description: 'GUI: element id that is drawn as if the cursor was on it' },
+        edition: { type: 'string', enum: ['java', 'bedrock'], description: 'GUI: which edition is shown (default: the one chosen in the app)' },
       },
       additionalProperties: false,
     },
@@ -654,8 +659,19 @@ Pixel-art tips: few colours per object (a ramp from pixel_palette), 1 px dark or
       properties: {
         operations: {
           type: 'array',
-          items: { type: 'object' },
-          description: 'Array of { op: "add"|"update"|"delete", ...fields }',
+          minItems: 1,
+          items: {
+            type: 'object',
+            properties: {
+              op: { type: 'string', enum: ['add', 'update', 'delete'], description: 'Default add' },
+              id: { type: 'number', description: 'update / delete: the element' },
+              element_id: { type: 'number', description: 'Same as id' },
+              type: { type: 'string', description: 'add: the element type' },
+              name: { type: 'string' },
+              props: { type: 'object', description: 'Fields of the element, for add and for update' },
+            },
+          },
+          description: 'All of them are done, or none: a wrong entry is named in the error. Fields may stand in props or directly in the entry.',
         },
         project_id: { type: 'string' },
       },
@@ -800,13 +816,17 @@ Pixel-art tips: few colours per object (a ramp from pixel_palette), 1 px dark or
         open_sound: { type: 'string' },
         prev_page: { type: 'string' },
         next_page: { type: 'string' },
+        vars: { type: 'object', description: 'Starting values of the page variables: { "tab": "blocks", "qty": "1" }. Added to the ones there; null removes one' },
+        bedrock_fit: { type: 'boolean', description: 'Bedrock: fill the screen edge to edge (for pages that cover the whole screen, with one outer background picture)' },
+        bedrock_backdrop: { type: 'boolean', description: 'Bedrock: draw the backdrop colour behind the page too' },
+        hide_vanilla_hud: { type: 'boolean', description: 'Java: hide hotbar, hearts and so on while the page is open' },
       },
       required: ['menu_id'],
     },
   },
   {
     name: 'delete_menu',
-    description: 'Delete a menu from a GUI project and prune unused images.',
+    description: 'Delete a menu from a GUI project. Pictures stay in the project until the user saves in the app.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -838,13 +858,29 @@ Pixel-art tips: few colours per object (a ramp from pixel_palette), 1 px dark or
   },
   {
     name: 'gui_batch_elements',
-    description: 'Add/update/delete multiple elements in one GUI menu atomically (live in 1 Undo checkpoint when GUI Studio is open).',
+    description: 'Add, change or delete several elements of one GUI menu at once (one Undo step when GUI Studio is open). Examples: { "op": "add", "type": "button", "id": "buy", "x": 10, "y": 10, "w": 80, "h": 22, "props": { "label": "Buy" } } · { "op": "update", "id": "buy", "props": { "label": "Sell" } } · { "op": "delete", "id": "buy" }. New buttons grow under the cursor and shrink when pressed (motion.hover "grow", motion.press "squish"); set motion: { "hover": "none", "press": "none" } when a separate text or picture lies on the button, it would not move along.',
     inputSchema: {
       type: 'object',
       properties: {
         project_id: { type: 'string' },
         menu_id: { type: 'string' },
-        operations: { type: 'array', items: { type: 'object' } },
+        operations: {
+          type: 'array',
+          minItems: 1,
+          items: {
+            type: 'object',
+            properties: {
+              op: { type: 'string', enum: ['add', 'update', 'delete'], description: 'Default add' },
+              id: { type: 'string', description: 'add: your own id for the element (optional). update / delete: the element' },
+              element_id: { type: 'string', description: 'Same as id' },
+              type: { type: 'string', description: 'add: the element type' },
+              name: { type: 'string' },
+              x: { type: 'number' }, y: { type: 'number' }, w: { type: 'number' }, h: { type: 'number' },
+              props: { type: 'object', description: 'Fields of the element, for add and for update' },
+            },
+          },
+          description: 'All of them are done, or none: a wrong entry is named in the error. Fields may stand in props or directly in the entry.',
+        },
       },
       required: ['menu_id', 'operations'],
     },
@@ -865,7 +901,7 @@ Pixel-art tips: few colours per object (a ramp from pixel_palette), 1 px dark or
   },
   {
     name: 'delete_element',
-    description: 'Remove an element from a GUI menu and prune unused images.',
+    description: 'Remove an element from a GUI menu. Its pictures stay in the project until the user saves in the app.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -943,7 +979,7 @@ Pixel-art tips: few colours per object (a ramp from pixel_palette), 1 px dark or
   },
   {
     name: 'gui_review_menu',
-    description: 'Design review of a GUI menu page, like a player would meet it: text that may not fit its box, buttons that do nothing or overlap, click targets too small, elements off the page, pages nothing opens, pages with no Back / Close. Run it after building or changing a page, fix what it lists, then look with studio_capture_preview (when GUI Studio is open). Omit menu_id to review every page.',
+    description: 'Design review of one GUI menu page, or of all pages when menu_id is left out, like a player would meet it: text that may not fit its box, buttons that do nothing or overlap, click targets too small, elements off the page, pages nothing opens, pages with no Back / Close. Run it after building or changing a page, fix what it lists, then look with studio_capture_preview (when GUI Studio is open). Omit menu_id to review every page.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -2053,7 +2089,7 @@ async function handleToolCall(name, args = {}) {
     // ───────── 1. Studio Live & Vision ─────────
     case 'gui_design_brief': {
       const ws = args.workspace === 'hud' ? 'hud' : 'gui';
-      const answers = { ...(args.answers && typeof args.answers === 'object' ? args.answers : {}) };
+      const answers = { ...answersFromRequest(args.request), ...(args.answers && typeof args.answers === 'object' ? args.answers : {}) };
       const askAll = args.ask_all !== false;
       const mode = ['form', 'chat', 'none'].includes(args.ask) ? args.ask : 'auto';
       const ready = (via, extra = {}) => ({ status: 'ready', via, spec: buildDesignSpec(answers, ws), ...extra });
@@ -2125,7 +2161,7 @@ async function handleToolCall(name, args = {}) {
       const st = await getLiveStatus();
       if (!st.live) throw new Error('KaizerHUD Studio must be open to capture a live canvas preview');
       const overlay = ['none', 'grid', 'hitboxes', 'safezones', 'all'].includes(args.overlay) ? args.overlay : 'none';
-      const shot = await callLive('studio.capture_preview', { scale: args.scale || 2, overlay, view: args.view });
+      const shot = await callLive('studio.capture_preview', { scale: args.scale || 2, overlay, view: args.view, menu_id: args.menu_id, values: args.values, hover: args.hover, edition: args.edition });
       const b64 = String(shot.dataUrl || '').replace(/^data:image\/\w+;base64,/, '');
       if (!b64) throw new Error('Empty screenshot returned from studio');
       markPreviewed(shot.workspace || st.workspace);
@@ -2145,6 +2181,13 @@ async function handleToolCall(name, args = {}) {
               view: shot.view,
               overlay,
               overlapsDetected: shot.overlapsDetected || 0,
+              hiddenByConditions: shot.hiddenByConditions,
+              textWiderThanItsBox: shot.textWiderThanItsBox,
+              placeholdersWithoutValue: shot.placeholdersWithoutValue,
+              hint: shot.hint,
+              itemPictures: shot.itemPictures,
+              otherGroups: shot.otherGroups,
+              simplified: shot.simplified,
               previewVerified: true,
             }, null, 2),
           },
@@ -2497,8 +2540,13 @@ async function handleToolCall(name, args = {}) {
       const rec = hudStorage.getProject(args.project_id);
       const data = { ...newHudProjectData(), ...(rec.data || {}) };
       const results = [];
-      for (const item of args.operations || []) {
-        const op = item.op || 'add';
+      // nothing is saved when one entry is wrong
+      for (const [n, item] of (args.operations || []).entries()) {
+        const op = item.op || 'add', where = `operations[${n}] (${op})`;
+        if (!['add', 'update', 'delete'].includes(op)) throw new Error(`${where}: op is add, update or delete`);
+        if (op === 'add' && !item.type) throw new Error(`${where}: type is missing`);
+        if (op !== 'add' && !data.elements.some((e) => Number(e.id) === Number(item.element_id ?? item.id))) throw new Error(`${where}: no HUD element ${item.element_id ?? item.id}`);
+        if (op === 'update' && !Object.keys(opFields(item)).length) throw new Error(`${where}: nothing to change. Write the fields directly, or in props`);
         if (op === 'add') {
           const el = newHudElement(item.type, { ...item, ...(item.props || {}), namespace: data.namespace }, data.elements, item.group || data.currentGroup);
           if (el.group && !data.groups.includes(el.group)) data.groups.push(el.group);
@@ -2507,7 +2555,7 @@ async function handleToolCall(name, args = {}) {
         } else if (op === 'update') {
           const el = data.elements.find((e) => Number(e.id) === Number(item.element_id ?? item.id));
           if (el) {
-            Object.assign(el, item.patch || {});
+            Object.assign(el, opFields(item));
             results.push({ op: 'update', id: el.id });
           }
         } else if (op === 'delete') {
@@ -2687,6 +2735,10 @@ async function handleToolCall(name, args = {}) {
       if (args.open_sound !== undefined) m.openSound = String(args.open_sound);
       if (args.prev_page !== undefined) m.prevPage = String(args.prev_page);
       if (args.next_page !== undefined) m.nextPage = String(args.next_page);
+      if (args.bedrock_fit !== undefined) m.bedrockFit = !!args.bedrock_fit;
+      if (args.bedrock_backdrop !== undefined) m.bedrockBackdrop = !!args.bedrock_backdrop;
+      if (args.hide_vanilla_hud !== undefined) m.hideVanillaHud = !!args.hide_vanilla_hud;
+      if (args.vars && typeof args.vars === 'object') m.vars = Object.fromEntries(Object.entries({ ...(m.vars || {}), ...args.vars }).filter(([, v]) => v !== null).map(([k, v]) => [k, String(v)]));
       const norm = normalizeProject(data);
       guiStorage.updateProject(rec._id, rec.name, norm);
       return { created, menu: findMenu(norm, id) };
@@ -2701,7 +2753,6 @@ async function handleToolCall(name, args = {}) {
       const idx = data.menus.findIndex((x) => x.id === args.menu_id);
       if (idx === -1) throw new Error(`Menu not found: ${args.menu_id}`);
       data.menus.splice(idx, 1);
-      pruneImages(data);
       guiStorage.updateProject(rec._id, rec.name, data);
       return { deleted: args.menu_id, remainingMenus: data.menus.map((m) => m.id) };
     }
@@ -2744,31 +2795,7 @@ async function handleToolCall(name, args = {}) {
       }
       const { rec, data } = loadGuiNormalized(args.project_id);
       const m = findMenu(data, args.menu_id);
-      const out = [];
-      for (const item of args.operations || []) {
-        const op = item.op || 'add';
-        if (op === 'add') {
-          const el = newElement(item.type, m);
-          if (item.props && typeof item.props === 'object') Object.assign(el, item.props);
-          if (item.id !== undefined) el.id = String(item.id);
-          if (item.name !== undefined) el.name = String(item.name);
-          if (item.x !== undefined) el.x = Number(item.x);
-          if (item.y !== undefined) el.y = Number(item.y);
-          if (item.w !== undefined) el.w = Number(item.w);
-          if (item.h !== undefined) el.h = Number(item.h);
-          m.elements.push(el);
-          out.push({ op: 'add', id: el.id });
-        } else if (op === 'update') {
-          const el = m.elements.find((x) => x.id === item.element_id);
-          if (el) {
-            Object.assign(el, item.patch || {});
-            out.push({ op: 'update', id: el.id });
-          }
-        } else if (op === 'delete') {
-          m.elements = m.elements.filter((x) => x.id !== item.element_id);
-          out.push({ op: 'delete', id: item.element_id });
-        }
-      }
+      const out = runGuiBatch(m, args.operations);
       const norm = normalizeProject(data);
       guiStorage.updateProject(rec._id, rec.name, norm);
       const savedMenu = findMenu(norm, m.id);
@@ -2801,7 +2828,6 @@ async function handleToolCall(name, args = {}) {
       const idx = m.elements.findIndex((x) => x.id === args.element_id);
       if (idx === -1) throw new Error(`Element not found: ${args.element_id}`);
       m.elements.splice(idx, 1);
-      pruneImages(data);
       guiStorage.updateProject(rec._id, rec.name, data);
       return { deleted: args.element_id, menu_id: m.id };
     }
@@ -2877,7 +2903,7 @@ async function handleToolCall(name, args = {}) {
       const studio = loadStudio();
       if (!studio) throw new Error('GUI Studio scripts were not found, so the review cannot run');
       const p = studio.GS.Model.normalize(JSON.parse(JSON.stringify(data)));
-      const menuId = args.menu_id || (liveCtx && (liveCtx.activeMenu || liveCtx.menuId)) || '';
+      const menuId = args.menu_id || '';
       if (menuId && !p.menus.some((m) => m.id === menuId)) throw new Error(`Menu not found: ${menuId}`);
       const hints = studio.GS.Model.review(p, menuId || undefined);
       const problems = studio.GS.Model.validate(p).filter((x) => !menuId || x.menu === menuId || !x.menu);
@@ -2900,7 +2926,7 @@ async function handleToolCall(name, args = {}) {
         previewGate: gate,
         next: hints.length || problems.length || (designAudit.score < 85)
           ? 'Fix the listed hints/designAudit issues, run gui_review_menu again, then inspect visually with studio_capture_preview (try overlay: "hitboxes").'
-          : (liveCtx ? 'Quality looks strong — confirm final visual polish with studio_capture_preview.' : 'No problems found.'),
+          : (liveCtx ? 'No technical problems. This does not judge how the page looks: look at studio_capture_preview (with values for every state) and improve its weakest spot.' : 'No technical problems. This does not judge how the page looks.'),
       };
     }
 

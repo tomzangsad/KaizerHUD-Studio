@@ -274,7 +274,7 @@
             const tv = this.previewTestValues();
             const hidden = m.elements.filter(e => !e.hidden && !this.shownInPreview(e));
             let h = `<div class="gs-prop-title"><svg><use href="#g-play"/></svg>Preview · test values</div>`;
-            h += `<div class="gs-section"><div class="gs-hint">Elements with PAPI Visibility show here the way they would for a player with these values. Empty = the sample value.</div>`;
+            h += `<div class="gs-section"><div class="gs-hint">Texts and elements with PAPI Visibility show here the way they would for a player with these values. Empty = the sample value.</div>`;
             if (!papi.length && !perms.length) h += `<div class="gs-hint">This page has no PAPI conditions.</div>`;
             if (GS.Live && GS.Live.linked() && (papi.length || perms.length)) {
                 const players = this.livePlayers || [];
@@ -301,16 +301,20 @@
         },
 
         resolvePreviewVars(text, varsOverride) {
-            let s = samplePapi(text);
+            // Preview: the test values first (Properties), then the built-in samples
+            const tv = this.previewMode && this.project && this.project.previewPapi;
+            let s = samplePapi(tv ? String(text == null ? '' : text).replace(/%[^%\s]+%/g, tok => (tok in tv ? String(tv[tok]) : tok)) : text);
             // values kept on the player: what Preview saved so far, else what stands behind the |
             const kept = (t) => t.replace(/\{(saved|toggle):([A-Za-z0-9_.-]+)(?:\|([^{}]*))?\}/g, (full, what, key, def) => {
                 const v = (this.previewVars || {})[what + ':' + key];
                 return v != null ? String(v) : what === 'toggle' ? String(def || 'false') : def || '';
             });
             s = kept(s).replace(/\{account:state\}/g, () => (this.previewVars || {})['account:state'] || 'out').replace(/\{account:min\}/g, '5');
-            // cooldowns / usage limits: Preview shows them ready
+            // cooldowns / usage limits: Preview shows them ready, unless a test value says otherwise
             if (s.includes(':')) {
                 s = s.replace(/\{(cooldown|ready|uses):([A-Za-z0-9_.-]+)\}/g, (full, what, key) => {
+                    const v = (this.previewVars || {})[what + ':' + key];
+                    if (v != null) return String(v);
                     if (what === 'cooldown') return '';
                     if (what === 'ready') return 'true';
                     const g = (this.project.menus || []).flatMap(mm => mm.elements).flatMap(el => el.actions || [])

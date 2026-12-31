@@ -278,7 +278,149 @@
     return `rgba(${Math.round(col[0] * mult)},${Math.round(col[1] * mult)},${Math.round(col[2] * mult)},${alpha})`;
   }
 
-  async function captureHudPreview(scale = 2, overlay = 'none') {
+  /* ── the picture of what the app itself shows (its DOM, through an SVG): the letters, items and players of the preview ── */
+
+  const inlined = new Map();
+  function asDataUrl(url) {
+    if (!inlined.has(url)) {
+      inlined.set(url, fetch(url).then((r) => (r.ok ? r.blob() : Promise.reject(new Error(url)))).then((b) => new Promise((ok, no) => {
+        const f = new FileReader();
+        f.onload = () => ok(f.result);
+        f.onerror = no;
+        f.readAsDataURL(b);
+      })).catch(() => ''));
+    }
+    return inlined.get(url);
+  }
+
+  let sheetText = null;
+  /** The app's CSS with the game letters and the player pictures inside; other files it names are left out */
+  async function pictureCss() {
+    if (sheetText) return sheetText;
+    let css = '';
+    for (const sheet of document.styleSheets) {
+      let rules;
+      try { rules = sheet.cssRules; } catch { continue; }
+      const base = sheet.href || document.baseURI;
+      for (const rule of rules) {
+        let t = rule.cssText;
+        const urls = [...t.matchAll(/url\("?([^")]+)"?\)/g)].map((m) => m[1]).filter((u) => !u.startsWith('data:'));
+        if (urls.length && /^@font-face/.test(t) && !/Minecraftia|KzTen/.test(t)) continue;
+        for (const u of urls) {
+          const keep = /^@font-face/.test(t) || /player_(head|model)\.png/.test(u);
+          t = t.split(u).join(keep ? await asDataUrl(new URL(u, base).href) : 'data:,');
+        }
+        css += t.replace(/(^|[\s,])body(?=[.#:[]| (?!\{))/g, '$1.kz-pic') + '\n';
+      }
+    }
+    // a picture is the page at rest: no opening, no pulse
+    return (sheetText = css + '.kz-pic, .kz-pic *, .kz-pic *::before, .kz-pic *::after { animation: none !important; transition: none !important; }\n');
+  }
+
+  /** node = an element of the page as it is now; w, h = its own size. Returns a picture sc times as large */
+  async function domPicture(node, clone, w, h, sc) {
+    const from = [...node.querySelectorAll('canvas')];
+    [...clone.querySelectorAll('canvas')].forEach((c, i) => {      // a copied canvas is empty
+      const img = document.createElement('img'), cs = getComputedStyle(from[i]);
+      img.src = from[i].toDataURL('image/png');
+      img.className = c.className;
+      img.setAttribute('style', c.getAttribute('style') || '');
+      Object.assign(img.style, { position: cs.position, left: '0', top: '0', width: '100%', height: '100%', objectFit: cs.objectFit, imageRendering: cs.imageRendering });
+      c.replaceWith(img);
+    });
+    for (const img of clone.querySelectorAll('img')) {
+      const src = img.getAttribute('src') || '';
+      if (src && !src.startsWith('data:')) img.setAttribute('src', await asDataUrl(new URL(src, document.baseURI).href));
+    }
+    const root = getComputedStyle(document.documentElement);
+    let vars = '';
+    for (const name of root) if (name.startsWith('--')) vars += `${name}:${root.getPropertyValue(name)};`;
+    for (const name of document.documentElement.style) if (name.startsWith('--') && !vars.includes(name + ':')) vars += `${name}:${document.documentElement.style.getPropertyValue(name)};`;
+    const esc = (s) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;'), css = (await pictureCss()).replace(/&/g, '&amp;').replace(/</g, '&lt;');
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w * sc}" height="${h * sc}" viewBox="0 0 ${w} ${h}"><foreignObject width="${w}" height="${h}">`
+      + `<div xmlns="http://www.w3.org/1999/xhtml" class="kz-pic ${esc(document.body.className)}" style="position:relative;background:none;width:${w}px;height:${h}px;overflow:hidden;${esc(vars)}"><style>${css}</style>${new XMLSerializer().serializeToString(clone)}</div></foreignObject></svg>`;
+    return loadImg('data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg));   // a data: URL: a blob: one would block reading the canvas
+  }
+
+  /**
+   * One page as Preview shows it. values = what the server would say: { "%my_papi%": "5", "perm:my.node": "false", "variable": "x" }.
+   * The user's own view (page, preview, test values) is put back in the same moment.
+   */
+  async function pagePicture(menuIndex, sc, { values, hover, edition } = {}) {
+    const E = GS.Editor, kept = { menuIndex: E.menuIndex, previewMode: E.previewMode, previewVars: E.previewVars, platform: E.platform, papi: E.project.previewPapi };
+    let clone, node, shown, info;
+    try {
+      E.menuIndex = menuIndex;
+      E.previewMode = true;
+      if (edition === 'java' || edition === 'bedrock') E.platform = edition;
+      E.previewVars = { ...(kept.previewVars || {}) };
+      E.project.previewPapi = { ...(kept.papi || {}) };
+      for (const [k, v] of Object.entries(values && typeof values === 'object' ? values : {})) (/^(%.*%|perm:.*)$/.test(k) ? E.project.previewPapi : E.previewVars)[k.replace(/^\{(.*)\}$/, '$1')] = String(v);
+      E.renderCanvas();
+      const m = E.menu();
+      node = document.getElementById('gs-screen');
+      if (node.querySelector('.gs-cmodel-cv')) await new Promise((r) => setTimeout(r, 250));      // 3D models are drawn a moment later
+      shown = GS.Model.expandRepeats(m).filter((e) => !e.hidden && E.shownInPreview(e));
+      // the page at rest: after its opening, between the beats of its loops
+      if (E.motionStop) E.motionStop();
+      const byId = new Map(shown.map((e) => [e.id, e]));
+      node.querySelectorAll('.gs-el').forEach((d) => {
+        const e = byId.get(d.dataset.id);
+        if (!e) return;
+        d.style.transform = e.rotation ? `rotate(${e.rotation}deg)` : 'none';
+        d.style.opacity = e.opacity == null ? '1' : String(e.opacity);
+      });
+      const raw = new Set(), wide = [], zoom = node.getBoundingClientRect().width / m.width || 1;
+      node.querySelectorAll('.gs-label, .gs-text-inner').forEach((t) => {
+        const id = t.parentElement.dataset.id;
+        for (const tok of t.textContent.match(/%[^%\s]+%|\{[^{}\s]+\}/g) || []) raw.add(tok);
+        const r = document.createRange();
+        r.selectNodeContents(t);
+        const need = Math.ceil(r.getBoundingClientRect().width / zoom), room = Math.round(t.parentElement.getBoundingClientRect().width / zoom);
+        if (id && need > room + 1 && !/%[^%\s]+%|\{[^{}\s]+\}/.test(t.textContent)) wide.push({ id, text: t.textContent.slice(0, 40), needs: need, has: room });
+      });
+      info = {
+        ...(node.querySelector('.no-item') ? { itemPictures: 'Not downloaded in this app, so items show as names here. In the game they are the real items.' } : {}),
+        hiddenByConditions: m.elements.filter((e) => !e.hidden && !E.shownInPreview(e)).length,
+        ...(raw.size ? { placeholdersWithoutValue: [...raw].slice(0, 20), hint: 'Give them in values to see the page as a player would, for example { "%my_papi%": "5", "tab": "blocks" }.' } : {}),
+        ...(wide.length ? { textWiderThanItsBox: wide.slice(0, 12) } : {}),
+      };
+      if (hover) { const h = [...node.querySelectorAll('.gs-el')].find((d) => d.dataset.id === String(hover)); if (!h) throw new Error(`hover: no visible element "${hover}"`); h.classList.add('hover'); }
+      clone = node.cloneNode(true);
+      clone.querySelectorAll('#gs-guides, #gs-tooltip, #gs-cursor, .gs-selframe').forEach((x) => x.remove());
+      clone.removeAttribute('id');
+      Object.assign(clone.style, { transform: 'none', background: 'none', boxShadow: 'none', outline: 'none', left: '0', top: '0' });
+      const img = await domPicture(node, clone, m.width, m.height, sc);
+      return { img, shown, info };
+    } finally {
+      E.menuIndex = kept.menuIndex; E.previewMode = kept.previewMode; E.previewVars = kept.previewVars; E.platform = kept.platform;
+      if (kept.papi === undefined) delete E.project.previewPapi; else E.project.previewPapi = kept.papi;
+      if (E.motionStop) E.motionStop();
+      E.renderCanvas();
+    }
+  }
+
+  /** The HUD as the editor shows it, with sample values in the texts */
+  async function hudPicture(W, H, sc, values) {
+    const node = document.getElementById('preview-screen');
+    const w = node.clientWidth, h = node.clientHeight;
+    if (!w || !h) throw new Error('The HUD preview is not visible');
+    const clone = node.cloneNode(true);
+    clone.querySelectorAll('.selection-box, .resize-handle, #anchor-guide, #marquee-select, #grid-toggle-container, .preview-grid-overlay, .kz-origin').forEach((x) => x.remove());
+    clone.querySelectorAll('.selected').forEach((x) => x.classList.remove('selected'));
+    clone.querySelectorAll('[data-id]').forEach((d) => {
+      const el = App.elements.find((e) => String(e.id) === d.dataset.id), t = d.querySelector('.text-content');
+      if (el && t && el.papi_placeholder) t.textContent = samplePapiText(withValues(el.papi_placeholder, values));
+    });
+    Object.assign(clone.style, { width: w + 'px', height: h + 'px', maxWidth: 'none', margin: '0', position: 'relative', left: '0', top: '0', transform: 'none', outline: 'none', boxShadow: 'none', background: 'none' });
+    return domPicture(node, clone, w, h, (W * sc) / w);
+  }
+
+  function withValues(text, values) {
+    return String(text).replace(/%[^%\s]+%/g, (tok) => (values && typeof values === 'object' && tok in values ? String(values[tok]) : tok));
+  }
+
+  async function captureHudPreview(scale = 2, overlay = 'none', params = {}) {
     const sc = Math.max(1, Math.min(3, Math.round(Number(scale) || 2)));
     const ov = String(overlay || 'none');
     const W = (window.App && App.BEDROCK_WIDTH) || 480;
@@ -309,12 +451,15 @@
     }
 
     const curGroup = (App && App.currentGroup) || 'Main';
+    let real = null;
+    try { real = await hudPicture(W, H, sc, params.values); } catch (e) { console.warn('HUD preview picture:', e); }
     const visible = (App && Array.isArray(App.elements) ? App.elements : [])
       .filter((e) => !e.hidden && (e.group || 'Main') === curGroup)
       .slice()
       .sort((a, b) => (Number(a.layer) || 100) - (Number(b.layer) || 100));
 
-    for (const el of visible) {
+    if (real) { ctx.imageSmoothingEnabled = true; ctx.drawImage(real, 0, 0, W, H); ctx.imageSmoothingEnabled = false; }
+    for (const el of real ? [] : visible) {
       const sz = Array.isArray(el.size) ? el.size : [32, 16];
       const off = Array.isArray(el.offset) ? el.offset : [0, 0];
       const af = ANCHORS[el.anchor_from] || ANCHORS.top_left;
@@ -390,7 +535,7 @@
 
     // Widgets hotbar preview if present
     const widgetsUrl = window.Widgets && typeof Widgets.getWidgetsImageData === 'function' ? Widgets.getWidgetsImageData() : null;
-    if (widgetsUrl) {
+    if (widgetsUrl && !real) {
       try {
         const wImg = await loadImg(widgetsUrl);
         ctx.drawImage(wImg, 0, 0, 182, 22, (W - 182) * 0.5, H - 22, 182, 22);
@@ -475,13 +620,17 @@
       group: curGroup,
       elementCount: visible.length,
       overlay: ov,
+      ...(real ? {} : { simplified: true }),
+      ...(() => { const others = [...new Set(App.elements.map((e) => e.group || 'Main'))].filter((g) => g !== curGroup); return others.length ? { otherGroups: others } : {}; })(),
       dataUrl: canvas.toDataURL('image/png'),
     };
   }
 
-  async function captureGuiPreview(scale = 2, overlay = 'none') {
+  async function captureGuiPreview(scale = 2, overlay = 'none', params = {}) {
     const E = GS.Editor;
-    const m = E.menu();
+    const at = params.menu_id ? E.project.menus.findIndex((x) => x.id === params.menu_id) : E.menuIndex;
+    if (at < 0) throw new Error(`Menu not found: ${params.menu_id}`);
+    const m = E.project.menus[at];
     const sc = Math.max(1, Math.min(3, Math.round(Number(scale) || 2)));
     const ov = String(overlay || 'none');
     const canvas = document.createElement('canvas');
@@ -491,7 +640,10 @@
     ctx.imageSmoothingEnabled = false;
     ctx.scale(sc, sc);
 
-    ctx.fillStyle = '#141720';
+    let real = null;
+    try { real = await pagePicture(at, sc, params); } catch (e) { if (/^hover:/.test(e.message)) throw e; console.warn('Menu preview picture:', e); }
+
+    ctx.fillStyle = '#4d565e';      // stands for the world behind the page
     ctx.fillRect(0, 0, m.width, m.height);
     if (m.fullscreen) {
       ctx.fillStyle = m.backdrop || '#000000';
@@ -500,7 +652,8 @@
       ctx.globalAlpha = 1;
     }
 
-    for (const el of m.elements) {
+    if (real) ctx.drawImage(real.img, 0, 0, m.width, m.height);
+    for (const el of real ? [] : m.elements) {
       if (el.hidden) continue;
       ctx.save();
       if (el.type === 'image' || el.type === 'button') {
@@ -616,7 +769,7 @@
     }
 
     let overlapsDetected = 0;
-    const visEls = m.elements.filter((e) => !e.hidden);
+    const visEls = real ? real.shown : m.elements.filter((e) => !e.hidden);
 
     if (ov === 'grid' || ov === 'all') {
       ctx.save();
@@ -671,7 +824,7 @@
         for (let j = i + 1; j < interactives.length; j++) {
           const a = interactives[i];
           const b = interactives[j];
-          if (a.group && b.group && a.group !== b.group) continue;
+          if (!real && a.group && b.group && a.group !== b.group) continue;
           const ix = Math.max(a.x, b.x);
           const iy = Math.max(a.y, b.y);
           const iw = Math.min(a.x + a.w, b.x + b.w) - ix;
@@ -710,6 +863,7 @@
       elementCount: m.elements.length,
       overlay: ov,
       overlapsDetected,
+      ...(real ? real.info : { simplified: true }),
       dataUrl: canvas.toDataURL('image/png'),
     };
   }
@@ -804,10 +958,11 @@
     if (window.KZCode && typeof KZCode.schedule === 'function') KZCode.schedule();
   }
 
-  async function persistGuiIfSaved(prune = true) {
+  // Pictures that no element shows yet are kept: an AI draws them first and places them in a later call.
+  // The app's own Save removes what is still unused.
+  async function persistGuiIfSaved() {
     const E = GS.Editor;
     if (GS.Doc && GS.Doc.id && GS.Backend) {
-      if (prune) GS.Model.pruneImages(E.project);
       await GS.Backend.update(GS.Doc.id, GS.Doc.name, E.project);
       GS.Doc.markSaved(GS.Doc.id, GS.Doc.name);
     }
@@ -826,13 +981,96 @@
     App.render = () => {};
     let el;
     try {
+      if (props.anchor_from && !props.anchor_to) props.anchor_to = props.anchor_from;
+      if (type === 'bar' && !props.barTexturePath && typeof getDefaultBarTexturePath === 'function') {
+        if (props.barType === 'custom' && !props.barCustomTag) props.barCustomTag = App.generateUniqueBarTag();
+        props.barTexturePath = getDefaultBarTexturePath(props.barType || 'hp', props.barCustomTag || '');
+      }
+      if (props.collection_index === undefined && (type === 'text' || type === 'nameplate')) {
+        const used = App.elements.filter((e) => e.type === type).map((e) => Number(e.collection_index) || 0);
+        props.collection_index = used.length ? Math.max(...used) + 1 : 0;
+      }
+      if (props.font_size && !props.text_offset && DEFAULT_TEXT_OFFSETS[props.font_size]) props.text_offset = [...DEFAULT_TEXT_OFFSETS[props.font_size]];
       el = App.addElement(type, props);
+      // addElement keeps the fields it knows; the rest (papi_placeholder, pad_auto, ...) is set here
+      const { op: _op, id: _id, element_id: _eid, type: _t, props: _p, patch: _pa, project_id: _pid, group: _g, ...rest } = props;
+      for (const [k, v] of Object.entries(rest)) if (v !== undefined && el[k] === undefined) el[k] = v;
     } finally {
       App.pushHistory = origPush;
       App.render = origRender;
       App.currentGroup = prevGroup;
     }
     return el;
+  }
+
+  /** The fields of one batch operation: written directly, in props or in patch (the last one wins) */
+  function opFields(item) {
+    const { op: _op, id: _id, element_id: _eid, type: _t, props, patch, ...flat } = item;
+    return { ...flat, ...(props && typeof props === 'object' ? props : {}), ...(patch && typeof patch === 'object' ? patch : {}) };
+  }
+
+  /** A HUD text keeps an offset for each letter size: a new size brings its own */
+  function hudPatch(el, patch) {
+    if (!patch.font_size || patch.text_offset || patch.font_size === el.font_size) return patch;
+    const all = { ...DEFAULT_TEXT_OFFSETS, ...(el.text_offsets || {}) };
+    if (Array.isArray(el.text_offset)) all[el.font_size || 'small'] = [...el.text_offset];
+    return all[patch.font_size] ? { ...patch, text_offsets: all, text_offset: [...all[patch.font_size]] } : patch;
+  }
+
+  /** GUI operations on a copy of the elements: all of them, or none and a message that names the wrong one */
+  function runGuiBatch(menu, operations, make, types) {
+    if (!Array.isArray(operations) || !operations.length) throw new Error('operations must be a list with at least one entry');
+    let els = JSON.parse(JSON.stringify(menu.elements));
+    const results = [];
+    operations.forEach((item, n) => {
+      const op = item.op || 'add', where = `operations[${n}] (${op})`, id = item.element_id !== undefined ? String(item.element_id) : item.id !== undefined ? String(item.id) : null;
+      const fields = opFields(item);
+      delete fields.id; delete fields.type;
+      for (const k of ['x', 'y', 'w', 'h']) if (fields[k] !== undefined) { fields[k] = Number(fields[k]); if (!Number.isFinite(fields[k])) throw new Error(`${where}: ${k} is not a number`); }
+      if (op === 'add') {
+        if (!types.includes(item.type)) throw new Error(`${where}: unknown type "${item.type}". Types: ${types.join(', ')}`);
+        if (id !== null && els.some((e) => e.id === id)) throw new Error(`${where}: "${id}" is on this page already. Change it with op "update"`);
+        const el = Object.assign(make(item.type), fields);
+        if (id !== null) el.id = id;
+        els.push(el);
+        results.push({ op, id: el.id });
+        return;
+      }
+      if (op !== 'update' && op !== 'delete') throw new Error(`${where}: op is add, update or delete`);
+      if (id === null) throw new Error(`${where}: id is missing`);
+      const el = els.find((e) => e.id === id);
+      if (!el) throw new Error(`${where}: no element "${id}" on page "${menu.id}"`);
+      if (op === 'delete') els = els.filter((e) => e !== el);
+      else {
+        if (!Object.keys(fields).length) throw new Error(`${where}: nothing to change. Write the fields directly, or in props`);
+        Object.assign(el, fields);
+      }
+      results.push({ op, id });
+    });
+    menu.elements = els;
+    return results;
+  }
+
+  /** The settings of a page an AI may write */
+  function applyMenuParams(m, params, M) {
+    if (params.title !== undefined) m.title = String(params.title);
+    if (params.command !== undefined) m.command = String(params.command);
+    if (params.width !== undefined) m.width = M.clamp(M.int(params.width, m.width), 16, M.MAX_SIDE);
+    if (params.height !== undefined) m.height = M.clamp(M.int(params.height, m.height), 16, M.MAX_SIDE);
+    if (params.fullscreen !== undefined) m.fullscreen = !!params.fullscreen;
+    if (params.javaMode !== undefined) m.javaMode = params.javaMode === 'mouse' ? 'mouse' : 'hologram';
+    if (params.mouseClose !== undefined) m.mouseClose = String(params.mouseClose || 'Close');
+    if (params.mouseTitle !== undefined) m.mouseTitle = !!params.mouseTitle;
+    if (params.backdrop !== undefined) m.backdrop = String(params.backdrop);
+    if (params.backdrop_alpha !== undefined) m.backdropAlpha = Number(params.backdrop_alpha);
+    if (params.bedrock_backdrop !== undefined) m.bedrockBackdrop = !!params.bedrock_backdrop;
+    if (params.bedrock_fit !== undefined) m.bedrockFit = !!params.bedrock_fit;
+    if (params.hide_vanilla_hud !== undefined) m.hideVanillaHud = !!params.hide_vanilla_hud;
+    if (params.refresh_ticks !== undefined) m.refreshTicks = Number(params.refresh_ticks);
+    if (params.open_sound !== undefined) m.openSound = String(params.open_sound);
+    if (params.prev_page !== undefined) m.prevPage = String(params.prev_page);
+    if (params.next_page !== undefined) m.nextPage = String(params.next_page);
+    if (params.vars && typeof params.vars === 'object') m.vars = Object.fromEntries(Object.entries({ ...(m.vars || {}), ...params.vars }).filter(([, v]) => v !== null).map(([k, v]) => [k, String(v)]));
   }
 
   async function dispatchRpc(method, params) {
@@ -878,7 +1116,7 @@
 
     if (method === 'studio.capture_preview') {
       const ov = params && params.overlay ? String(params.overlay) : 'none';
-      const shot = isGui ? await captureGuiPreview(params.scale, ov) : await captureHudPreview(params.scale, ov);
+      const shot = isGui ? await captureGuiPreview(params.scale, ov, params) : await captureHudPreview(params.scale, ov, params);
       notify(ov !== 'none' ? `Captured preview (${ov})` : 'Captured preview');
       return shot;
     }
@@ -901,7 +1139,6 @@
       if (isGui) {
         const E = GS.Editor;
         const name = params.name || (GS.Doc && GS.Doc.name) || 'My GUI';
-        GS.Model.pruneImages(E.project);
         if (GS.Doc && GS.Doc.id) {
           await GS.Backend.update(GS.Doc.id, name, E.project);
           GS.Doc.markSaved(GS.Doc.id, name);
@@ -1032,7 +1269,7 @@
         if (!el) throw new Error(`HUD element not found: ${params.element_id}`);
         App.pushHistory();
         const { id: _id, type: _t, ...patch } = params.patch || {};
-        App.updateElement(el.id, patch);
+        App.updateElement(el.id, hudPatch(el, patch));
         App.render();
         await persistHudIfSaved();
         flashElements([el.id]);
@@ -1048,6 +1285,17 @@
         return { deleted: id };
       }
       if (method === 'hud.batch_elements') {
+        // look at the whole list first: nothing is changed when one entry is wrong
+        const gone = new Set();
+        (params.operations || []).forEach((item, n) => {
+          const op = item.op || 'add', where = `operations[${n}] (${op})`;
+          if (!['add', 'update', 'delete'].includes(op)) throw new Error(`${where}: op is add, update or delete`);
+          if (op === 'add') { if (!item.type) throw new Error(`${where}: type is missing`); return; }
+          const id = Number(item.element_id ?? item.id);
+          if (gone.has(id) || !App.elements.some((e) => e.id === id)) throw new Error(`${where}: no HUD element ${item.element_id ?? item.id}`);
+          if (op === 'delete') gone.add(id);
+          else if (!Object.keys(opFields(item)).length) throw new Error(`${where}: nothing to change. Write the fields directly, or in props`);
+        });
         App.pushHistory();
         const results = [];
         const touched = [];
@@ -1060,7 +1308,7 @@
           } else if (op === 'update') {
             const el = App.elements.find((e) => e.id === Number(item.element_id ?? item.id));
             if (el) {
-              Object.assign(el, item.patch || {});
+              Object.assign(el, hudPatch(el, opFields(item)));
               results.push({ op: 'update', id: el.id });
               touched.push(el.id);
             }
@@ -1121,17 +1369,7 @@
           E.project.menus.push(m);
           idx = E.project.menus.length - 1;
         }
-        if (params.title !== undefined) m.title = String(params.title);
-        if (params.command !== undefined) m.command = String(params.command);
-        if (params.width !== undefined) m.width = M.clamp(M.int(params.width, m.width), 16, M.MAX_SIDE);
-        if (params.height !== undefined) m.height = M.clamp(M.int(params.height, m.height), 16, M.MAX_SIDE);
-        if (params.fullscreen !== undefined) m.fullscreen = !!params.fullscreen;
-        if (params.backdrop !== undefined) m.backdrop = String(params.backdrop);
-        if (params.backdrop_alpha !== undefined) m.backdropAlpha = Number(params.backdrop_alpha);
-        if (params.refresh_ticks !== undefined) m.refreshTicks = Number(params.refresh_ticks);
-        if (params.open_sound !== undefined) m.openSound = String(params.open_sound);
-        if (params.prev_page !== undefined) m.prevPage = String(params.prev_page);
-        if (params.next_page !== undefined) m.nextPage = String(params.next_page);
+        applyMenuParams(m, params, M);
         E.menuIndex = idx;
         E.changed();
         await persistGuiIfSaved();
@@ -1145,7 +1383,6 @@
         E.checkpoint();
         E.project.menus.splice(idx, 1);
         E.fixSelection();
-        M.pruneImages(E.project);
         E.changed();
         await persistGuiIfSaved();
         notify(`Deleted menu "${params.menu_id}"`);
@@ -1155,7 +1392,7 @@
         E.checkpoint();
         const imageId = M.addImage(E.project, params);
         E.changed();
-        await persistGuiIfSaved(false);
+        await persistGuiIfSaved();
         return { image_id: imageId, w: params.w, h: params.h, res: params.res || 1 };
       }
       if (method === 'gui.add_element') {
@@ -1185,34 +1422,9 @@
         if (idx === -1) throw new Error(`Menu not found: ${params.menu_id}`);
         const m = E.project.menus[idx];
         E.checkpoint();
-        const results = [];
-        const touched = [];
-        for (const item of params.operations || []) {
-          const op = item.op || 'add';
-          if (op === 'add') {
-            const el = M.newElement(item.type, m);
-            if (item.props && typeof item.props === 'object') Object.assign(el, item.props);
-            if (item.id !== undefined) el.id = String(item.id);
-            if (item.name !== undefined) el.name = String(item.name);
-            if (item.x !== undefined) el.x = Number(item.x);
-            if (item.y !== undefined) el.y = Number(item.y);
-            if (item.w !== undefined) el.w = Number(item.w);
-            if (item.h !== undefined) el.h = Number(item.h);
-            m.elements.push(el);
-            results.push({ op: 'add', id: el.id });
-            touched.push(el.id);
-          } else if (op === 'update') {
-            const el = m.elements.find((e) => e.id === item.element_id);
-            if (el) {
-              Object.assign(el, item.patch || {});
-              results.push({ op: 'update', id: el.id });
-              touched.push(el.id);
-            }
-          } else if (op === 'delete') {
-            m.elements = m.elements.filter((e) => e.id !== item.element_id);
-            results.push({ op: 'delete', id: item.element_id });
-          }
-        }
+        const results = runGuiBatch(m, params.operations, (type) => M.newElement(type, m), M.TYPES);
+        const touched = results.filter((r) => r.op !== 'delete').map((r) => r.id);
+        E.fixSelection();
         E.menuIndex = idx;
         if (touched.length) E.setSel([touched[touched.length - 1]], touched[touched.length - 1]);
         E.changed();
@@ -1247,7 +1459,6 @@
         E.checkpoint();
         m.elements.splice(ei, 1);
         E.fixSelection();
-        M.pruneImages(E.project);
         E.changed();
         await persistGuiIfSaved();
         notify(`Deleted element "${params.element_id}"`);

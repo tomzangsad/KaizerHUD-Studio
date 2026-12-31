@@ -9,6 +9,8 @@
  *  - HUD safe-zone collisions (vanilla hotbar/EXP & Bedrock mobile top touch bar)
  */
 
+import { decodePng } from './pixel_engine.mjs';
+
 const MC_COLORS = {
   '0': '#000000',
   '1': '#0000aa',
@@ -139,6 +141,86 @@ function boxesIntersect(a, b, pad = 0) {
   );
 }
 
+/* ── what lies behind a text ── */
+
+const pixels = new Map();
+function imagePixels(img) {
+  const data = String((img && (img.data || img.dataUrl)) || '');
+  if (!data.startsWith('data:image/png')) return null;
+  const key = data.length + ':' + data.slice(-64) + data.slice(200, 264);
+  if (!pixels.has(key)) {
+    if (pixels.size > 300) pixels.clear();
+    let px = null;
+    try { px = decodePng(Buffer.from(data.slice(data.indexOf(',') + 1), 'base64')); } catch { /* not readable: no opinion */ }
+    pixels.set(key, px);
+  }
+  return pixels.get(key);
+}
+
+const hex2 = (v) => Math.round(v).toString(16).padStart(2, '0');
+/** The part of its box a text covers, roughly (the game's letters are about 6 px wide and 8 px high) */
+function textArea(el, text, scale, align) {
+  const plain = String(text || '').replace(/[&§](#[0-9a-f]{6}|[0-9a-fk-or])/gi, '').replace(/<[^>]+>/g, '');
+  const w = Math.min(Number(el.w) || 1, Math.max(6, Math.max(...plain.split('\n').map((l) => l.length)) * 6 * scale)), h = Math.min(Number(el.h) || 1, 8 * scale + 1);
+  const x = align === 'right' ? el.x + el.w - w : align === 'left' ? el.x : el.x + (el.w - w) / 2;
+  return { x, y: el.y + (el.h - h) / 2, w, h };
+}
+
+/** Mean colour of what is drawn below an area; null = cannot be told (an item, a map, a picture that is not a PNG) */
+function colourBehind(area, below, images, base) {
+  let r = 0, g = 0, b = 0, open = 1;
+  for (let i = below.length - 1; i >= 0 && open > 0.02; i--) {
+    const e = below[i];
+    if (rectOverlapArea(area, e) < area.w * area.h * 0.6) continue;
+    let c = null;
+    if (e.type === 'image' || e.type === 'button') {
+      if (e.image) {
+        const px = imagePixels(images && images[e.image]);
+        if (!px) return null;
+        let sr = 0, sg = 0, sb = 0, sa = 0, n = 0;
+        for (let k = 0; k < 6; k++) for (let j = 0; j < 12; j++) {
+          const u = (area.x + ((j + 0.5) / 12) * area.w - e.x) / e.w, v = (area.y + ((k + 0.5) / 6) * area.h - e.y) / e.h;
+          n++;
+          if (u < 0 || v < 0 || u >= 1 || v >= 1) continue;
+          const o = (Math.floor(v * px.h) * px.w + Math.floor(u * px.w)) * 4, al = px.data[o + 3] / 255;
+          sr += px.data[o] * al; sg += px.data[o + 1] * al; sb += px.data[o + 2] * al; sa += al;
+        }
+        if (sa > 0) c = [sr / sa, sg / sa, sb / sa, sa / n];
+      } else if (e.boxBg) {
+        const p = parseCssColor(e.boxBg, null);
+        if (p) c = [p[0], p[1], p[2], e.boxBgAlpha == null ? 0.94 : Number(e.boxBgAlpha)];
+      }
+    } else if (['item', 'custom_model', 'map', 'chart', 'tiles', 'player_model', 'roulette'].includes(e.type)) return null;
+    if (!c) continue;
+    const al = c[3] * (e.opacity == null ? 1 : Number(e.opacity)) * open;
+    r += c[0] * al; g += c[1] * al; b += c[2] * al; open -= al;
+  }
+  const last = parseCssColor(base, [20, 23, 32, 1]);
+  return '#' + hex2(r + last[0] * open) + hex2(g + last[1] * open) + hex2(b + last[2] * open);
+}
+
+/* ── two elements that are never there together ── */
+
+function conditionsOf(el, menu) {
+  const g = el.group && Array.isArray(menu.groups) ? menu.groups.find((x) => x.id === el.group) : null;
+  return [...((g && g.visibility) || []), ...(el.visibility || [])].filter((c) => c && String(c.papi || '').trim());
+}
+const NOT = { '==': '!=', '!=': '==', '>=': '<', '<': '>=', '>': '<=', '<=': '>' };
+function opposite(a, b) {
+  if (String(a.papi).trim() !== String(b.papi).trim()) return false;
+  const v = String(a.value ?? '').trim(), w = String(b.value ?? '').trim(), oa = a.invert ? NOT[a.op] || a.op : a.op, ob = b.invert ? NOT[b.op] || b.op : b.op;
+  if (/^perm/i.test(a.op || '') && /^perm/i.test(b.op || '')) return !!a.invert !== !!b.invert;
+  if (oa === '==' && ob === '==') return v !== w;
+  if (v === w) return NOT[oa] === ob || (oa === '>' && ob === '<') || (oa === '<' && ob === '>') || (oa === '==' && (ob === '<' || ob === '>')) || (ob === '==' && (oa === '<' || oa === '>'));
+  const nv = Number(v), nw = Number(w);
+  if (Number.isFinite(nv) && Number.isFinite(nw)) return (/^[>=]/.test(oa) && /^</.test(ob) && nv >= nw) || (/^[>=]/.test(ob) && /^</.test(oa) && nw >= nv);
+  return false;
+}
+export function neverTogether(a, b, menu) {
+  const ca = conditionsOf(a, menu), cb = conditionsOf(b, menu);
+  return ca.some((x) => cb.some((y) => opposite(x, y)));
+}
+
 function gradeFromScore(score) {
   if (score >= 92) return 'S';
   if (score >= 82) return 'A';
@@ -209,6 +291,8 @@ export function auditGuiMenu(menu, project = null) {
   const H = Math.max(1, Number(menu?.height) || 200);
   const menuId = menu?.id || 'menu';
   const defaultBg = menu?.fullscreen ? (menu.backdrop || '#0d1018') : '#141720';
+  const images = (project && project.images) || {};
+  const lum = (c) => relativeLuminance(parseCssColor(c, [0, 0, 0, 1]));
 
   if (elements.length === 0) {
     return {
@@ -280,8 +364,8 @@ export function auditGuiMenu(menu, project = null) {
     }
     for (let j = i + 1; j < interactives.length; j++) {
       const b = interactives[j];
-      // Skip overlap check if they are in different mutually-exclusive visibility groups
-      if (a.group && b.group && a.group !== b.group) continue;
+      // Two states of one button (opposite conditions) lie on each other on purpose
+      if (neverTogether(a, b, menu)) continue;
       if (boxesIntersect(a, b, 1)) {
         overlapCount++;
         addIssue({
@@ -296,15 +380,22 @@ export function auditGuiMenu(menu, project = null) {
   }
 
   // 3. WCAG Contrast audit for text, buttons, inputs
+  // the copies of repeated groups lie on the page too
+  const laid = elements.flatMap((e) => {
+    const r = e.group && Array.isArray(menu.groups) && (menu.groups.find((g) => g.id === e.group) || {}).repeat;
+    if (!r || !(r.count > 1)) return [e];
+    return Array.from({ length: Math.min(200, r.count) }, (_, k) => (k ? { ...e, x: e.x + (k % (r.cols || 1)) * (r.dx || 0), y: e.y + Math.floor(k / (r.cols || 1)) * (r.dy || 0) } : e));
+  });
   let contrastChecks = 0;
   let contrastFails = 0;
   for (const el of elements) {
     if (el.type === 'text' && String(el.text || '').trim()) {
       contrastChecks++;
       const fg = extractLeadingTextColor(el.text, el.color || '#ffffff');
-      const bg = el.bgColor && el.bgColor !== 'transparent' ? el.bgColor : defaultBg;
-      const ratio = contrastRatio(fg, bg);
-      const minRatio = (Number(el.scale) || 1) >= 1.5 ? 3.0 : 4.5;
+      const scale = Number(el.scale) || 1;
+      const bg = el.bgColor && el.bgColor !== 'transparent' ? el.bgColor : colourBehind(textArea(el, el.text, scale * (el.font === 'big' ? 1.2 : 1), el.align || 'left'), laid.slice(0, laid.indexOf(el)).filter((o) => !neverTogether(o, el, menu)), images, defaultBg);
+      const ratio = bg ? contrastRatio(fg, bg) : 99;
+      const minRatio = scale >= 1.4 || el.font === 'big' ? 3.0 : el.shadow ? 3.6 : 4.5;
       if (ratio < minRatio) {
         contrastFails++;
         if (contrastFails <= 3) {
@@ -313,24 +404,24 @@ export function auditGuiMenu(menu, project = null) {
             category: 'contrast',
             element: el.id,
             msg: `Low text contrast (${ratio}:1, min ${minRatio}:1) on "${el.name || el.id}" (${fg} on ${bg}).`,
-            fix: 'Use brighter text (#f8fafc / #ffe082) or add a darker panel behind it.',
+            fix: lum(bg) > 0.3 ? 'The picture behind it is light: use a dark text (#1b1f27).' : 'Use a brighter text (#f3f6f9 / #ffe082) or a darker picture behind it.',
           }, 6);
         }
       }
     } else if (el.type === 'button' && String(el.label || '').trim()) {
       contrastChecks++;
       const fg = extractLeadingTextColor(el.label, el.labelColor || '#ffffff');
-      const bg = el.image ? '#1d2433' : '#2c3d59';
-      const ratio = contrastRatio(fg, bg);
-      if (ratio < 3.5) {
+      const bg = el.image || el.boxBg ? colourBehind(textArea(el, el.label, Number(el.labelScale) || 1, 'center'), [el], images, defaultBg) : '#2c3d59';
+      const ratio = bg ? contrastRatio(fg, bg) : 99;
+      if (ratio < 3) {
         contrastFails++;
         if (contrastFails <= 3) {
           addIssue({
             severity: 'warn',
             category: 'contrast',
             element: el.id,
-            msg: `Low button label contrast (${ratio}:1) on "${el.name || el.id}".`,
-            fix: 'Set labelColor to high-contrast #ffffff or #fff6d6 with labelShadow: true.',
+            msg: `Low button label contrast (${ratio}:1) on "${el.name || el.id}" (${fg} on ${bg}).`,
+            fix: lum(bg) > 0.3 ? 'The button is light: set a dark labelColor (#1b1f27) and labelShadow: false.' : 'Set labelColor to #ffffff or #fff6d6 with labelShadow: true.',
           }, 5);
         }
       }
@@ -381,10 +472,25 @@ export function auditGuiMenu(menu, project = null) {
     }, 6);
   }
 
+  // How much of the page has something drawn on it. A page with a few loose texts is not finished.
+  const drawn = elements.filter((e) => e.type !== 'text' && e.type !== 'scroll_area');
+  let covered = 0;
+  for (let gy = 0; gy < 12; gy++) for (let gx = 0; gx < 20; gx++) {
+    const px = ((gx + 0.5) / 20) * W, py = ((gy + 0.5) / 12) * H;
+    if (drawn.some((e) => px >= e.x && px < e.x + e.w && py >= e.y && py < e.y + e.h)) covered++;
+  }
+  const coverage = Math.round((covered / 240) * 100);
+  if (!elements.some((e) => (e.type === 'image' || e.type === 'button') && (e.image || e.boxBg))) {
+    addIssue({ severity: 'warn', category: 'visual', msg: 'The page has no pictures at all: only bare texts and items.', fix: 'Draw a ground, panels and buttons first (art_generate_ui_kit, art_render_svg or pixel_canvas), then put the content on them.' }, 20);
+  }
+  if (coverage < 35) {
+    addIssue({ severity: 'warn', category: 'visual', msg: `Only ${coverage}% of the page has something on it.`, fix: 'Make the page smaller, or give the content a ground and use the room.' }, 15);
+  }
+
   const hasExit = buttons.some((b) =>
     Array.isArray(b.actions) && b.actions.some((a) => /^(close|back|open:|prev|next)/i.test(String(a).trim())),
   ) || !!menu?.prevPage || !!menu?.nextPage;
-  if (!hasExit && buttons.length > 0) {
+  if (!hasExit) {
     addIssue({
       severity: 'warn',
       category: 'navigation',
@@ -403,14 +509,15 @@ export function auditGuiMenu(menu, project = null) {
     }, 6);
   }
 
-  const hasMotion = !!(menu?.motion && menu.motion.preset && menu.motion.preset !== 'none');
+  const mo = menu?.motion || {};
+  const hasMotion = [mo.open, mo.cascade, mo.preset].some((v) => v && v !== 'none');
   if (!hasMotion) {
     addIssue({
       severity: 'polish',
       category: 'motion',
-      msg: 'Menu has no entrance animation.',
-      fix: 'Optionally call gui_set_animation (target: "menu", preset: "fade" or "pop") for smooth feel.',
-    }, 3);
+      msg: 'Menu has no entrance animation (optional).',
+      fix: 'gui_set_animation with target "menu" and motion { "open": "fade" } or { "open": "pop" }.',
+    }, 1);
   }
 
   // Multi-page consistency check if project is passed
@@ -440,6 +547,7 @@ export function auditGuiMenu(menu, project = null) {
       hoverCoverage: buttons.length ? Math.round((hoverButtons / buttons.length) * 100) : 100,
       contrastChecks,
       overlaps: overlapCount,
+      coveragePercent: coverage,
     },
   };
 }
@@ -464,10 +572,10 @@ export function compactGuiAudit(menu, project = null, previewPending = true) {
     issueCount: full.issues.length,
     topIssues,
     nextStep: full.score < 85
-      ? 'Fix the topIssues above, then call studio_capture_preview (try overlay: "hitboxes" or "safezones") to inspect visually.'
+      ? 'Fix the topIssues above, then look at the page with studio_capture_preview.'
       : (previewPending
-        ? 'Design score looks solid — call studio_capture_preview to visually confirm layout and contrast before finishing.'
-        : 'Design looks clean and visually verified.'),
+        ? 'No technical problems. The score does not judge how the page looks: call studio_capture_preview, name the weakest spot of the picture and improve it before you finish.'
+        : 'No technical problems. The score does not judge how the page looks.'),
   };
 }
 

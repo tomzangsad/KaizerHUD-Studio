@@ -161,6 +161,26 @@ function norm(key, value, workspace) {
   return key === 'purpose' ? 'other' : undefined;
 }
 
+const STYLE_WORDS = [
+  [/parchment|scroll|quest ?book|medieval|old map|tavern|paper/i, 'parchment_rpg'],
+  [/fantasy|royal|king|castle|dungeon|gothic|mythic|magic|legend/i, 'dark_fantasy'],
+  [/cyber|neon|sci-?fi|futur|hologra|tech/i, 'cyberpunk'],
+  [/anime|glass|kawaii|cute|pastel/i, 'anime_glass'],
+  [/cozy|wood|farm|warm|stardew|cottage/i, 'cozy_pixel'],
+  [/e-?sport|minimal|modern|slate|clean/i, 'esports_minimal'],
+  [/ore ?ui|bedrock|vanilla|mojang/i, 'bedrock_ore'],
+];
+
+/** What the user already said in their own words: style and main colour ("fantasy gold", "dark blue shop") */
+export function answersFromRequest(request) {
+  const s = String(request || ''), out = {};
+  const style = STYLE_WORDS.find(([re]) => re.test(s));
+  if (style) out.style = style[1];
+  const hex = /#[0-9a-f]{6}\b/i.exec(s), colour = Object.keys(BRIEF_COLORS).find((k) => k !== 'theme' && new RegExp(`\\b${k}\\b`, 'i').test(s));
+  if (hex) out.accent = hex[0]; else if (colour) out.accent = colour;
+  return out;
+}
+
 /**
  * Answers → spec the AI follows while building.
  * Unknown / missing optional answers fall back to DEFAULTS.

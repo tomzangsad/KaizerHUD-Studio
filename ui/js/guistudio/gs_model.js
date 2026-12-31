@@ -648,7 +648,8 @@
             for (let k = 0; k < r.count; k++) {
                 const col = k % r.cols, row = Math.floor(k / r.cols);
                 members.forEach(mbr => {
-                    const c = fillIndex(mbr, r.start + k, k);
+                    let c = fillIndex(mbr, r.start + k, k);
+                    if (k > 0 && c === mbr) c = Object.assign({}, mbr);     // nothing to fill in: still a copy, never the element itself
                     if (k === 0) { out.push(c === mbr ? mbr : Object.assign(c, { _orig: mbr, _i: r.start, _i0: 0 })); return; }
                     out.push(Object.assign(c, { id: `${mbr.id}_r${k + 1}`, x: mbr.x + col * r.dx, y: mbr.y + row * r.dy, _copyOf: mbr.id, _i: r.start + k, _i0: k }));
                 });
@@ -983,6 +984,23 @@
         return Math.max(...lines.map(w)) * (Number(scale) || 1);
     }
 
+    /** Two states of one thing: their conditions rule each other out, so they are never on the page together */
+    const NOT = { '==': '!=', '!=': '==', '>=': '<', '<': '>=', '>': '<=', '<=': '>' };
+    function neverTogether(menu, a, b) {
+        const list = (e) => {
+            const vis = effectiveVisibility(menu, e) || [];
+            return e._i == null ? vis : JSON.parse(JSON.stringify(vis).replace(/\{i\}/g, String(e._i)).replace(/\{i0\}/g, String(e._i0 || 0)));
+        };
+        const op = (c) => (c.invert ? NOT[c.op] || c.op : c.op);
+        return list(a).some(x => list(b).some(y => {
+            if (!String(x.papi || '').trim() || String(x.papi).trim() !== String(y.papi).trim()) return false;
+            if (/^perm/i.test(x.op || '') && /^perm/i.test(y.op || '')) return !!x.invert !== !!y.invert;
+            const v = String(x.value == null ? '' : x.value).trim(), w = String(y.value == null ? '' : y.value).trim(), ox = op(x), oy = op(y);
+            if (ox === '==' && oy === '==') return v !== w;
+            return v === w && (NOT[ox] === oy || (ox === '>' && oy === '<') || (ox === '<' && oy === '>') || (ox === '==' && /^[<>]$/.test(oy)) || (oy === '==' && /^[<>]$/.test(ox)));
+        }));
+    }
+
     function review(p, onlyMenu) {
         const out = [];
         const opened = new Set();
@@ -1010,14 +1028,16 @@
                 if ((e.type === 'button' || e.type === 'input') && (e.w < 12 || e.h < 10)) hint(e, `is small to click (${e.w}×${e.h}) — 16×12 or more is easier`);
                 const txt = e.type === 'text' ? e.text : e.type === 'button' ? e.label : '';
                 const sc = e.type === 'text' ? e.scale : e.labelScale;
-                if (txt && textWidth(txt, sc) > e.w + 4) hint(e, `text may not fit (about ${Math.round(textWidth(txt, sc))} px wide in a ${e.w} px box)`);
+                // what stands in for a placeholder is as long as its value, not as its name
+                const seen = String(txt || '').replace(/%[^%\s]+%|\{[^{}]+\}/g, '00000');
+                if (txt && textWidth(seen, sc) > e.w + 4) hint(e, `text may not fit (about ${Math.round(textWidth(seen, sc))} px wide in a ${e.w} px box)`);
             });
             for (let i = 0; i < clickable.length; i++) {
                 for (let j = i + 1; j < clickable.length; j++) {
                     const a = clickable[i], b = clickable[j];
                     const ow = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
                     const oh = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
-                    if (ow > 0 && oh > 0 && ow * oh > 0.3 * Math.min(a.w * a.h, b.w * b.h)) {
+                    if (ow > 0 && oh > 0 && ow * oh > 0.3 * Math.min(a.w * a.h, b.w * b.h) && !neverTogether(m, a, b)) {
                         hint(b, `overlaps "${a.name || a.id}" — only the top one gets the click`);
                     }
                 }
@@ -1055,13 +1075,13 @@
         return id;
     }
 
-    /** Pictures no element or the cursor uses any more */
     /** Size in GUI px of a picture drawn with `detail` picture pixels per GUI pixel */
     function imageGuiSize(im, detail) {
         const d = Math.max(1, Number(detail) || (im && im.res) || 1);
         return { w: Math.max(1, Math.round(im.w / d)), h: Math.max(1, Math.round(im.h / d)) };
     }
 
+    /** Pictures no element or the cursor uses any more */
     function pruneImages(p) {
         const used = new Set();
         if (p.cursor.image) used.add(p.cursor.image);

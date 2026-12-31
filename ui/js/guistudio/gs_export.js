@@ -3416,6 +3416,7 @@
         const add = (level, msg, menu) => issues.push(menu ? { level, msg, menu } : { level, msg });
         const ns = (opts && opts.ns) || '';
         const packPaths = opts && opts.packPaths instanceof Set ? opts.packPaths : null;
+        const hasMap = !!packPaths && [...packPaths].some(p => p.startsWith('textures/kaizercore_map/'));
         const perMenu = [];
         let totalControls = 0;
         let totalBindings = 0;
@@ -3599,7 +3600,8 @@
                 }
             }
             if (packPaths && typeof node.texture === 'string' && node.texture.startsWith('textures/')) {
-                const isCustom = (ns && node.texture.startsWith(`textures/${ns}_gui/`)) || node.texture.startsWith('textures/kaizercore_map/');
+                // the map's cells are in the pack only with a map; every pack has their template
+                const isCustom = (ns && node.texture.startsWith(`textures/${ns}_gui/`)) || (hasMap && node.texture.startsWith('textures/kaizercore_map/'));
                 if (isCustom && !packPaths.has(`${node.texture}.png`) && !packPaths.has(node.texture)) {
                     add('warn', `Bedrock UI ${ctxPath} references missing texture "${node.texture}.png".`, menuId);
                 }

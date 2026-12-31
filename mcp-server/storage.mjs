@@ -38,7 +38,7 @@ export function sanitizeName(name) {
 }
 
 export function validId(id) {
-  return typeof id === 'string' && id.length > 0 && id.length <= 64 && /^[a-zA-Z0-9]+$/.test(id);
+  return typeof id === 'string' && id.length > 0 && id.length <= 64 && /^[a-zA-Z0-9_-]+$/.test(id);
 }
 
 function newId() {
@@ -48,6 +48,40 @@ function newId() {
 
 function nowIso() {
   return new Date().toISOString();
+}
+
+function fileMtimeIso(filePath) {
+  try {
+    return fs.statSync(filePath).mtime.toISOString();
+  } catch {
+    return nowIso();
+  }
+}
+
+/**
+ * Mirrors `normalize_stored_project` in `src-tauri/src/storage.rs`: accepts both wrapped
+ * Storage files (`{ _id, name, data: {...} }`) and raw project JSON files dropped directly
+ * into `projects/` or `gui_projects/` (e.g. `kaizer_daily.json`).
+ */
+export function normalizeStoredProject(filePath, stem, v) {
+  const isObj = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
+  if (isObj(v) && isObj(v.data)) {
+    const obj = { ...v };
+    if (typeof obj._id !== 'string' || !obj._id) obj._id = stem;
+    if (typeof obj.name !== 'string' || !obj.name) obj.name = stem;
+    if (typeof obj.updatedAt !== 'string') obj.updatedAt = fileMtimeIso(filePath);
+    return obj;
+  }
+  const rawName = isObj(v) ? (v.name ?? v.title ?? v.namespace) : null;
+  const fallbackName = (typeof rawName === 'string' && rawName.trim()) ? rawName.trim() : stem;
+  const ts = fileMtimeIso(filePath);
+  return {
+    _id: stem,
+    name: fallbackName,
+    data: v,
+    createdAt: ts,
+    updatedAt: ts,
+  };
 }
 
 export class ProjectStorage {
@@ -64,14 +98,20 @@ export class ProjectStorage {
   readRaw(id) {
     const p = this.filePath(id);
     if (!fs.existsSync(p)) throw new Error(`Project not found: ${id}`);
-    return JSON.parse(fs.readFileSync(p, 'utf8'));
+    const raw = JSON.parse(fs.readFileSync(p, 'utf8'));
+    return normalizeStoredProject(p, id, raw);
   }
 
   writeRaw(id, record) {
     const p = this.filePath(id);
-    const tmp = `${p}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify(record), 'utf8');
-    fs.renameSync(tmp, p);
+    const tmp = `${p}.${process.pid}.${Date.now()}.${crypto.randomBytes(6).toString('hex')}.tmp`;
+    try {
+      fs.writeFileSync(tmp, JSON.stringify(record), 'utf8');
+      fs.renameSync(tmp, p);
+    } catch (err) {
+      try { fs.unlinkSync(tmp); } catch { /* ignore cleanup error */ }
+      throw err;
+    }
   }
 
   listProjects() {
@@ -79,8 +119,12 @@ export class ProjectStorage {
     const out = [];
     for (const file of fs.readdirSync(this.dir)) {
       if (!file.endsWith('.json')) continue;
+      const stem = file.slice(0, -5);
+      if (!validId(stem)) continue;
       try {
-        const v = JSON.parse(fs.readFileSync(path.join(this.dir, file), 'utf8'));
+        const fullPath = path.join(this.dir, file);
+        const raw = JSON.parse(fs.readFileSync(fullPath, 'utf8'));
+        const v = normalizeStoredProject(fullPath, stem, raw);
         out.push({
           _id: v._id ?? null,
           name: v.name ?? null,

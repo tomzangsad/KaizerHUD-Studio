@@ -1979,8 +1979,13 @@
                 <summary><span>${title}</span>${badge ? `<em>${esc(badge)}</em>` : ''}</summary>
                 <div class="tts-acc-body">${innerHtml}</div>
             </details>`;
+        const safeNum = (v, def = 0) => { const n = Number(v); return Number.isFinite(n) ? n : def; };
+        const safeColor = (val, fallback = '#ffffff') => {
+            const s = String(val == null ? '' : val).trim();
+            return /^#[0-9a-fA-F]{3,8}$/.test(s) ? s : fallback;
+        };
         const colorPill = (label, field, val) => {
-            const hex = esc(val || '#ffffff');
+            const hex = esc(safeColor(val, '#ffffff'));
             return `<label class="tts-field"><span>${label}</span>
                 <span class="tts-color-pill"><input type="color" data-bf="${field}" value="${hex}" /><code>${hex}</code></span>
             </label>`;
@@ -2021,7 +2026,7 @@
                             ${impOpts}
                         </select>
                     </label>
-                    <label class="tts-field"><span>9-Slice</span><input type="number" data-bf="frameSlice" data-num="1" min="2" max="24" value="${blk.frameSlice || blk.sliceBorder || 5}" /></label>
+                    <label class="tts-field"><span>9-Slice</span><input type="number" data-bf="frameSlice" data-num="1" min="2" max="24" value="${safeNum(blk.frameSlice || blk.sliceBorder, 5)}" /></label>
                 </div>
                 <div class="tts-btn-row">
                     <button type="button" class="ghost-btn small" id="tts-blk-frame-pixel" title="Draw a custom 9-slice inner frame in Pixel Studio">Pixel Studio</button>
@@ -2064,7 +2069,7 @@
                     <label class="tts-field"><span>Subtitle</span><input type="text" data-bf="subtitle" value="${esc(b.subtitle)}" /></label>
                     ${colorPill('Color', 'subColor', b.subColor || d.box.label)}
                 </div>
-                <label class="tts-range-row"><span>Stars <strong>${b.stars || 0}</strong></span><input type="range" min="0" max="5" step="1" data-bf="stars" data-num="1" value="${b.stars || 0}" /></label>`;
+                <label class="tts-range-row"><span>Stars <strong>${Math.max(0, Math.min(5, Math.round(safeNum(b.stars, 0))))}</strong></span><input type="range" min="0" max="5" step="1" data-bf="stars" data-num="1" value="${Math.max(0, Math.min(5, Math.round(safeNum(b.stars, 0))))}" /></label>`;
             const iconHtml = `
                 <div class="tts-icon-preview-row">
                     <canvas id="tts-hdr-icon-prev" width="32" height="32"></canvas>
@@ -2106,11 +2111,12 @@
                     <div class="tts-pill-grid">${FX_OPTIONS.map(fx => `<button data-settxtfx="titleFx" data-fxv="${fx.id}" class="${(b.titleFx || 'none') === fx.id ? 'active' : ''}">${fx.label}</button>`).join('')}</div>
                 </div>`;
             body.innerHTML = acc('content', 'Title & Subtitle', '', contentHtml, true)
-                + acc('icon', 'Icon', `${b.iconSize || 32}px`, iconHtml, true)
+                + acc('icon', 'Icon', `${safeNum(b.iconSize, 32)}px`, iconHtml, true)
                 + acc('anim', 'Animations', animBadge, animHtml, false)
                 + posAccHtml;
             refreshHeaderIconPreview();
         } else if (b.type === 'image') {
+            const iconSz = safeNum(b.iconSize, 32);
             const iconHtml = `
                 <div class="tts-icon-preview-row">
                     <canvas id="tts-hdr-icon-prev" width="32" height="32"></canvas>
@@ -2124,29 +2130,33 @@
                         </div>
                     </div>
                 </div>
-                <label class="tts-range-row"><span>Image Size <strong>${b.iconSize || 32}px</strong></span><input type="range" min="8" max="96" step="2" data-bf="iconSize" data-num="1" value="${b.iconSize || 32}" /></label>
+                <label class="tts-range-row"><span>Image Size <strong>${iconSz}px</strong></span><input type="range" min="8" max="96" step="2" data-bf="iconSize" data-num="1" value="${iconSz}" /></label>
                 <label class="tts-check-row"><input type="checkbox" data-bf="iconFrame" ${b.iconFrame ? 'checked' : ''} /> <span>Icon Box Frame</span></label>`;
             const animHtml = `<div class="tts-pill-grid">${FX_OPTIONS.map(fx => `<button data-setfx="${fx.id}" class="${(b.iconFx || 'none') === fx.id ? 'active' : ''}">${fx.label}</button>`).join('')}</div>`;
-            body.innerHTML = acc('icon', 'Image & Size', `${b.iconSize || 32}px`, iconHtml, true)
+            body.innerHTML = acc('icon', 'Image & Size', `${iconSz}px`, iconHtml, true)
                 + acc('anim', 'Animation FX', fxLabel(b.iconFx), animHtml, false)
                 + posAccHtml;
             refreshHeaderIconPreview();
         } else if (b.type === 'box') {
-            const alphaPct = Math.round((b.bgAlpha == null ? 0.78 : Number(b.bgAlpha)) * 100);
+            const boxW = safeNum(b.w, 96);
+            const boxH = safeNum(b.h, 32);
+            const boxAlpha = b.bgAlpha == null ? 0.78 : safeNum(b.bgAlpha, 0.78);
+            const boxBorderW = b.borderWidth == null ? 1 : safeNum(b.borderWidth, 1);
+            const alphaPct = Math.round(boxAlpha * 100);
             const sizeHtml = `
                 <div class="tts-row-2">
-                    <label class="tts-field"><span>Width (px)</span><input type="number" data-bf="w" data-num="1" min="8" max="280" value="${b.w || 96}" /></label>
-                    <label class="tts-field"><span>Height (px)</span><input type="number" data-bf="h" data-num="1" min="6" max="240" value="${b.h || 32}" /></label>
+                    <label class="tts-field"><span>Width (px)</span><input type="number" data-bf="w" data-num="1" min="8" max="280" value="${boxW}" /></label>
+                    <label class="tts-field"><span>Height (px)</span><input type="number" data-bf="h" data-num="1" min="6" max="240" value="${boxH}" /></label>
                 </div>
                 <div class="tts-row-2">
                     ${colorPill('Fill Color', 'bgColor', b.bgColor || d.box.card)}
                     ${colorPill('Border Color', 'borderColor', b.borderColor || d.box.accent)}
                 </div>
                 <div class="tts-row-2">
-                    <label class="tts-range-row"><span>Opacity <strong>${alphaPct}%</strong></span><input type="range" min="0" max="1" step="0.05" data-bf="bgAlpha" data-num="1" value="${b.bgAlpha == null ? 0.78 : b.bgAlpha}" /></label>
-                    <label class="tts-field"><span>Border (px)</span><input type="number" data-bf="borderWidth" data-num="1" min="0" max="4" value="${b.borderWidth == null ? 1 : b.borderWidth}" /></label>
+                    <label class="tts-range-row"><span>Opacity <strong>${alphaPct}%</strong></span><input type="range" min="0" max="1" step="0.05" data-bf="bgAlpha" data-num="1" value="${boxAlpha}" /></label>
+                    <label class="tts-field"><span>Border (px)</span><input type="number" data-bf="borderWidth" data-num="1" min="0" max="4" value="${boxBorderW}" /></label>
                 </div>`;
-            body.innerHTML = acc('content', 'Size & Colors', `${b.w || 96}×${b.h || 32}`, sizeHtml, true)
+            body.innerHTML = acc('content', 'Size & Colors', `${boxW}×${boxH}`, sizeHtml, true)
                 + acc('style', 'Frame / Panel Style', frameBadge(b), innerFrameControlsHtml(b), true)
                 + posAccHtml;
         } else if (b.type === 'big_stats') {
@@ -2169,7 +2179,7 @@
                 <div style="padding:6px;background:var(--s-1);border:1px solid var(--line);border-radius:4px;display:flex;flex-direction:column;gap:5px">
                     <div style="display:flex;justify-content:space-between;align-items:center;font-size:10.5px;color:var(--ink-dim)">
                         <strong>Stat ${ci + 1}</strong>
-                        <span class="tts-color-pill" style="height:20px;padding:1px 5px 1px 2px"><input type="color" data-bs-col="${ci}" data-bs-k="color" value="${esc(col.color || '#ffffff')}" style="width:16px;height:14px" /><code style="font-size:9.5px">${esc(col.color || '#ffffff')}</code></span>
+                        <span class="tts-color-pill" style="height:20px;padding:1px 5px 1px 2px"><input type="color" data-bs-col="${ci}" data-bs-k="color" value="${esc(safeColor(col.color, '#ffffff'))}" style="width:16px;height:14px" /><code style="font-size:9.5px">${esc(safeColor(col.color, '#ffffff'))}</code></span>
                     </div>
                     <div class="tts-row-2">
                         <label class="tts-field"><span>Value</span><input type="text" data-bs-col="${ci}" data-bs-k="val" value="${esc(col.val)}" /></label>
@@ -2208,18 +2218,21 @@
                 + acc('anim', 'Text Animation', fxLabel(b.textFx), animHtml, false)
                 + posAccHtml;
         } else if (b.type === 'bar') {
+            const barVal = safeNum(b.value, 0);
+            const barMax = safeNum(b.max, 100);
+            const barSegs = safeNum(b.segments, 18);
             const barHtml = `
                 <div class="tts-row-text-color">
                     <label class="tts-field"><span>Label</span><input type="text" data-bf="label" value="${esc(b.label)}" /></label>
                     ${colorPill('Fill', 'fillColor', b.fillColor || d.box.accent)}
                 </div>
                 <div class="tts-row-3">
-                    <label class="tts-field"><span>Value</span><input type="number" data-bf="value" data-num="1" value="${b.value}" /></label>
-                    <label class="tts-field"><span>Max</span><input type="number" data-bf="max" data-num="1" min="1" value="${b.max}" /></label>
-                    <label class="tts-field"><span>Segs</span><input type="number" data-bf="segments" data-num="1" min="4" max="30" value="${b.segments || 18}" /></label>
+                    <label class="tts-field"><span>Value</span><input type="number" data-bf="value" data-num="1" value="${barVal}" /></label>
+                    <label class="tts-field"><span>Max</span><input type="number" data-bf="max" data-num="1" min="1" value="${barMax}" /></label>
+                    <label class="tts-field"><span>Segs</span><input type="number" data-bf="segments" data-num="1" min="4" max="30" value="${barSegs}" /></label>
                 </div>
                 <label class="tts-check-row"><input type="checkbox" data-bf="showNumbers" ${b.showNumbers ? 'checked' : ''} /> <span>Show value / max</span></label>`;
-            body.innerHTML = acc('content', 'Progress Bar', `${b.value}/${b.max}`, barHtml, true) + posAccHtml;
+            body.innerHTML = acc('content', 'Progress Bar', `${barVal}/${barMax}`, barHtml, true) + posAccHtml;
         } else if (b.type === 'card') {
             const contentHtml = `
                 <div class="tts-row-text-color">
@@ -2266,6 +2279,8 @@
                 + acc('anim', 'Title Animation', fxLabel(b.titleFx), animHtml, false)
                 + posAccHtml;
         } else if (b.type === 'banner') {
+            const bannerH = safeNum(b.height, 15);
+            const bannerAlpha = b.bgAlpha == null ? 0.18 : safeNum(b.bgAlpha, 0.18);
             const contentHtml = `
                 <div class="tts-row-2">
                     <label class="tts-field"><span>Left Text</span><input type="text" data-bf="left" value="${esc(b.left)}" /></label>
@@ -2273,17 +2288,17 @@
                 </div>
                 <div class="tts-row-2">
                     ${colorPill('Text Color', 'textColor', b.textColor || d.box.accent)}
-                    <label class="tts-field"><span>Height (px)</span><input type="number" data-bf="height" data-num="1" min="12" max="36" value="${b.height || 15}" /></label>
+                    <label class="tts-field"><span>Height (px)</span><input type="number" data-bf="height" data-num="1" min="12" max="36" value="${bannerH}" /></label>
                 </div>`;
             const styleHtml = `
                 <div class="tts-row-2">
                     ${colorPill('Band Tint', 'bgColor', b.bgColor || d.box.accent)}
-                    <label class="tts-range-row"><span>Opacity <strong>${Math.round((b.bgAlpha == null ? 0.18 : Number(b.bgAlpha)) * 100)}%</strong></span><input type="range" min="0" max="1" step="0.05" data-bf="bgAlpha" data-num="1" value="${b.bgAlpha == null ? 0.18 : b.bgAlpha}" /></label>
+                    <label class="tts-range-row"><span>Opacity <strong>${Math.round(bannerAlpha * 100)}%</strong></span><input type="range" min="0" max="1" step="0.05" data-bf="bgAlpha" data-num="1" value="${bannerAlpha}" /></label>
                 </div>
                 <label class="tts-check-row"><input type="checkbox" data-bf="bordered" ${b.bordered ? 'checked' : ''} /> <span>Show 1px Border</span></label>
                 ${innerFrameControlsHtml(b)}`;
             const animHtml = `<div class="tts-pill-grid">${FX_OPTIONS.map(fx => `<button data-settxtfx="textFx" data-fxv="${fx.id}" class="${(b.textFx || 'none') === fx.id ? 'active' : ''}">${fx.label}</button>`).join('')}</div>`;
-            body.innerHTML = acc('content', 'Banner Text', `${b.height || 15}px`, contentHtml, true)
+            body.innerHTML = acc('content', 'Banner Text', `${bannerH}px`, contentHtml, true)
                 + acc('style', 'Frame & Background', frameBadge(b), styleHtml, false)
                 + acc('anim', 'Text Animation', fxLabel(b.textFx), animHtml, false)
                 + posAccHtml;
@@ -2303,7 +2318,8 @@
         } else if (b.type === 'divider') {
             body.innerHTML = acc('content', 'Divider Line', '', colorPill('Line Color', 'color', b.color || d.box.rim), true) + posAccHtml;
         } else if (b.type === 'spacer') {
-            body.innerHTML = acc('content', 'Spacer', `${b.height || 6}px`, `<label class="tts-range-row"><span>Height <strong>${b.height || 6}px</strong></span><input type="range" min="2" max="48" step="1" data-bf="height" data-num="1" value="${b.height || 6}" /></label>`, true) + posAccHtml;
+            const spacerH = safeNum(b.height, 6);
+            body.innerHTML = acc('content', 'Spacer', `${spacerH}px`, `<label class="tts-range-row"><span>Height <strong>${spacerH}px</strong></span><input type="range" min="2" max="48" step="1" data-bf="height" data-num="1" value="${spacerH}" /></label>`, true) + posAccHtml;
         }
         if (['header', 'big_stats', 'text', 'bar', 'card', 'banner', 'stats'].includes(b.type)) {
             const keys = extractPlaceholderKeys(d);
@@ -3658,6 +3674,43 @@
         $('#tts-export-modal').hidden = false;
     }
 
+    /** Shared animation detector matching Rust tooltip.rs bake_java_card_anim_sprite */
+    function detectDocAnimMeta(d) {
+        let frames = 1;
+        let frameTime = 2;
+        const checkAnimMeta = (url, meta) => {
+            if (!url || typeof url !== 'string' || !url.startsWith('data:')) return;
+            const im = getLoadedImage(url);
+            const iw = (im && (im.naturalWidth || im.width)) || 0;
+            const ih = (im && (im.naturalHeight || im.height)) || 0;
+            const fh = (meta && Number(meta.frameH)) || (ih > iw && iw > 0 && ih % iw === 0 ? iw : ih);
+            const fc = (meta && Number(meta.frames)) || (fh > 0 ? Math.floor(ih / fh) : 1);
+            if (fc > 1) {
+                frames = Math.max(frames, Math.min(16, fc));
+                if (meta && Number(meta.frameTime)) frameTime = Math.max(1, Math.min(20, Number(meta.frameTime)));
+            }
+        };
+        checkAnimMeta(d.box && d.box.bgDataUrl, d.box && d.box.bgMeta);
+        checkAnimMeta(d.box && d.box.frameDataUrl, d.box && d.box.frameMeta);
+        for (const blk of (d.blocks || [])) {
+            checkAnimMeta(blk.frameDataUrl, blk.frameBgMeta);
+            checkAnimMeta(blk.frameOverlayDataUrl, blk.frameOverlayMeta);
+            checkAnimMeta(blk.iconDataUrl, blk.iconMeta);
+        }
+        return { frames, frameTime };
+    }
+
+    function hasCardFxPixels(canvas) {
+        if (!canvas || !canvas.width || !canvas.height) return false;
+        const g = canvas.getContext('2d');
+        if (!g) return false;
+        const data = g.getImageData(0, 0, canvas.width, canvas.height).data;
+        for (let i = 3; i < data.length; i += 4) {
+            if (data[i] >= 240 && data[i] <= 254) return true;
+        }
+        return false;
+    }
+
     /** to: { path, docs, targetPlugin, geyserPlatform } = no dialogs, returns the result or throws (MCP) */
     async function syncAndExportBundle(to) {
         const auto = !!(to && to.path);
@@ -3671,18 +3724,14 @@
         try {
             if (btn) btn.disabled = true;
             if (goBtn) goBtn.disabled = true;
-            const existing = await tauriInvoke('j2b_get_tooltips');
-            const cfg = (existing && existing.config) || {
+            const cfg = {
                 enabled: false, initialized: false, rows: 24, textX: null, textY: 0,
                 lineHeight: 10, firstLineGap: 2, linePadding: 0, spaceWidth: 4,
                 cursorOffset: [12, -12], bakeShadow: true, javaBackground: true,
                 touch: true, touchOffset: [-84, -150], parts: [], debug: false,
                 customStyles: [], customCards: [], rules: [],
+                thaiAdvances: Object.fromEntries(Object.entries(THAI_FONTS).map(([k, f]) => [k, f.advances])),
             };
-            cfg.customCards = [];
-            cfg.customStyles = [];
-            cfg.rules = [];
-            cfg.thaiAdvances = Object.fromEntries(Object.entries(THAI_FONTS).map(([k, f]) => [k, f.advances]));
 
             // Preload all icon & background images across every tab before baking (so unvisited tabs never fall back to placeholder sprites)
             const preloadUrls = [];
@@ -3779,27 +3828,7 @@
                 const baked = renderTooltipCard(d, true);
                 const hdr = d.blocks.find(b => b.type === 'header');
                 // Detect animated imported styles (outer card or any inner block) so all frames animate on Java + Bedrock!
-                let animMaxFrames = 1;
-                let animFrameTime = 2;
-                const checkAnimMeta = (url, meta) => {
-                    if (!url || typeof url !== 'string' || !url.startsWith('data:')) return;
-                    const im = getLoadedImage(url);
-                    const iw = (im && (im.naturalWidth || im.width)) || 0;
-                    const ih = (im && (im.naturalHeight || im.height)) || 0;
-                    const fh = (meta && Number(meta.frameH)) || (ih > iw && iw > 0 && ih % iw === 0 ? iw : ih);
-                    const fc = (meta && Number(meta.frames)) || (fh > 0 ? Math.floor(ih / fh) : 1);
-                    if (fc > 1) {
-                        animMaxFrames = Math.max(animMaxFrames, Math.min(16, fc));
-                        if (meta && Number(meta.frameTime)) animFrameTime = Math.max(1, Math.min(20, Number(meta.frameTime)));
-                    }
-                };
-                checkAnimMeta(d.box && d.box.bgDataUrl, d.box && d.box.bgMeta);
-                checkAnimMeta(d.box && d.box.frameDataUrl, d.box && d.box.frameMeta);
-                for (const blk of (d.blocks || [])) {
-                    checkAnimMeta(blk.frameDataUrl, blk.frameBgMeta);
-                    checkAnimMeta(blk.frameOverlayDataUrl, blk.frameOverlayMeta);
-                    checkAnimMeta(blk.iconDataUrl, blk.iconMeta);
-                }
+                const { frames: animMaxFrames, frameTime: animFrameTime } = detectDocAnimMeta(d);
                 const animFramesB64 = [];
                 if (animMaxFrames > 1) {
                     for (let f = 0; f < animMaxFrames; f++) {
@@ -3867,7 +3896,6 @@
                     });
                 }
             }
-            await tauriInvoke('j2b_save_tooltips', { config: cfg });
             const fileName = docsToExport.length === 1
                 ? `KaizerTooltips_${String(docsToExport[0].id || 'tooltip').toLowerCase().replace(/[^a-z0-9_]/g, '_')}.zip`
                 : `KaizerTooltips_${targetPlugin}_${docsToExport.length}_cards.zip`;
@@ -3877,6 +3905,7 @@
                 geyserPlatform,
                 asZip,
                 fileName,
+                config: cfg,
             });
             if (auto) return res;
             if (res && res.cancelled) return;
@@ -3897,12 +3926,16 @@
         const mat = String(d.material || 'netherite_sword').trim().toLowerCase().replace(/^minecraft:/, '');
         const modelComp = d.itemModel ? `,item_model="${d.itemModel.trim()}"` : '';
         const glintComp = d.glint ? ',enchantment_glint_override=true' : '';
-        const rendered = renderTooltipCard(d, false);
-        const slices = Math.ceil(rendered.canvas.height / 256);
+        const rendered = renderTooltipCard(d, true);
+        const isAnim = detectDocAnimMeta(d).frames > 1 || hasCardFxPixels(rendered.canvas);
+        const tooltipStyle = isAnim ? `kaizer_tt:card_${slug}` : 'kaizer_tt:clear';
         let seq = '\\ue000';
-        for (let i = 1; i < slices; i++) seq += `\\uf000\\u${(0xf000 + i).toString(16)}`;
+        if (!isAnim) {
+            const slices = Math.ceil(rendered.canvas.height / 256);
+            for (let i = 1; i < slices; i++) seq += `\\uf000\\u${(0xf000 + i).toString(16)}`;
+        }
         const blanks = ',""'.repeat(Math.min(48, Math.max(4, Math.ceil(rendered.height / 10))));
-        const cmd = `/minecraft:give @p minecraft:${mat}[item_name="",lore=[{text:"${seq}",font:"kaizer_tt:tooltip/${slug}",color:"#fdfefc",italic:false,shadow_color:0}${blanks}],tooltip_style="kaizer_tt:clear"${modelComp}${glintComp}]`;
+        const cmd = `/minecraft:give @p minecraft:${mat}[item_name="",lore=[{text:"${seq}",font:"kaizer_tt:tooltip/${slug}",color:"#fdfefc",italic:false,shadow_color:0}${blanks}],tooltip_style="${tooltipStyle}"${modelComp}${glintComp}]`;
         navigator.clipboard.writeText(cmd).then(() => toast('Copied /minecraft:give command', 'ok'), () => toast('Clipboard unavailable', 'err'));
     }
 

@@ -1081,20 +1081,38 @@
         return { w: Math.max(1, Math.round(im.w / d)), h: Math.max(1, Math.round(im.h / d)) };
     }
 
-    /** Pictures no element or the cursor uses any more */
-    function pruneImages(p) {
+    /** Set of image ids referenced by the cursor, any menu element, or any component template */
+    function referencedImages(p) {
         const used = new Set();
-        if (p.cursor.image) used.add(p.cursor.image);
-        p.menus.forEach(m => m.elements.forEach(e => {
+        if (p && p.cursor && p.cursor.image) used.add(p.cursor.image);
+        const collect = (e) => {
+            if (!e || typeof e !== 'object') return;
             if (e.image) used.add(e.image);
             if (e.hoverImage) used.add(e.hoverImage);
             if (e.offImage) used.add(e.offImage);
             if (e.offHoverImage) used.add(e.offHoverImage);
             [e.barTrackImage, e.barHandleImage].forEach(id => { if (id) used.add(id); });
-            (e.frames || []).forEach(f => used.add(f));
-            Object.values(e.stateImages || {}).forEach(id => used.add(id));
-        }));
-        Object.keys(p.images).forEach(id => { if (!used.has(id)) delete p.images[id]; });
+            if (e.gen) ['pic', 'hoverPic', 'offPic', 'offHoverPic'].forEach(k => { if (e.gen[k]) used.add(e.gen[k]); });
+            (e.frames || []).forEach(f => { if (f) used.add(f); });
+            Object.values(e.stateImages || {}).forEach(id => { if (id) used.add(id); });
+        };
+        ((p && p.menus) || []).forEach(m => (m.elements || []).forEach(collect));
+        ((p && p.components) || []).forEach(c => (c.members || []).forEach(mb => collect(mb && mb.data)));
+        return used;
+    }
+
+    /** Pictures no element, component or the cursor uses any more */
+    function pruneImages(p) {
+        const used = referencedImages(p);
+        Object.keys(p.images || {}).forEach(id => { if (!used.has(id)) delete p.images[id]; });
+    }
+
+    /** Shallow copy of `p` with unused images omitted, without mutating live `p.images` (keeps Undo intact) */
+    function prunedProject(p) {
+        const used = referencedImages(p);
+        const images = {};
+        Object.keys(p.images || {}).forEach(id => { if (used.has(id)) images[id] = p.images[id]; });
+        return Object.assign({}, p, { images });
     }
 
     /* ───────────── undo (structure only; pictures are kept by id) ───────────── */
@@ -1181,6 +1199,6 @@
         exportZip(payload) { return invoke('gui_export', { payload }); }
     };
 
-    GS.Model = { TYPES, isPlayer, showsViewer, dollBox, ID_RE, DEFAULT_W, DEFAULT_H, MAX_SIDE, uid, clamp, int, num, slug, newMenu, newProject, newElement, normalize, validate, review, readImageFile, groupOf, effectiveVisibility, pruneGroups, normVisibility, groupOp, evalCondition, evalConditions, applyTextTokens, expandRepeats, normRepeat, syncComponents, makeComponent, insertComponent, componentUses, addImage, imageGuiSize, pruneImages, History };
+    GS.Model = { TYPES, isPlayer, showsViewer, dollBox, ID_RE, DEFAULT_W, DEFAULT_H, MAX_SIDE, uid, clamp, int, num, slug, newMenu, newProject, newElement, normalize, validate, review, readImageFile, groupOf, effectiveVisibility, pruneGroups, normVisibility, groupOp, evalCondition, evalConditions, applyTextTokens, expandRepeats, normRepeat, syncComponents, makeComponent, insertComponent, componentUses, addImage, imageGuiSize, referencedImages, pruneImages, prunedProject, History };
     GS.Backend = Backend;
 })();

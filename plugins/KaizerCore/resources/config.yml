@@ -86,7 +86,8 @@ bedrock:
   # Geyser on a Velocity proxy (not on this server): install KaizerProxy on the proxy next to Geyser, and
   # Floodgate on the proxy AND on this server (Geyser's standard proxy setup, needed for Bedrock menus/forms).
   # Elytras, displays, models and Live Sync Bedrock packs then go through KaizerProxy.
-  proxy-link: true
+  # Keep false unless this server is strictly behind a Velocity proxy running KaizerProxy.
+  proxy-link: false
   # Extra folders with the J2B .mcpack (tooltips, Elytras, models read their manifests from it). Geyser's
   # packs folder and plugins/KaizerCore/packs/ are always read; with Geyser on a proxy put a copy of the
   # J2B .mcpack in plugins/KaizerCore/packs/ (the J2B export for Velocity does this).

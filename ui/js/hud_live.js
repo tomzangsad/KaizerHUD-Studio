@@ -61,7 +61,7 @@
             return;
         }
         if (!window.App || !App.elements || !App.elements.length) { toast('Add at least one element first!', 'error'); return; }
-        if (typeof validateElements === 'function' && !validateElements()) return;
+        if (typeof validateElements === 'function' && !(await validateElements())) return;
         const where = c.server || normUrl(c.url);
         const ok = window.kzConfirm
             ? await window.kzConfirm(`Send this HUD to ${where}?\n\nKaizerCore's hud/hud.yml is replaced (the old one is backed up in plugins/KaizerCore/backups) and reloaded. Bedrock players get the new HUD pack when they rejoin.`, { okText: 'Send HUD' })

@@ -4,6 +4,7 @@ import org.bukkit.entity.Player;
 import org.bukkit.persistence.PersistentDataType;
 
 import java.util.Locale;
+import java.util.function.UnaryOperator;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -50,6 +51,7 @@ final class Saved {
         }
         try {
             double now = Double.parseDouble(get(p, name, "0").replace(",", "")), by = Double.parseDouble(value.replace(",", ""));
+            if (!Double.isFinite(now) || !Double.isFinite(by)) return false;
             double next = "+=".equals(op) ? now + by : now - by;
             if (!Double.isFinite(next)) return false;
             set(p, name, KaizerCorePlugin.formatNumber(next));
@@ -60,12 +62,17 @@ final class Saved {
     }
 
     static String fill(KaizerCorePlugin plugin, Player p, String text) {
+        return fill(plugin, p, text, null);
+    }
+
+    static String fill(KaizerCorePlugin plugin, Player p, String text, UnaryOperator<String> protect) {
         if (p == null || (!text.contains("{saved:") && !text.contains("{toggle:"))) return text;
         Matcher m = TOKEN.matcher(text);
         StringBuilder sb = new StringBuilder(text.length() + 16);
         while (m.find()) {
             String def = m.group(3) == null ? "" : m.group(3);
             String v = "saved".equals(m.group(1)) ? get(p, m.group(2), def) : String.valueOf(plugin.getToggle(p, m.group(2), "true".equalsIgnoreCase(def)));
+            if (protect != null) v = protect.apply(v);
             m.appendReplacement(sb, Matcher.quoteReplacement(v));
         }
         m.appendTail(sb);

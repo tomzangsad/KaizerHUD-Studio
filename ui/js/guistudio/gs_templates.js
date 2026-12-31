@@ -1361,7 +1361,7 @@
         const parts = runs(big ? String(text).toUpperCase().replace(/&([0-9A-FK-OR])/g, (m) => m.toLowerCase()) : text, color || '#ffffff');
         if (big) {
             // GS.BigFont: capitals 7 px high, in the middle of the box
-            g.font = `${GS.BigFont.cssSize * ts}px KzTen, Minecraftia, monospace`; g.textBaseline = 'alphabetic';
+            g.font = `${GS.BigFont.cssSize * ts}px KzTen, KzPixel, monospace`; g.textBaseline = 'alphabetic';
             const total = parts.reduce((n, p) => n + g.measureText(p.t).width, 0);
             let cx = align === 'left' ? x * scale : align === 'right' ? (x + w) * scale - total : (x + w / 2) * scale - total / 2;
             const cy = (y + h / 2) * scale + 3.5 * ts;
@@ -1372,17 +1372,17 @@
             }
             return;
         }
-        g.font = `${8 * ts}px Minecraftia, monospace`;
+        g.font = `${8 * ts}px KzPixel, monospace`;
         g.textBaseline = 'alphabetic';
-        const widthOf = (p) => { g.font = `${p.bold ? 'bold ' : ''}${8 * ts}px Minecraftia, monospace`; return g.measureText(p.t).width; };
+        const widthOf = (p) => { g.font = `${p.bold ? 'bold ' : ''}${8 * ts}px KzPixel, monospace`; return g.measureText(p.t).width; };
         const total = parts.reduce((n, p) => n + widthOf(p), 0);
         let cx = align === 'left' ? x * scale : align === 'right' ? (x + w) * scale - total : (x + w / 2) * scale - total / 2;
         // like the game: an 8 px glyph box centred in the element, capitals 7 px tall from its top
-        g.font = `${8 * ts}px Minecraftia, monospace`;
+        g.font = `${8 * ts}px KzPixel, monospace`;
         const capTop = g.measureText('M').actualBoundingBoxAscent || 7 * ts;
         const cy = (y + h / 2) * scale - 4 * ts + capTop;
         for (const p of parts) {
-            g.font = `${p.bold ? 'bold ' : ''}${8 * ts}px Minecraftia, monospace`;
+            g.font = `${p.bold ? 'bold ' : ''}${8 * ts}px KzPixel, monospace`;
             if (!flat) { g.fillStyle = 'rgba(0,0,0,.6)'; g.fillText(p.t, cx + scale, cy + scale); }
             g.fillStyle = p.col;
             g.fillText(p.t, cx, cy);

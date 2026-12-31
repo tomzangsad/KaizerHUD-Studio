@@ -29,6 +29,8 @@
     };
 
     const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const safeDataImg = (s) => (typeof s === 'string' && /^data:image\/[a-z0-9.+-]+;base64,[A-Za-z0-9+/=\s]*$/i.test(s) ? s : '');
+    const safeNum = (v, fallback = 0) => { const n = Number(v); return Number.isFinite(n) ? n : fallback; };
 
     function invoke(cmd, args) {
         if (!window.__TAURI__ || !window.__TAURI__.core) {
@@ -63,7 +65,7 @@
         const meta = pack.images[id];
         const im = new Image();
         im.onload = () => drawPreview(lastHighlight);
-        im.src = meta ? meta.data : '';
+        im.src = meta ? safeDataImg(meta.data) : '';
         imageCache.set(id, im);
         return im;
     }
@@ -74,6 +76,9 @@
         let result;
         try {
             result = await invoke('import_java_hud', { folder: !!folder });
+            if (result && typeof window.kzCheckImport === 'function') {
+                window.kzCheckImport(result);
+            }
         } catch (e) {
             alert(e.message);
             return;
@@ -100,8 +105,8 @@
                     <div class="kz-import-main">
                         <div class="kz-import-list" id="ji-list"></div>
                         <div class="kz-import-side">
-                            <canvas id="ji-preview" width="${pack.screen[0] * PREVIEW_SCALE}" height="${pack.screen[1] * PREVIEW_SCALE}"></canvas>
-                            <div class="kz-note">Preview on a ${pack.screen[0]}×${pack.screen[1]} GUI screen. White box = vanilla hotbar. Bars are shown full.</div>
+                            <canvas id="ji-preview" width="${Math.max(1, Math.round(safeNum(pack.screen && pack.screen[0], 480) * PREVIEW_SCALE))}" height="${Math.max(1, Math.round(safeNum(pack.screen && pack.screen[1], 270) * PREVIEW_SCALE))}"></canvas>
+                            <div class="kz-note">Preview on a ${Math.round(safeNum(pack.screen && pack.screen[0], 480))}×${Math.round(safeNum(pack.screen && pack.screen[1], 270))} GUI screen. White box = vanilla hotbar. Bars are shown full.</div>
                             <div class="kz-import-notes" id="ji-notes"></div>
                         </div>
                     </div>
@@ -170,7 +175,7 @@
                         <span class="kz-import-kind">${kindIcon(e.kind)}</span>
                         <span class="kz-import-name">${esc(e.kind === 'text' ? e.text.papi : e.name)}</span>
                         ${e.bar ? `<span class="kz-import-tag">${esc(e.bar.type)}</span>` : ''}
-                        ${e.anim ? `<span class="ji-anim" title="Animation: ${e.anim.frames.length} frames, ${e.anim.fps} fps">▶ ${e.anim.frames.length}</span>` : ''}
+                        ${e.anim ? `<span class="ji-anim" title="Animation: ${safeNum(e.anim.frames && e.anim.frames.length, 0)} frames, ${esc(safeNum(e.anim.fps, 0))} fps">▶ ${safeNum(e.anim.frames && e.anim.frames.length, 0)}</span>` : ''}
                         ${(e.notes || []).length ? '<span class="kz-import-warn">⚠</span>' : ''}
                     </label>`).join('')}
                 ${(h.notes || []).length ? `<div class="kz-note kz-import-hudnote">${h.notes.map(esc).join('<br>')}</div>` : ''}
@@ -409,7 +414,7 @@
 
     function common(e) {
         return {
-            name: e.name,
+            name: String(e.name == null ? '' : e.name),
             anchor_from: e.anchor,
             anchor_to: e.anchor,
             offset: [...e.offset],

@@ -19,28 +19,22 @@ const ANCHORS = {
 
 /**
  * Calculate new offset to preserve screen position when anchor changes.
- * Formula: newOffset = currentScreenPos - newAnchorPoint * screenSize
+ * Accounts for both anchor_from (parent screen edge) and anchor_to (element pivot).
  */
-function calculateOffsetForAnchorChange(oldAnchor, newAnchor, oldOffset, screenWidth, screenHeight) {
+function calculateOffsetForAnchorChange(oldAnchor, newAnchor, oldOffset, screenWidth, screenHeight, elSize) {
   if (screenWidth === undefined) screenWidth = (typeof App !== 'undefined' && App.BEDROCK_WIDTH) || 480;
   if (screenHeight === undefined) screenHeight = (typeof App !== 'undefined' && App.BEDROCK_HEIGHT) || 270;
   const oldAnchorPos = ANCHORS[oldAnchor] || ANCHORS.top_left;
   const newAnchorPos = ANCHORS[newAnchor] || ANCHORS.top_left;
+  const elW = Array.isArray(elSize) ? (Number(elSize[0]) || 0) : 0;
+  const elH = Array.isArray(elSize) ? (Number(elSize[1]) || 0) : 0;
 
-  // Calculate current screen position from old anchor + offset
-  const screenX = oldAnchorPos.x * screenWidth + oldOffset[0];
-  const screenY = oldAnchorPos.y * screenHeight + oldOffset[1];
+  // Preserve element's top-left screen position when both anchor_from and anchor_to change
+  const screenX = oldAnchorPos.x * screenWidth + oldOffset[0] - oldAnchorPos.x * elW;
+  const screenY = oldAnchorPos.y * screenHeight + oldOffset[1] - oldAnchorPos.y * elH;
 
-  // Calculate new offset to keep same screen position
-  const newOffsetX = screenX - newAnchorPos.x * screenWidth;
-  const newOffsetY = screenY - newAnchorPos.y * screenHeight;
-
-  console.log('calculateOffsetForAnchorChange:', {
-    oldAnchor, newAnchor, oldOffset,
-    oldAnchorPos, newAnchorPos,
-    screenX, screenY,
-    newOffset: [newOffsetX, newOffsetY]
-  });
+  const newOffsetX = Math.round((screenX - newAnchorPos.x * screenWidth + newAnchorPos.x * elW) * 10) / 10;
+  const newOffsetY = Math.round((screenY - newAnchorPos.y * screenHeight + newAnchorPos.y * elH) * 10) / 10;
 
   return [newOffsetX, newOffsetY];
 }
@@ -1206,7 +1200,7 @@ const App = window.App = {
 
                 clone.slicedImages = [...el.slicedImages];
 
-                clone.barCustomTag = el.barCustomTag || '';
+                clone.barCustomTag = clone.barType === 'custom' ? this.generateUniqueBarTag() : (el.barCustomTag || '');
 
                 clone.barCustomPapi = el.barCustomPapi || '';
 
@@ -1450,7 +1444,7 @@ function renderElementList() {
 
     const optionsHtml = App.groups.map(g => {
 
-        const safeGroup = g.replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        const safeGroup = String(g == null ? '' : g).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/'/g, '&#39;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
         return `<option value="${safeGroup}" ${g === App.currentGroup ? 'selected' : ''}>${safeGroup}</option>`;
 
@@ -1591,7 +1585,7 @@ function renderElementList() {
 
       </span>
 
-      <span class="el-name">${el.name}</span>
+      <span class="el-name"></span>
 
       <div class="el-actions">
 
@@ -1604,6 +1598,7 @@ function renderElementList() {
       </div>
 
     `;
+        li.querySelector('.el-name').textContent = el.name == null ? '' : String(el.name);
 
 
 
@@ -2559,13 +2554,18 @@ document.addEventListener('DOMContentLoaded', () => {
 
     document.addEventListener('keydown', (e) => {
 
-        if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT') return;
+        if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT' || e.target.isContentEditable)) return;
 
+        // Do not intercept global shortcuts while any modal/dialog overlay is open (matches shell.js)
+        const modalOpen = Array.from(document.querySelectorAll('.kz-modal, .kz-dlg-back, .kz-upd-back, #help-overlay'))
+            .some(m => !m.hidden && m.style.display !== 'none' && getComputedStyle(m).display !== 'none');
+        if (modalOpen) return;
 
-
-        // Ctrl+C: Copy selected elements
+        // Ctrl+C: Copy selected elements (let native copy work when text is selected)
 
         if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'c') {
+
+            if (window.getSelection && window.getSelection().toString()) return;
 
             e.preventDefault();
 

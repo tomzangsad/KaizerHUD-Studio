@@ -2869,6 +2869,8 @@ pub async fn j2b_save_tooltips(
 
 /// Export a complete cross-platform tooltip bundle (Java target plugin RP + Bedrock `.mcpack` + `KaizerCore/tooltips.yml`
 /// + `/minecraft:give` commands) for `"vanilla" | "itemsadder" | "craftengine" | "nexo" | "oraxen"`.
+/// When `config` is supplied (e.g. from standalone Tooltip Studio), exports that config directly
+/// without mutating any active J2B Converter session's `session.tooltips` or `standalone_tooltips`.
 #[tauri::command]
 pub async fn j2b_export_tooltip_bundle(
     app: tauri::AppHandle,
@@ -2878,6 +2880,7 @@ pub async fn j2b_export_tooltip_bundle(
     geyser_platform: Option<String>,
     as_zip: Option<bool>,
     file_name: Option<String>,
+    config: Option<tooltip::TooltipConfig>,
 ) -> Result<Value, String> {
     let want_zip = as_zip.unwrap_or(false);
     let dest = match out_dir {
@@ -2913,6 +2916,50 @@ pub async fn j2b_export_tooltip_bundle(
     let session_arc = state.session.clone();
     let standalone_arc = state.standalone_tooltips.clone();
     tauri::async_runtime::spawn_blocking(move || {
+        if let Some(mut cfg) = config {
+            cfg.rows = cfg.rows.clamp(1, tooltip::MAX_ROWS);
+            if !cfg.parts.is_empty() {
+                let guard = session_arc.lock().unwrap();
+                if let Some(session) = guard.as_ref() {
+                    return if want_zip {
+                        tooltip::export_tooltip_bundle_zip(
+                            &cfg,
+                            &session.tooltip_fonts,
+                            &session.space_advances,
+                            Some(&session.vfs),
+                            &target_plugin,
+                            geyser_platform.as_deref(),
+                            &dest,
+                        )
+                    } else {
+                        tooltip::export_tooltip_bundle(
+                            &cfg,
+                            &session.tooltip_fonts,
+                            &session.space_advances,
+                            Some(&session.vfs),
+                            &target_plugin,
+                            &dest,
+                        )
+                    };
+                }
+            }
+            let empty_fonts = BTreeMap::new();
+            let empty_space = HashMap::new();
+            return if want_zip {
+                tooltip::export_tooltip_bundle_zip(
+                    &cfg,
+                    &empty_fonts,
+                    &empty_space,
+                    None,
+                    &target_plugin,
+                    geyser_platform.as_deref(),
+                    &dest,
+                )
+            } else {
+                tooltip::export_tooltip_bundle(&cfg, &empty_fonts, &empty_space, None, &target_plugin, &dest)
+            };
+        }
+
         let guard = session_arc.lock().unwrap();
         if let Some(session) = guard.as_ref() {
             if want_zip {

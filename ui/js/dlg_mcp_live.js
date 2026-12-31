@@ -296,6 +296,8 @@
 
   /* ───────────── RPC dispatch ───────────── */
 
+  let pendingRedirect = null;
+
   async function dispatchRpc(method, params) {
     const S = studio();
 
@@ -316,7 +318,7 @@
     if (method === 'studio.switch_workspace') {
       const target = ['hud', 'gui', 'dlg', 'tt', 'j2b'].includes(params.workspace) ? params.workspace : 'dlg';
       if (target === WORKSPACE) return { workspace: WORKSPACE, switched: false };
-      window.location.href = { gui: 'gui.html', tt: 'tooltip.html', j2b: 'j2b.html' }[target] || 'index.html';
+      pendingRedirect = { gui: 'gui.html', tt: 'tooltip.html', j2b: 'j2b.html' }[target] || 'index.html';
       return { workspace: target, switched: true };
     }
 
@@ -616,10 +618,15 @@
       const label = shortMethodLabel(method, params);
       pulsePill(label);
       try {
+        pendingRedirect = null;
         const result = await dispatchRpc(method, params || {});
+        const nextUrl = pendingRedirect;
+        pendingRedirect = null;
         recordSessionAction(method, true, label);
         await tauriInvoke('mcp_bridge_reply', { reqId, ok: true, result, error: null });
+        if (nextUrl) setTimeout(() => { window.location.href = nextUrl; }, 80);
       } catch (err) {
+        pendingRedirect = null;
         const msg = err && err.message ? err.message : String(err);
         recordSessionAction(method, false, msg);
         notify(msg, 'error');

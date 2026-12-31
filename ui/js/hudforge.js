@@ -1656,11 +1656,12 @@
     }
 
     function drawText(ctx, str, x, y, align, color, shadow, size) {
-        ctx.font = `${(size || 7) * S}px Minecraftia, monospace`;
+        const fontPx = (size || 7) * S;
+        ctx.font = `${fontPx}px KzPixel, monospace`;
         ctx.textAlign = align === 'center' ? 'center' : align === 'right' ? 'right' : 'left';
-        // Minecraftia's ascent is tall: place by the baseline
+        // KzPixel has standard baseline metrics (ascent 1em, capitals 0.875em)
         ctx.textBaseline = 'alphabetic';
-        const yy = align === 'center' ? y + 3 * S : y + 8 * S;
+        const yy = align === 'center' ? y + 0.4375 * fontPx : y + fontPx;
         if (shadow) {
             ctx.fillStyle = 'rgba(0,0,0,.6)';
             ctx.fillText(str, x + S, yy + S);

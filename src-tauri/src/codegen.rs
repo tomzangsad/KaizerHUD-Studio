@@ -1063,7 +1063,7 @@ fn data_url_png_size(data_url: &str) -> Option<(u32, u32)> {
     use base64::Engine;
     let b64 = data_url.split_once(";base64,")?.1;
     // the first 32 base64 chars are enough for the 24-byte PNG header
-    let head = &b64[..b64.len().min(44) / 4 * 4];
+    let head = b64.get(..b64.len().min(44) / 4 * 4)?;
     let bytes = base64::engine::general_purpose::STANDARD.decode(head).ok()?;
     if bytes.len() >= 24 && &bytes[0..8] == b"\x89PNG\r\n\x1a\n" {
         let w = u32::from_be_bytes([bytes[16], bytes[17], bytes[18], bytes[19]]);
@@ -2986,5 +2986,11 @@ mod channel_tests {
         assert!(!title_vis.contains("(not ("));
         assert!(title_vis.contains("and ((#hud_title_text_string - '@kz') = #hud_title_text_string)"));
         refs_resolve(&tt);
+    }
+
+    #[test]
+    fn data_url_png_size_handles_non_ascii_thai_without_panicking() {
+        assert_eq!(data_url_png_size("data:image/png;base64,สวัสดีครับทดสอบภาษาไทยยาวๆเลยนะ"), None);
+        assert_eq!(data_url_png_size("data:image/png;base64,กข"), None);
     }
 }

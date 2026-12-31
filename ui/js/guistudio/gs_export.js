@@ -640,7 +640,7 @@
         const lines = parseMcTextRuns(text, opts.color || '#ffffff');
         const fontOf = (r) => r.thai
             ? `${r.italic ? 'italic ' : ''}${r.bold ? '700' : '600'} ${thaiPx}px "Leelawadee UI", Tahoma, "Noto Sans Thai", sans-serif`
-            : `${r.italic ? 'italic ' : ''}${r.bold ? 'bold ' : ''}${px}px "Minecraftia", monospace`;
+            : `${r.italic ? 'italic ' : ''}${r.bold ? 'bold ' : ''}${px}px "KzPixel", monospace`;
         ctx.save();
         ctx.textBaseline = 'middle';
         const totalH = lines.length * lineH;
@@ -653,8 +653,7 @@
             const y = startY + li * lineH;
             runs.forEach((r, ri) => {
                 ctx.font = fontOf(r);
-                // Minecraftia draws its letters 0.74em above a "middle" baseline
-                const dy = r.thai ? 0 : px * (GS.letterDrop ?? 0.74);
+                const dy = r.thai ? 0 : px * (GS.letterDrop ?? 0);
                 if (opts.shadow) {
                     ctx.fillStyle = darkenColor25(r.color);
                     ctx.fillText(r.text, x + 1, y + dy + 1);
@@ -4867,12 +4866,15 @@ ${fontText}${creditText}`;
                         }
                     }
                     // Also inspect parameterized open:... actions (e.g. open:confirm?item_id=ia:...)
+                    const safeDecode = (s) => { try { return decodeURIComponent(String(s || '')); } catch (e) { return String(s || ''); } };
                     for (const act of (el.actions || [])) {
-                        const qm = /\?([^#\s]+)/.exec(String(act));
+                        const actStr = String(act || '').trim();
+                        if (!/^open:/i.test(actStr)) continue;
+                        const qm = /\?([^#\s]+)/.exec(actStr);
                         if (!qm) continue;
                         for (const pair of qm[1].split('&')) {
                             const eq = pair.indexOf('=');
-                            if (eq > 0) await collectCustom(decodeURIComponent(pair.slice(eq + 1).trim()));
+                            if (eq > 0) await collectCustom(safeDecode(pair.slice(eq + 1).trim()));
                         }
                     }
                 }
@@ -5143,15 +5145,57 @@ ${fontText}${creditText}`;
                     const doc = JSON.parse(f.text);
                     if (!serverForm) serverForm = doc;
                     else {
-                        if (doc.third_party_server_screen) serverForm.third_party_server_screen = doc.third_party_server_screen;
+                        if (doc.third_party_server_screen) {
+                            const prev = serverForm.third_party_server_screen;
+                            const next = doc.third_party_server_screen;
+                            serverForm.third_party_server_screen = prev
+                                ? Object.assign({}, prev, next, prev['$screen_content'] && !next['$screen_content'] ? { '$screen_content': prev['$screen_content'] } : {})
+                                : next;
+                        }
                         Object.keys(doc).forEach(k => {
-                            if (doc[k] && Array.isArray(doc[k].controls) && !(serverForm[k] && Array.isArray(serverForm[k].controls))) serverForm[k] = doc[k];
+                            if (k === 'namespace' || k === 'third_party_server_screen') return;
+                            if (!(k in serverForm)) {
+                                serverForm[k] = doc[k];
+                            } else if (doc[k] && Array.isArray(doc[k].controls)) {
+                                if (!(serverForm[k] && Array.isArray(serverForm[k].controls))) {
+                                    serverForm[k] = doc[k];
+                                } else {
+                                    const have = new Set(serverForm[k].controls.map(c => Object.keys(c || {})[0]));
+                                    doc[k].controls.forEach(c => {
+                                        const ck = Object.keys(c || {})[0];
+                                        if (ck && !have.has(ck)) { have.add(ck); serverForm[k].controls.push(c); }
+                                    });
+                                }
+                            }
                         });
                     }
                     continue;
                 }
                 if (f.path === 'ui/hud_screen.json') {
-                    if (!hudScreen) hudScreen = f.text;
+                    const doc = JSON.parse(f.text);
+                    if (!hudScreen) hudScreen = doc;
+                    else {
+                        const dstMods = hudScreen.root_panel && hudScreen.root_panel.modifications;
+                        const srcMods = doc.root_panel && doc.root_panel.modifications;
+                        const dstCtrl = Array.isArray(dstMods) && dstMods.find(m => m && m.array_name === 'controls' && Array.isArray(m.value));
+                        const srcCtrl = Array.isArray(srcMods) && srcMods.find(m => m && m.array_name === 'controls' && Array.isArray(m.value));
+                        if (dstCtrl && srcCtrl) {
+                            const have = new Set(dstCtrl.value.map(c => Object.keys(c || {})[0]));
+                            srcCtrl.value.forEach(c => {
+                                const ck = Object.keys(c || {})[0];
+                                if (ck && !have.has(ck)) { have.add(ck); dstCtrl.value.push(c); }
+                            });
+                        }
+                        if (doc.root_panel && Array.isArray(doc.root_panel.controls)) {
+                            if (!hudScreen.root_panel) hudScreen.root_panel = {};
+                            if (!Array.isArray(hudScreen.root_panel.controls)) hudScreen.root_panel.controls = [];
+                            const have = new Set(hudScreen.root_panel.controls.map(c => Object.keys(c || {})[0]));
+                            doc.root_panel.controls.forEach(c => {
+                                const ck = Object.keys(c || {})[0];
+                                if (ck && !have.has(ck)) { have.add(ck); hudScreen.root_panel.controls.push(c); }
+                            });
+                        }
+                    }
                     continue;
                 }
                 if (f.path === 'ui/_ui_defs.json') {
@@ -5187,7 +5231,7 @@ ${fontText}${creditText}`;
         const serverFormJson = JSON.stringify(serverForm, null, 2) + '\n';
         bedrockPack.push({ path: 'ui/_ui_defs.json', text: defsJson });
         bedrockPack.push({ path: 'ui/server_form.json', text: serverFormJson });
-        if (hudScreen) bedrockPack.push({ path: 'ui/hud_screen.json', text: hudScreen });
+        if (hudScreen) bedrockPack.push({ path: 'ui/hud_screen.json', text: JSON.stringify(hudScreen, null, 2) + '\n' });
         const uiFiles = bedrockPack.filter(f => f.path.startsWith('ui/') && f.path !== 'ui/_ui_defs.json' && f.path !== 'ui/server_form.json' && f.path !== 'ui/hud_screen.json');
         const bedrockReport = validateBedrockUi({ defsJson, serverFormJson, files: uiFiles }, { ns: nss[0], packPaths: new Set(bedrockPack.map(f => f.path)) });
         if (bedrockReport.errors.length) {

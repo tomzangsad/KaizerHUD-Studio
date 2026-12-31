@@ -49,7 +49,10 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.regex.Pattern;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
@@ -72,7 +75,13 @@ final class LiveSync {
 
     private static final Pattern MENU_ID = Pattern.compile("[a-z0-9_]{1,32}");
     private static final Pattern PROJECT_ID = Pattern.compile("[A-Za-z0-9_-]{1,64}");
+    private static final Pattern VALID_HOSTNAME = Pattern.compile("^[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$");
+    private static final Pattern VALID_IPV6 = Pattern.compile("^[0-9a-fA-F:]{2,45}$");
     private static final int MAX_BODY = 96 * 1024 * 1024;
+    private static final int MAX_DRAFT_MENU_BODY = 16 * 1024 * 1024;
+    private static final int MAX_SMALL_BODY = 1024 * 1024;
+    private static final int MAX_PAIR_BODY = 4 * 1024;
+    private static final long READ_TIMEOUT_MS = 30_000L;
     private static final long CODE_LIFETIME_MS = 5 * 60_000L;
     private static final long CLOCK_SKEW_MS = 120_000L;
     private static final int MAX_CODE_TRIES = 5;
@@ -101,6 +110,7 @@ final class LiveSync {
     private volatile String lastHost = "";
     private HttpServer server;
     private ExecutorService pool;
+    private ScheduledExecutorService timeoutPool;
     private Thread watcher;
     private volatile boolean running;
     private volatile String pairCode;
@@ -147,11 +157,20 @@ final class LiveSync {
         running = true;
         if (enabled) {
             try {
+                // Configure JDK HttpServer request/response timeouts before creating the server
+                if (System.getProperty("sun.net.httpserver.maxReqTime") == null) System.setProperty("sun.net.httpserver.maxReqTime", "30");
+                if (System.getProperty("sun.net.httpserver.maxRspTime") == null) System.setProperty("sun.net.httpserver.maxRspTime", "60");
+                if (System.getProperty("sun.net.httpserver.nodelay") == null) System.setProperty("sun.net.httpserver.nodelay", "true");
                 server = HttpServer.create(new InetSocketAddress(bind, port), 0);
                 server.createContext("/api/", this::handle);
                 server.createContext("/pack/", this::servePack);
-                pool = Executors.newFixedThreadPool(3, r -> {
+                pool = Executors.newFixedThreadPool(6, r -> {
                     Thread t = new Thread(r, "KaizerCore-LiveSync");
+                    t.setDaemon(true);
+                    return t;
+                });
+                timeoutPool = Executors.newSingleThreadScheduledExecutor(r -> {
+                    Thread t = new Thread(r, "KaizerCore-LiveSync-Timeout");
                     t.setDaemon(true);
                     return t;
                 });
@@ -178,6 +197,7 @@ final class LiveSync {
         running = false;
         if (server != null) { server.stop(0); server = null; }
         if (pool != null) { pool.shutdownNow(); pool = null; }
+        if (timeoutPool != null) { timeoutPool.shutdownNow(); timeoutPool = null; }
         if (watcher != null) { watcher.interrupt(); watcher = null; }
     }
 
@@ -285,26 +305,44 @@ final class LiveSync {
 
     private void handle(HttpExchange ex) {
         try {
-            if ("OPTIONS".equals(ex.getRequestMethod())) { send(ex, 204, null); return; }
+            String method = ex.getRequestMethod();
+            if ("OPTIONS".equals(method)) { send(ex, 204, null); return; }
             if (!ipAllowed(ex)) { error(ex, 403, "ip_not_allowed", "This IP is not in live-sync.allowed-ips"); return; }
             String path = ex.getRequestURI().getPath();
-            byte[] raw = readBody(ex);
+            if (path.equals("/api/pair") && "POST".equals(method)) {
+                // Reject immediately if no pairing code is active, and cap pairing body to 4 KB
+                if (pairCode == null || System.currentTimeMillis() > pairCodeUntil) {
+                    error(ex, 403, "no_code", "No pairing code is active — type /kui link in game or the console");
+                    return;
+                }
+                byte[] raw = readBody(ex, MAX_PAIR_BODY);
+                if (raw == null) { error(ex, 413, "too_large", "Request is too large"); return; }
+                pair(ex, new String(raw, StandardCharsets.UTF_8));
+                return;
+            }
+            // Pre-validate auth headers (known key, clock window, normalized hex sig format & replay) BEFORE reading body
+            AuthHeader auth = preVerifyHeaders(ex);
+            if (auth == null) { error(ex, 401, "unauthorized", "Not linked or the signature is wrong — link again with /kui link"); return; }
+            String route = method + " " + path;
+            int maxBody = maxBodyFor(route);
+            if (maxBody < 0) { error(ex, 404, "not_found", "Unknown request " + path); return; }
+            byte[] raw = readBody(ex, maxBody);
             if (raw == null) { error(ex, 413, "too_large", "Request is too large"); return; }
             String body = new String(raw, StandardCharsets.UTF_8);
-            String host = ex.getRequestHeaders().getFirst("Host");
-            if (host != null && !host.isBlank()) lastHost = host.trim();
-            if (path.equals("/api/pair") && "POST".equals(ex.getRequestMethod())) { pair(ex, body); return; }
-            String key = verify(ex, path, body);
+            String key = verify(ex, path, body, auth);
             if (key == null) { error(ex, 401, "unauthorized", "Not linked or the signature is wrong — link again with /kui link"); return; }
-            switch (ex.getRequestMethod() + " " + path) {
+            // Only accept Host header after HMAC verification succeeds and hostname format is validated
+            String validHost = sanitizeHost(ex.getRequestHeaders().getFirst("Host"));
+            if (validHost != null) lastHost = validHost;
+            switch (route) {
                 case "GET /api/status" -> status(ex);
                 case "GET /api/menus" -> menus(ex);
                 case "POST /api/sync/menus" -> syncDraft(ex, body);
                 case "POST /api/sync/pack" -> syncPack(ex, body);
                 case "POST /api/publish" -> publish(ex, body, key);
                 case "POST /api/open" -> open(ex, body);
-            case "POST /api/papi" -> papi(ex, body);
-            case "POST /api/hud/publish" -> hudPublish(ex, body, key);
+                case "POST /api/papi" -> papi(ex, body);
+                case "POST /api/hud/publish" -> hudPublish(ex, body, key);
                 default -> error(ex, 404, "not_found", "Unknown request " + path);
             }
         } catch (Throwable t) {
@@ -313,6 +351,16 @@ final class LiveSync {
         } finally {
             ex.close();
         }
+    }
+
+    private static int maxBodyFor(String route) {
+        return switch (route) {
+            case "GET /api/status", "GET /api/menus" -> 16 * 1024;
+            case "POST /api/open", "POST /api/papi" -> MAX_SMALL_BODY;
+            case "POST /api/sync/menus" -> MAX_DRAFT_MENU_BODY;
+            case "POST /api/sync/pack", "POST /api/publish", "POST /api/hud/publish" -> MAX_BODY;
+            default -> -1;
+        };
     }
 
     private void pair(HttpExchange ex, String body) throws IOException {
@@ -345,8 +393,10 @@ final class LiveSync {
         send(ex, 200, out);
     }
 
-    /** HMAC check + 2 minute clock window + each signature only once; returns the key id or null */
-    private String verify(HttpExchange ex, String path, String body) {
+    private record AuthHeader(String key, String secret, String time, String normSig, byte[] sigBytes) {}
+
+    /** Validates X-KUI-Key, X-KUI-Time, and X-KUI-Sig format before reading request body */
+    private AuthHeader preVerifyHeaders(HttpExchange ex) {
         String key = ex.getRequestHeaders().getFirst("X-KUI-Key");
         String time = ex.getRequestHeaders().getFirst("X-KUI-Time");
         String sig = ex.getRequestHeaders().getFirst("X-KUI-Sig");
@@ -357,13 +407,57 @@ final class LiveSync {
         try { t = Long.parseLong(time); } catch (NumberFormatException e) { return null; }
         long now = System.currentTimeMillis();
         if (Math.abs(now - t) > CLOCK_SKEW_MS) return null;
-        String canon = ex.getRequestMethod() + "\n" + path + "\n" + time + "\n" + body;
-        byte[] want = hmac(secret, canon);
+        String normSig = sig.trim().toLowerCase(Locale.ROOT);
+        if (normSig.length() != 64) return null;
         byte[] got;
-        try { got = HexFormat.of().parseHex(sig.trim().toLowerCase(Locale.ROOT)); } catch (IllegalArgumentException e) { return null; }
-        if (!MessageDigest.isEqual(want, got)) return null;
+        try { got = HexFormat.of().parseHex(normSig); } catch (IllegalArgumentException e) { return null; }
+        Long exp = seenSignatures.get(normSig);
+        if (exp != null && exp >= now) return null;
+        return new AuthHeader(key, secret, time, normSig, got);
+    }
+
+    /** HMAC check + 2 minute clock window + each normalized signature only once; returns the key id or null */
+    private String verify(HttpExchange ex, String path, String body, AuthHeader auth) {
+        if (auth == null) return null;
+        long now = System.currentTimeMillis();
+        String canon = ex.getRequestMethod() + "\n" + path + "\n" + auth.time + "\n" + body;
+        byte[] want = hmac(auth.secret, canon);
+        if (!MessageDigest.isEqual(want, auth.sigBytes)) return null;
         seenSignatures.values().removeIf(exp -> exp < now);
-        return seenSignatures.putIfAbsent(sig, now + CLOCK_SKEW_MS * 2) == null ? key : null;
+        return seenSignatures.putIfAbsent(auth.normSig, now + CLOCK_SKEW_MS * 2) == null ? auth.key : null;
+    }
+
+    /** Validates and strips an optional :port from a Host header or public-address, returning null if malformed. */
+    static String sanitizeHost(String raw) {
+        if (raw == null) return null;
+        String h = raw.trim();
+        if (h.isEmpty() || h.length() > 255) return null;
+        if (h.startsWith("[")) {
+            int close = h.indexOf(']');
+            if (close <= 1) return null;
+            String addr = h.substring(1, close);
+            String rest = h.substring(close + 1);
+            if (!VALID_IPV6.matcher(addr).matches()) return null;
+            if (!rest.isEmpty() && !validPortSuffix(rest)) return null;
+            return "[" + addr + "]";
+        }
+        int col = h.indexOf(':');
+        if (col >= 0) {
+            if (!validPortSuffix(h.substring(col))) return null;
+            h = h.substring(0, col);
+        }
+        if (h.isEmpty() || h.contains("..") || !VALID_HOSTNAME.matcher(h).matches()) return null;
+        return h;
+    }
+
+    private static boolean validPortSuffix(String suffix) {
+        if (suffix.length() < 2 || suffix.length() > 6 || suffix.charAt(0) != ':') return false;
+        for (int i = 1; i < suffix.length(); i++) {
+            char c = suffix.charAt(i);
+            if (c < '0' || c > '9') return false;
+        }
+        int p = Integer.parseInt(suffix.substring(1));
+        return p >= 1 && p <= 65535;
     }
 
     static byte[] hmac(String secretHex, String text) {
@@ -832,8 +926,8 @@ final class LiveSync {
     }
 
     private void sendPack(Player p, UUID id, String sha) {
-        String host = !publicAddress.isEmpty() ? publicAddress.replaceFirst(":\\d+$", "") : lastHost.replaceFirst(":\\d+$", "");
-        if (host.isEmpty() || sha.isEmpty()) return;
+        String host = !publicAddress.isEmpty() ? sanitizeHost(publicAddress) : sanitizeHost(lastHost);
+        if (host == null || host.isEmpty() || sha.isEmpty()) return;
         String url = "http://" + host + ":" + port + "/pack/" + sha + ".zip";
         p.addResourcePack(id, url, HexFormat.of().parseHex(sha), "KaizerCore menu pictures", false);
     }
@@ -1011,17 +1105,43 @@ final class LiveSync {
         }
     }
 
-    private static byte[] readBody(HttpExchange ex) throws IOException {
+    private byte[] readBody(HttpExchange ex, int maxBytes) throws IOException {
+        String clHeader = ex.getRequestHeaders().getFirst("Content-Length");
+        if (clHeader != null && !clHeader.isBlank()) {
+            try {
+                long cl = Long.parseLong(clHeader.trim());
+                if (cl < 0 || cl > maxBytes) return null;
+            } catch (NumberFormatException e) {
+                throw new IOException("Invalid Content-Length");
+            }
+        }
+        AtomicBoolean timedOut = new AtomicBoolean(false);
+        ScheduledExecutorService tp = timeoutPool;
+        ScheduledFuture<?> watchdog = tp == null ? null : tp.schedule(() -> {
+            timedOut.set(true);
+            try { ex.getRequestBody().close(); } catch (Throwable ignored) {}
+            try { ex.close(); } catch (Throwable ignored) {}
+        }, READ_TIMEOUT_MS, TimeUnit.MILLISECONDS);
+        long deadline = System.currentTimeMillis() + READ_TIMEOUT_MS;
         try (InputStream in = ex.getRequestBody()) {
             ByteArrayOutputStream out = new ByteArrayOutputStream();
             byte[] buf = new byte[65536];
             int r, total = 0;
             while ((r = in.read(buf)) != -1) {
+                if (timedOut.get() || System.currentTimeMillis() > deadline) {
+                    throw new IOException("Request body read timed out");
+                }
                 total += r;
-                if (total > MAX_BODY) return null;
+                if (total > maxBytes) return null;
                 out.write(buf, 0, r);
             }
+            if (timedOut.get()) throw new IOException("Request body read timed out");
             return out.toByteArray();
+        } catch (IOException e) {
+            if (timedOut.get()) throw new IOException("Request body read timed out", e);
+            throw e;
+        } finally {
+            if (watchdog != null) watchdog.cancel(false);
         }
     }
 

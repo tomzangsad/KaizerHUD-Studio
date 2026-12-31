@@ -174,21 +174,22 @@
     }
 
     function textWidthAt(ctx, runs, scale) {
-        ctx.font = `${Math.round(8 * scale)}px Minecraftia, monospace`;
+        ctx.font = `${Math.round(8 * scale)}px KzPixel, monospace`;
         return runs.reduce((w, r) => w + Math.round(ctx.measureText(r.ch).width / scale) + (r.bold ? 1 : 0), 0);
     }
 
     function drawTextAt(ctx, ox, oy, runs, scale) {
-        ctx.font = `${Math.round(8 * scale)}px Minecraftia, monospace`;
-        ctx.textBaseline = 'top';
+        ctx.font = `${Math.round(8 * scale)}px KzPixel, monospace`;
+        // KzPixel has standard baseline metrics (capitals = 7px at 8px font size):
+        // alphabetic baseline at oy + 7 places capitals at [oy, oy + 7] across all OSes and matches fallback symbols (★, etc.).
+        ctx.textBaseline = 'alphabetic';
         let x = 0;
         for (const r of runs) {
             const w = Math.round(ctx.measureText(r.ch).width / scale) + (r.bold ? 1 : 0);
-            const dy = r.ch.codePointAt(0) >= 0x100 ? 2 : 0;
             ctx.fillStyle = shadowOf(r.color);
-            ctx.fillText(r.ch, (ox + x + 1) * scale, (oy + dy) * scale);
+            ctx.fillText(r.ch, (ox + x + 1) * scale, (oy + 8) * scale);
             ctx.fillStyle = r.color;
-            ctx.fillText(r.ch, (ox + x) * scale, (oy - 1 + dy) * scale);
+            ctx.fillText(r.ch, (ox + x) * scale, (oy + 7) * scale);
             x += w;
         }
     }
@@ -331,13 +332,13 @@
         // 3 Big Stat Columns (clean clearance below icon box)
         stats.forEach(([val, lbl], i) => {
             const sx = 12 + i * 68;
-            ctx.font = 'bold 15px Minecraftia, monospace';
-            ctx.textBaseline = 'top';
+            ctx.font = 'bold 15px KzPixel, monospace';
+            ctx.textBaseline = 'alphabetic';
             const col = i === 1 ? accent : '#ffffff';
             ctx.fillStyle = shadowOf(col);
-            ctx.fillText(val, sx + 1, 61);
+            ctx.fillText(val, sx + 1, 74);
             ctx.fillStyle = col;
-            ctx.fillText(val, sx, 60);
+            ctx.fillText(val, sx, 73);
             drawTextAt(ctx, sx, 79, parseRuns(`&7${lbl}`), 1);
         });
 
@@ -1239,7 +1240,7 @@
         if ($('#tt-stress')) $('#tt-stress').addEventListener('change', draw);
         $('#tt-zoom-in').addEventListener('click', () => { state.userZoom = true; state.zoom = Math.min(6, state.zoom + 1); draw(); });
         $('#tt-zoom-out').addEventListener('click', () => { state.userZoom = true; state.zoom = Math.max(1, state.zoom - 1); draw(); });
-        if (window.FontFace && document.fonts) new FontFace('Minecraftia', 'url(fonts/Minecraftia-Regular.ttf)').load().then(f => { document.fonts.add(f); draw(); }, () => {});
+        if (window.FontFace && document.fonts) new FontFace('KzPixel', 'url(fonts/KzPixel.ttf)').load().then(f => { document.fonts.add(f); draw(); }, () => {});
 
         // Mode A: 9-Slice Frame Designer
         $('#tt-style-presets').addEventListener('click', (e) => {

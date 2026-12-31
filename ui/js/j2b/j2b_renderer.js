@@ -356,7 +356,16 @@
             c.height = size;
             const ctx = c.getContext('2d');
             ctx.imageSmoothingEnabled = false;
-            ctx.drawImage(img, 0, 0, size, size);
+            const anim = payload.textureAnims && payload.textureAnims[payload.primaryTexture];
+            const iw = img.naturalWidth || img.width;
+            const ih = img.naturalHeight || img.height;
+            let srcH = ih;
+            if (anim && anim.frameCount > 1) {
+                srcH = Math.max(1, Math.floor(ih / anim.frameCount));
+            } else if (ih > iw && iw > 0 && ih % iw === 0) {
+                srcH = iw;
+            }
+            ctx.drawImage(img, 0, 0, iw, srcH, 0, 0, size, size);
             return c.toDataURL('image/png');
         }
 
@@ -451,6 +460,7 @@
             this._dragging = false;
             this._lastX = 0;
             this._lastY = 0;
+            this._gen = 0;
             this._bindEvents();
         }
 
@@ -539,6 +549,7 @@
 
         async setModel(payload) {
             if (!this.gl) return;
+            const gen = ++this._gen;
             this._stopLoop();
             for (const t of this.texMap.values()) this.gl.deleteTexture(t);
             this.texMap.clear();
@@ -549,10 +560,20 @@
                 this.gl.clear(this.gl.COLOR_BUFFER_BIT | this.gl.DEPTH_BUFFER_BIT);
                 return;
             }
+            const loaded = new Map();
             for (const [k, url] of Object.entries(payload.textures || {})) {
                 const img = await loadImage(url);
-                if (img) this.texMap.set(k, uploadTexture(this.gl, img));
+                if (this._gen !== gen) {
+                    for (const t of loaded.values()) this.gl.deleteTexture(t);
+                    return;
+                }
+                if (img) loaded.set(k, uploadTexture(this.gl, img));
             }
+            if (this._gen !== gen) {
+                for (const t of loaded.values()) this.gl.deleteTexture(t);
+                return;
+            }
+            for (const [k, tex] of loaded.entries()) this.texMap.set(k, tex);
             for (const [texRef, anim] of Object.entries(payload.textureAnims || {})) {
                 if (!anim || anim.frameCount <= 1) continue;
                 let totalTicks = 0;

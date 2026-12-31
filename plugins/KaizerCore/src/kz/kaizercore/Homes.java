@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.UnaryOperator;
 
 /**
  * A player's homes (sethome) from whichever homes plugin the server has: EssentialsX, CMI or HuskHomes (all by
@@ -246,7 +247,12 @@ final class Homes {
      * {world_count}, {world_N} (loaded worlds), {world} = the player's world when not set by the page.
      */
     static String tokens(Player p, String text) {
+        return tokens(p, text, null);
+    }
+
+    static String tokens(Player p, String text, UnaryOperator<String> protect) {
         if (text == null || text.indexOf('{') < 0 || (!text.contains("{home") && !text.contains("{world"))) return text;
+        UnaryOperator<String> safe = protect != null ? protect : UnaryOperator.identity();
         String out = text;
         if (out.contains("{home")) {
             List<Home> hs = of(p);
@@ -255,18 +261,18 @@ final class Homes {
                 Home h = hs.get(i - 1);
                 String k = "{home_" + i;
                 if (!out.contains(k)) continue;
-                out = out.replace(k + "_world}", h.world())
+                out = out.replace(k + "_world}", safe.apply(h.world()))
                         .replace(k + "_x}", String.valueOf((int) Math.floor(h.x())))
                         .replace(k + "_y}", String.valueOf((int) Math.floor(h.y())))
                         .replace(k + "_z}", String.valueOf((int) Math.floor(h.z())))
-                        .replace(k + "}", h.name());
+                        .replace(k + "}", safe.apply(h.name()));
             }
         }
         if (out.contains("{world")) {
             List<org.bukkit.World> ws = Bukkit.getWorlds();
             out = out.replace("{world_count}", String.valueOf(ws.size()));
-            for (int i = ws.size(); i >= 1; i--) out = out.replace("{world_" + i + "}", ws.get(i - 1).getName());
-            out = out.replace("{world}", p.getWorld().getName());
+            for (int i = ws.size(); i >= 1; i--) out = out.replace("{world_" + i + "}", safe.apply(ws.get(i - 1).getName()));
+            out = out.replace("{world}", safe.apply(p.getWorld().getName()));
         }
         return out;
     }

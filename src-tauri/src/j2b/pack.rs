@@ -128,6 +128,11 @@ fn rewrite_json_strings(val: &mut Value, map: &HashMap<String, String>) {
     }
 }
 
+/// Max decompressed bytes allowed for a single entry when merging an existing `.mcpack`/`.zip`.
+const MAX_MERGE_ENTRY_BYTES: u64 = 64 * 1024 * 1024;
+/// Max total decompressed bytes allowed across all entries of a merged `.mcpack`/`.zip`.
+const MAX_MERGE_TOTAL_BYTES: u64 = 512 * 1024 * 1024;
+
 /// Deep-smart merge of an existing Bedrock `.mcpack`/`.zip` into our generated entries.
 /// Our existing entries take precedence on per-key conflicts, while Bedrock registry files
 /// (`item_texture.json`, `terrain_texture.json`, `flipbook_textures.json`, `ui/_ui_defs.json`,
@@ -136,6 +141,20 @@ fn rewrite_json_strings(val: &mut Value, map: &HashMap<String, String>) {
 pub fn merge_existing_bedrock_pack(
     entries: &mut IndexMap<String, Vec<u8>>,
     merge_path: &str,
+) -> Result<usize, String> {
+    merge_existing_bedrock_pack_with_limits(
+        entries,
+        merge_path,
+        MAX_MERGE_ENTRY_BYTES,
+        MAX_MERGE_TOTAL_BYTES,
+    )
+}
+
+fn merge_existing_bedrock_pack_with_limits(
+    entries: &mut IndexMap<String, Vec<u8>>,
+    merge_path: &str,
+    max_entry_bytes: u64,
+    max_total_bytes: u64,
 ) -> Result<usize, String> {
     let p = Path::new(merge_path);
     if !p.is_file() {
@@ -148,7 +167,10 @@ pub fn merge_existing_bedrock_pack(
     let mut strip_prefix = String::new();
     for i in 0..zip.len() {
         if let Ok(entry) = zip.by_index(i) {
-            let n = entry.name().replace('\\', "/");
+            let n = entry.name();
+            if !crate::export::safe_rel(n) {
+                continue;
+            }
             if let Some(pref) = n.strip_suffix("manifest.json") {
                 if !pref.is_empty() && pref.ends_with('/') {
                     strip_prefix = pref.to_string();
@@ -159,27 +181,55 @@ pub fn merge_existing_bedrock_pack(
     }
 
     let mut merged = 0usize;
+    let mut total_bytes: u64 = 0;
     for i in 0..zip.len() {
-        let mut entry = zip.by_index(i).map_err(|e| e.to_string())?;
+        let entry = zip.by_index(i).map_err(|e| e.to_string())?;
         if entry.is_dir() {
             continue;
         }
-        let raw_name = entry.name().replace('\\', "/");
+        let raw_name = entry.name().to_string();
+        if !crate::export::safe_rel(&raw_name) {
+            return Err(format!("Unsafe zip entry path in merge pack: {}", raw_name));
+        }
         let name = if !strip_prefix.is_empty() {
             raw_name
                 .strip_prefix(strip_prefix.as_str())
                 .unwrap_or(&raw_name)
-                .trim_start_matches('/')
                 .to_string()
         } else {
-            raw_name.trim_start_matches('/').to_string()
+            raw_name
         };
-        if name.is_empty() || name == "manifest.json" || name.ends_with("pack_icon.png") && entries.contains_key(&name) {
+        if !crate::export::safe_rel(&name) {
+            return Err(format!("Unsafe zip entry path in merge pack: {}", name));
+        }
+        if name == "manifest.json" || name.ends_with("pack_icon.png") && entries.contains_key(&name) {
             continue;
         }
+        if entry.size() > max_entry_bytes {
+            return Err(format!(
+                "Merge pack entry exceeds size limit ({} bytes): {}",
+                max_entry_bytes, name
+            ));
+        }
         let mut buf = Vec::new();
-        if entry.read_to_end(&mut buf).is_err() {
-            continue;
+        entry
+            .take(max_entry_bytes.saturating_add(1))
+            .read_to_end(&mut buf)
+            .map_err(|e| format!("Failed to read merge pack entry {}: {}", name, e))?;
+        if buf.len() as u64 > max_entry_bytes {
+            return Err(format!(
+                "Merge pack entry exceeds size limit ({} bytes): {}",
+                max_entry_bytes, name
+            ));
+        }
+        total_bytes = total_bytes
+            .checked_add(buf.len() as u64)
+            .ok_or_else(|| "Merge pack total decompressed size overflow".to_string())?;
+        if total_bytes > max_total_bytes {
+            return Err(format!(
+                "Merge pack exceeds total decompressed size limit ({} bytes)",
+                max_total_bytes
+            ));
         }
 
         if let Some(existing) = entries.get(&name).cloned() {
@@ -381,7 +431,9 @@ pub fn merge_bedrock_packs_to_file(
 
     let bytes = zip_entries(&entries, true)?;
     if let Some(parent) = Path::new(output_path).parent() {
-        let _ = fs::create_dir_all(parent);
+        if !parent.as_os_str().is_empty() {
+            let _ = fs::create_dir_all(parent);
+        }
     }
     fs::write(output_path, &bytes).map_err(|e| e.to_string())?;
     Ok((entries.len(), total_merged))
@@ -774,6 +826,9 @@ pub fn zip_entries(entries: &IndexMap<String, Vec<u8>>, deflate: bool) -> Result
 
     let mut writer = zip::ZipWriter::new(Cursor::new(Vec::new()));
     for (name, bytes) in entries {
+        if !crate::export::safe_rel(name) {
+            return Err(format!("Unsafe zip entry path: {}", name));
+        }
         let opts = if !deflate || is_precompressed_asset(name) {
             stored_opts
         } else {
@@ -1009,5 +1064,55 @@ mod tests {
             att_b["minecraft:attachable"]["description"]["textures"]["alt"].as_str(),
             Some("textures/zmodels/s_0_f0")
         );
+    }
+
+    #[test]
+    fn merge_pack_rejects_zip_slip_and_oversized_entries() {
+        let dir = std::env::temp_dir().join(format!("kz_pack_sec_test_{}", Uuid::new_v4()));
+        fs::create_dir_all(&dir).unwrap();
+
+        let make_zip = |file_name: &str, entry_name: &str, data: &[u8]| -> String {
+            let zp = dir.join(file_name);
+            let f = fs::File::create(&zp).unwrap();
+            let mut w = zip::ZipWriter::new(f);
+            let opts = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+            w.start_file(entry_name, opts).unwrap();
+            w.write_all(data).unwrap();
+            w.finish().unwrap();
+            zp.to_string_lossy().to_string()
+        };
+
+        for (idx, bad_name) in [
+            "../evil.txt",
+            "textures/../../evil.png",
+            "/etc/passwd",
+            "textures\\evil.png",
+            "textures/a\0b.png",
+        ]
+        .iter()
+        .enumerate()
+        {
+            let zp = make_zip(&format!("bad_{}.mcpack", idx), bad_name, b"evil");
+            let mut entries = IndexMap::new();
+            let res = merge_existing_bedrock_pack(&mut entries, &zp);
+            assert!(res.is_err(), "expected Zip Slip rejection for {:?}", bad_name);
+            assert!(entries.is_empty());
+        }
+
+        // Oversized entry rejected by bounded .take(...)
+        let big = vec![b'A'; 4096];
+        let bomb_zip = make_zip("bomb.mcpack", "textures/big.bin", &big);
+        let mut entries = IndexMap::new();
+        let res = merge_existing_bedrock_pack_with_limits(&mut entries, &bomb_zip, 1024, 2048);
+        assert!(res.is_err(), "expected oversized entry to be rejected");
+
+        // Safe entry within limits succeeds
+        let ok_zip = make_zip("ok.mcpack", "textures/ok.txt", b"hello");
+        let mut entries = IndexMap::new();
+        let count = merge_existing_bedrock_pack_with_limits(&mut entries, &ok_zip, 1024, 2048).unwrap();
+        assert_eq!(count, 1);
+        assert_eq!(entries.get("textures/ok.txt").map(|v| v.as_slice()), Some(b"hello".as_slice()));
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }

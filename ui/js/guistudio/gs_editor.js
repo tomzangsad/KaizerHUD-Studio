@@ -9,6 +9,19 @@
     const $ = (s, r) => (r || document).querySelector(s);
     const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
     const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const SAFE_IMG_RE = /^(?:data:image\/[a-z0-9.+-]+(?:;[a-z0-9.=+-]+)*,[^\s"'<>()\\]+|blob:[^\s"'<>()\\]+|https?:\/\/[^\s"'<>()\\]+|(?:img|assets)\/[a-zA-Z0-9_./-]+)$/i;
+    const safeImgUrl = (u) => { const s = String(u == null ? '' : u).trim(); return SAFE_IMG_RE.test(s) ? s : ''; };
+    const safeColor = (c, fb) => { const s = String(c == null ? '' : c).trim(); return /^#[0-9a-f]{3,8}$/i.test(s) ? s : (fb || '#000000'); };
+    const safeDecode = (s) => { try { return decodeURIComponent(String(s || '')); } catch (e) { return String(s || ''); } };
+    function parseHexRgb(str, fallback) {
+        const parse = (s) => {
+            const h = String(s == null ? '' : s).trim().replace(/^#/, '');
+            if (/^[0-9a-f]{3}$/i.test(h)) return [0, 1, 2].map(i => parseInt(h[i] + h[i], 16));
+            if (/^[0-9a-f]{6}$/i.test(h)) return [0, 2, 4].map(i => parseInt(h.slice(i, i + 2), 16));
+            return null;
+        };
+        return parse(str) || parse(fallback || '#000000') || [0, 0, 0];
+    }
 
     /* roulette rewards: rarity presets [label, colour] (the colours the default rewards use) */
     const REWARD_RARITIES = [
@@ -47,7 +60,7 @@
     /* Minecraft & colour codes → HTML for the canvas preview */
     const MC_COLORS = { 0: '#000000', 1: '#0000AA', 2: '#00AA00', 3: '#00AAAA', 4: '#AA0000', 5: '#AA00AA', 6: '#FFAA00', 7: '#AAAAAA', 8: '#555555', 9: '#5555FF', a: '#55FF55', b: '#55FFFF', c: '#FF5555', d: '#FF55FF', e: '#FFFF55', f: '#FFFFFF' };
     function mcToHtml(text, baseColor) {
-        baseColor = esc(baseColor);   // comes from the project file, which may be one somebody shared
+        baseColor = safeColor(baseColor, '#ffffff');   // comes from the project file, which may be one somebody shared
         let out = '', runOpen = '', color = baseColor, bold = false, italic = false, under = false, strike = false;
         const s = String(text || '');
         for (let i = 0; i < s.length; i++) {
@@ -79,24 +92,25 @@
      */
     function alignFonts() {
         const ctx = document.createElement('canvas').getContext('2d'), PX = 200;
+        ctx.textBaseline = 'alphabetic';
         // em from the middle of a line of the font to the lower edge of the letter
         const bottom = (font, letter) => {
             ctx.font = PX + 'px ' + font;
             const m = ctx.measureText(letter), v = ((m.fontBoundingBoxAscent - m.fontBoundingBoxDescent) / 2 + m.actualBoundingBoxDescent) / PX;
             return Number.isFinite(v) && Math.abs(v) < 2 ? v : null;
         };
-        const latin = bottom('Minecraftia', 'H'), big = bottom('KzTen', 'H'), thai = bottom('"Leelawadee UI", Tahoma, "Noto Sans Thai", sans-serif', '\u0E1A');
+        const latin = bottom('KzPixel', 'H'), big = bottom('KzTen', 'H'), thai = bottom('"Leelawadee UI", Tahoma, "Noto Sans Thai", sans-serif', '\u0E1A');
         if (latin == null || big == null || thai == null) return;
         const set = (name, em) => document.documentElement.style.setProperty(name, em.toFixed(3) + 'em');
         // pictures with text (export, controls) draw on a "middle" base line and move the letters down by this many em
-        ctx.font = PX + 'px Minecraftia'; ctx.textBaseline = 'middle';
+        ctx.font = PX + 'px KzPixel'; ctx.textBaseline = 'middle';
         GS.letterDrop = 0.4385 - ctx.measureText('H').actualBoundingBoxDescent / PX;
         set('--gs-letters', 0.3125 - latin);
         set('--gs-letters-big', 0.385 - big);
         set('--gs-th', latin - thai);
         set('--gs-th-big', big - thai);
     }
-    if (document.fonts && document.fonts.load) Promise.all([document.fonts.load('20px Minecraftia', 'H'), document.fonts.load('20px KzTen', 'H')]).then(alignFonts).catch(() => { });
+    if (document.fonts && document.fonts.load) Promise.all([document.fonts.load('20px KzPixel', 'H'), document.fonts.load('20px KzTen', 'H')]).then(alignFonts).catch(() => { });
 
     /* Placeholders shown with example values on the canvas */
     /** Is this id a ModelEngine / BetterModel 3D model (not an item)? */
@@ -290,7 +304,7 @@
                 h += this.field(tok, `ppapi.${tok}`, tok in tv ? tv[tok] : '', { placeholder: sample === tok ? '(no sample value)' : sample });
             });
             perms.forEach(node => {
-                h += this.field(`Has permission ${esc(node)}`, `pperm.${node}`, tv['perm:' + node] !== 'false', { type: 'checkbox' });
+                h += this.field(`Has permission ${node}`, `pperm.${node}`, tv['perm:' + node] !== 'false', { type: 'checkbox' });
             });
             h += `</div>`;
             h += `<div class="gs-section"><div class="gs-sec-head">Hidden by conditions (${hidden.length})</div>${hidden.length
@@ -452,7 +466,7 @@
 
         imageUrl(id) {
             const im = id && this.project.images[id];
-            return im ? im.data : null;
+            return im ? (safeImgUrl(im.data) || null) : null;
         },
 
         /** [id, name] of the project's pictures for a select */
@@ -473,6 +487,65 @@
             if (!area) return { x: e.x, y: e.y, area: null };
             const off = this.scrollOffset(area.id);
             return { x: e.x - off.x, y: e.y - off.y, area, off };
+        },
+        fitTextFrame(e) {
+            if (!e || e.type !== 'text') return;
+            const scale = Math.max(0.25, M.num(e.scale, 1));
+            const big = e.font === 'big';
+            const px = (big ? GS.BigFont.cssSize : 8) * scale;
+            const resolved = String(this.resolvePreviewVars(e.text) || '');
+            const lines = resolved.split(/\r?\n/);
+            const ctx = (this._textMeasureCtx || (this._textMeasureCtx = document.createElement('canvas').getContext('2d')));
+            const baseFont = big ? '"KzTen", "KzPixel", monospace' : '"KzPixel", monospace';
+            const thaiFont = '"Leelawadee UI", Tahoma, "Noto Sans Thai", sans-serif';
+            let maxW = 0;
+            if (ctx) {
+                let bold = false, italic = false;
+                for (const line of lines) {
+                    let lineW = 0, run = '', runKey = '';
+                    const flush = () => {
+                        if (!run) return;
+                        const [b, it, th] = runKey.split('|');
+                        ctx.font = `${it === '1' ? 'italic ' : ''}${b === '1' ? 'bold ' : ''}${px}px ${th === '1' ? thaiFont : baseFont}`;
+                        lineW += ctx.measureText(big && th !== '1' ? run.toUpperCase() : run).width;
+                        run = '';
+                    };
+                    for (let i = 0; i < line.length; i++) {
+                        const ch = line[i];
+                        if ((ch === '&' || ch === '§') && i + 1 < line.length) {
+                            const c = line[i + 1].toLowerCase();
+                            if (c === '#' && /^[0-9a-f]{6}$/i.test(line.substr(i + 2, 6))) { i += 7; continue; }
+                            if (MC_COLORS[c]) { bold = italic = false; i++; continue; }
+                            if (c === 'l') { bold = true; i++; continue; }
+                            if (c === 'o') { italic = true; i++; continue; }
+                            if (c === 'n' || c === 'm' || c === 'k') { i++; continue; }
+                            if (c === 'r') { bold = italic = false; i++; continue; }
+                        }
+                        const th = /[\u0E00-\u0E7F]/.test(ch) ? '1' : '0';
+                        const k = `${bold ? '1' : '0'}|${italic ? '1' : '0'}|${th}`;
+                        if (k !== runKey) { flush(); runKey = k; }
+                        run += ch;
+                    }
+                    flush();
+                    if (lineW > maxW) maxW = lineW;
+                }
+            }
+            const padX = Math.max(4, Math.ceil(2 * scale)) + (e.shadow ? 1 : 0);
+            const needW = maxW > 0 ? Math.ceil(maxW + padX) : e.w;
+            const needH = Math.ceil((lines.length * 8 + Math.max(0, lines.length - 1) * 2) * scale + Math.max(2, Math.ceil(2 * scale)));
+            const newW = Math.max(e.w, needW);
+            const newH = Math.max(e.h, needH);
+            if (newW > e.w) {
+                const dw = newW - e.w;
+                if (e.align === 'right') e.x -= dw;
+                else if (e.align !== 'left') e.x = Math.round(e.x - dw / 2);
+                e.w = newW;
+            }
+            if (newH > e.h) {
+                const dh = newH - e.h;
+                e.y = Math.round(e.y - dh / 2);
+                e.h = newH;
+            }
         },
         fitRouletteFrame(e) {
             if (!e || e.type !== 'roulette') return;
@@ -548,7 +621,9 @@
             const makeCardDom = (rw) => {
                 const card = document.createElement('div');
                 card.className = 'gs-roulette-card';
-                card.innerHTML = `<i style="background:${esc(rw.color || '#3b82f6')}"></i>`;
+                const stripe = document.createElement('i');
+                stripe.style.background = safeColor(rw.color, '#3b82f6');
+                card.appendChild(stripe);
                 const u = GS.Items && GS.Items.url(rw.item);
                 if (u) {
                     const im = document.createElement('img');
@@ -563,7 +638,13 @@
             const makeMysteryCardDom = () => {
                 const card = document.createElement('div');
                 card.className = 'gs-roulette-card mystery';
-                card.innerHTML = `<i style="background:${esc(e.borderColor || '#e5a43a')}"></i><div class="gs-roulette-q">?</div>`;
+                const stripe = document.createElement('i');
+                stripe.style.background = safeColor(e.borderColor, '#e5a43a');
+                card.appendChild(stripe);
+                const q = document.createElement('div');
+                q.className = 'gs-roulette-q';
+                q.textContent = '?';
+                card.appendChild(q);
                 return card;
             };
 
@@ -907,7 +988,7 @@
             screen.classList.toggle('fullscreen', !mouseJava && !!m.fullscreen);
             if (!mouseJava && m.fullscreen) {
                 const a = M.clamp(M.num(m.backdropAlpha, 0.6), 0, 1);
-                const [r, g, b] = (m.backdrop || '#000000').replace('#', '').match(/../g).map(x => parseInt(x, 16));
+                const [r, g, b] = parseHexRgb(m.backdrop, '#000000');
                 screen.style.setProperty('--backdrop', `rgba(${r},${g},${b},${a})`);
             }
             const wrap = $('#gs-elements');
@@ -1605,6 +1686,7 @@
 
         field(label, key, value, opts) {
             opts = opts || {};
+            label = esc(label);
             const type = opts.type || 'text';
             const id = 'gsf-' + key.replace(/[^a-z0-9]/gi, '_');
             key = esc(key);   // some keys hold an element id from the project file
@@ -1636,13 +1718,14 @@
             const url = this.imageUrl(imageId);
             const im = imageId && this.project.images[imageId];
             const tag = opts.tag ? `<span class="gs-tag">${esc(opts.tag)}</span>` : '';
-            return `<div class="gs-field wide"><label>${label}${tag}</label>
+            const safeKey = esc(key);
+            return `<div class="gs-field wide"><label>${esc(label)}${tag}</label>
                 <div class="gs-imgpick">
-                  <div class="gs-imgthumb" style="${url ? `background-image:url('${url}')` : ''}">${url ? '' : 'none'}</div>
-                  <div class="gs-imgmeta">${im ? `${esc(im.name)}<br><em>${im.w} × ${im.h}</em>` : '<em>No picture</em>'}</div>
-                  <button class="ghost-btn" data-pick="${key}">Choose…</button>
-                  ${/^(image|hoverImage|offImage|offHoverImage)$/.test(key) && this.element() && this.element().type === 'button' && GS.Presets ? `<button class="ghost-btn" data-gen-pick="${key}" data-gen-tab="presets" title="Ready-made look, shape or icon for this picture">Preset…</button>` : ''}
-                  ${url ? `<button class="icon-btn small danger" data-clear="${key}" title="Remove"><svg><use href="#g-close"/></svg></button>` : ''}
+                  <div class="gs-imgthumb" style="${url ? `background-image:url('${esc(url)}')` : ''}">${url ? '' : 'none'}</div>
+                  <div class="gs-imgmeta">${im ? `${esc(im.name)}<br><em>${M.int(im.w, 0)} × ${M.int(im.h, 0)}</em>` : '<em>No picture</em>'}</div>
+                  <button class="ghost-btn" data-pick="${safeKey}">Choose…</button>
+                  ${/^(image|hoverImage|offImage|offHoverImage)$/.test(key) && this.element() && this.element().type === 'button' && GS.Presets ? `<button class="ghost-btn" data-gen-pick="${safeKey}" data-gen-tab="presets" title="Ready-made look, shape or icon for this picture">Preset…</button>` : ''}
+                  ${url ? `<button class="icon-btn small danger" data-clear="${safeKey}" title="Remove"><svg><use href="#g-close"/></svg></button>` : ''}
                 </div></div>`;
         },
 
@@ -1792,13 +1875,13 @@
             const pct = v => (v >= 10 ? v.toFixed(0) : v >= 1 ? v.toFixed(1) : v.toFixed(2)) + '%';
             let h = `<div class="gs-section"><div class="gs-sec-head gs-head-row"><span>Rewards Pool (${rws.length})</span>
                 <button class="ghost-btn small" data-action="add-reward"><svg><use href="#g-plus"/></svg><span>Add</span></button></div>`;
-            h += `<div class="gs-rw-bar" title="Share of each reward">${rws.map((rw, i) => `<i style="flex:${shares[i].toFixed(3)};background:${esc(rw.color || '#3b82f6')}" title="${esc(rw.name || 'Reward')}: ${pct(shares[i])}"></i>`).join('')}</div>`;
+            h += `<div class="gs-rw-bar" title="Share of each reward">${rws.map((rw, i) => `<i style="flex:${shares[i].toFixed(3)};background:${safeColor(rw.color, '#3b82f6')}" title="${esc(rw.name || 'Reward')}: ${pct(shares[i])}"></i>`).join('')}</div>`;
             h += `<div class="gs-rw-sum"><span>Total weight ${+total.toFixed(2)}</span>${Math.abs(total - 100) > 0.05 ? '<button class="ghost-btn small" data-action="reward-normalize" title="Scale the weights so they add up to 100 (the chances stay the same)">Make total 100</button>' : ''}</div>`;
             h += `<div class="gs-rw-list">`;
             rws.forEach((rw, idx) => {
                 const isOpen = idx === open;
-                const icon = GS.Items && GS.Items.url ? GS.Items.url(rw.item) : null;
-                h += `<div class="gs-rw${isOpen ? ' open' : ''}" style="--rw:${esc(rw.color || '#3b82f6')}">
+                const icon = safeImgUrl(GS.Items && GS.Items.url ? GS.Items.url(rw.item) : null);
+                h += `<div class="gs-rw${isOpen ? ' open' : ''}" style="--rw:${safeColor(rw.color, '#3b82f6')}">
                     <div class="gs-rw-head" data-reward-toggle="${idx}" title="${isOpen ? 'Collapse' : 'Edit this reward'}">
                       <span class="gs-rw-icon">${icon ? `<img src="${esc(icon)}" alt="">` : ''}</span>
                       <span class="gs-rw-name">${esc(rw.name || 'Reward')}</span>
@@ -1885,7 +1968,7 @@
             const bigMap = e.mapMode === 'world', rowsMap = GS.WorldMap.on(this.project, this.menu(), e);
             const cells = bigMap ? (rowsMap ? GS.WorldMap.grid(e, true).rows / 2 : M.clamp(M.int(e.mapJavaTiles, 1), 1, 4) * 64) : 48, per = cells / Math.max(1, Math.min(e.w, e.h));
             const circle = e.mapShape === 'circle';
-            const hex = (h, a) => { const c = String(h || '#000000').replace('#', ''); const v = (i) => parseInt(c.substr(i, 2), 16) || 0; return `rgba(${v(0)},${v(2)},${v(4)},${a})`; };
+            const hex = (h, a) => { const [r, g, b] = parseHexRgb(h, '#000000'); return `rgba(${r},${g},${b},${a})`; };
             const inner = document.createElement('div');
             inner.style.cssText = `position:absolute;inset:0;overflow:hidden;border-radius:${circle ? '50%' : '0'};background:${hex(e.mapBgColor, e.mapBgAlpha == null ? 0.45 : e.mapBgAlpha)};`;
             const img = document.createElement('img');
@@ -1901,11 +1984,13 @@
                 arrow.innerHTML = '<path d="M16 3 L26 28 L16 22 L6 28 Z" fill="#fff" stroke="#1e1e1e" stroke-width="2" stroke-linejoin="round"/>';
                 inner.appendChild(arrow);
             }
+            const borderCol = safeColor(e.mapBorderColor, '#d9d9d9');
+            const bgCol = safeColor(e.mapBgColor, '#000000');
             if (circle) {
                 // as in game (gs_export bedrockMap): map inside 88.7% of the box, a ring covers 88.7%..103%
                 inner.style.inset = '5.65%';
-                inner.style.boxShadow = `0 0 0 ${(0.0722 * e.w).toFixed(2)}px ${e.mapBorder !== false ? (e.mapBorderColor || '#d9d9d9') : (e.mapBgColor || '#000000')}`;
-            } else if (e.mapBorder !== false) inner.style.boxShadow = `0 0 0 2px ${e.mapBorderColor || '#d9d9d9'}`;
+                inner.style.boxShadow = `0 0 0 ${(0.0722 * e.w).toFixed(2)}px ${e.mapBorder !== false ? borderCol : bgCol}`;
+            } else if (e.mapBorder !== false) inner.style.boxShadow = `0 0 0 2px ${borderCol}`;
             if (bigMap && !rowsMap) {
                 // as exported: map box, then a 2 px gap and the 7 px position bars (5 each) under and right of it
                 inner.style.inset = '0 9px 9px 0';
@@ -1913,9 +1998,13 @@
                 const bars = document.createElement('div');
                 bars.style.cssText = 'position:absolute;inset:0;pointer-events:none;';
                 for (let j = 0; j < 5; j++) {
-                    const on = j === 2 ? (e.mapBorderColor || '#d9d9d9') : 'rgba(38,46,61,0.9)';
-                    bars.insertAdjacentHTML('beforeend', `<span style="position:absolute;bottom:0;height:7px;left:calc((100% - 9px) * ${j / 5} + 1px);width:calc((100% - 9px) / 5 - 2px);background:${on}"></span>`
-                        + `<span style="position:absolute;right:0;width:7px;top:calc((100% - 9px) * ${j / 5} + 1px);height:calc((100% - 9px) / 5 - 2px);background:${on}"></span>`);
+                    const on = j === 2 ? borderCol : 'rgba(38,46,61,0.9)';
+                    const hb = document.createElement('span');
+                    hb.style.cssText = `position:absolute;bottom:0;height:7px;left:calc((100% - 9px) * ${j / 5} + 1px);width:calc((100% - 9px) / 5 - 2px);background:${on}`;
+                    const vb = document.createElement('span');
+                    vb.style.cssText = `position:absolute;right:0;width:7px;top:calc((100% - 9px) * ${j / 5} + 1px);height:calc((100% - 9px) / 5 - 2px);background:${on}`;
+                    bars.appendChild(hb);
+                    bars.appendChild(vb);
                 }
                 d.appendChild(bars);
             }
@@ -1936,7 +2025,7 @@
             const offWhy = isMouse ? GS.Mouse.elementOff(e, m) : '';
             const hasAct = e.type === 'button' || e.type === 'input' || e.type === 'control';
             const tab = (!['general', 'actions', 'effects'].includes(this.propTab) || (this.propTab === 'actions' && !hasAct)) ? 'general' : this.propTab;
-            let h = `<div class="gs-prop-title"><svg><use href="${{ image: '#g-image', button: '#g-button', text: '#g-text', player_head: '#g-head', player_model: '#g-model', item: '#g-item', custom_model: '#g-cmodel', input: '#g-input', roulette: '#g-roulette', scroll_area: '#g-scroll', map: '#g-map', chart: '#g-chart', tiles: '#g-piece' }[e.type]}"/></svg>${{ image: 'Image', button: 'Button', text: 'Text', player_head: 'Player Head', player_model: 'Player Model', item: 'Item', custom_model: '3D Model', input: 'Input Box', roulette: 'Crate Roulette', scroll_area: 'Scroll / Map Area', map: 'Map', chart: 'Chart', tiles: 'Add-on piece' }[e.type]}</div>`;
+            let h = `<div class="gs-prop-title"><svg><use href="${{ image: '#g-image', button: '#g-button', text: '#g-text', player_head: '#g-head', player_model: '#g-model', item: '#g-item', custom_model: '#g-cmodel', input: '#g-input', control: '#g-sliders', roulette: '#g-roulette', scroll_area: '#g-scroll', map: '#g-map', chart: '#g-chart', tiles: '#g-piece' }[e.type] || '#g-sliders'}"/></svg>${{ image: 'Image', button: 'Button', text: 'Text', player_head: 'Player Head', player_model: 'Player Model', item: 'Item', custom_model: '3D Model', input: 'Input Box', control: 'Inline Control', roulette: 'Crate Roulette', scroll_area: 'Scroll / Map Area', map: 'Map', chart: 'Chart', tiles: 'Add-on piece' }[e.type] || esc(e.type)}</div>`;
             if (this.isPanel(e)) h = '<div class="gs-prop-title"><svg><use href="#g-panel"/></svg>Panel</div>';
             if (offWhy) h += `<div class="gs-mouse-warn"><b>Not shown in Real mouse (Java)</b><span>${esc(offWhy)} It stays on Bedrock.</span></div>`;
             h += `<div class="gs-prop-tabs">
@@ -2209,7 +2298,7 @@
             const list = [e.image].concat(e.frames || []).filter(Boolean);
             const thumbs = list.map((id, i) => {
                 const url = this.imageUrl(id);
-                return `<div class="gs-frame" title="Frame ${i + 1}" style="${url ? `background-image:url('${url}')` : ''}">
+                return `<div class="gs-frame" title="Frame ${i + 1}" style="${url ? `background-image:url('${esc(url)}')` : ''}">
                     <span>${i + 1}</span>${i > 0 ? `<button class="gs-frame-del" data-frame-del="${i - 1}" title="Remove this frame">×</button>` : ''}</div>`;
             }).join('');
             return `<div class="gs-section"><div class="gs-sec-head">Animated picture${isMouse ? '<span class="gs-tag">Bedrock only</span>' : ''}</div>
@@ -2683,6 +2772,7 @@
             else if (key === 'boxBg' || key === 'boxBorder' || key === 'hoverBorder') { e[key] = String(val || '').trim(); }
             else if (key === 'actions' || key === 'onActions' || key === 'offActions' || key === 'hoverActions' || key === 'unhoverActions') e[key] = String(val).split('\n').map(s => s.trim()).filter(Boolean);
             else e[key] = val;
+            if (e.type === 'text' && (key === 'scale' || key === 'font' || key === 'text')) this.fitTextFrame(e);
             this.changed();
         },
 
@@ -3158,7 +3248,8 @@
         statePicturesHtml(e) {
             const rows = GS.Controls.valuesOf(e).map(v => {
                 const im = this.project.images[(e.stateImages || {})[v]];
-                return `<div class="gs-sprite-row"><span class="gs-sprite-pic">${im ? `<img src="${esc(im.data)}" alt="">` : ''}</span><b>${esc(v)}</b>
+                const url = im ? safeImgUrl(im.data) : '';
+                return `<div class="gs-sprite-row"><span class="gs-sprite-pic">${url ? `<img src="${esc(url)}" alt="">` : ''}</span><b>${esc(v)}</b>
                     <button class="ghost-btn small" data-action="state-image" data-state-value="${esc(v)}">${im ? 'Change' : 'Choose'}...</button></div>`;
             }).join('');
             return `<div class="gs-sprite-list">${rows}</div>`;
@@ -3763,7 +3854,13 @@
             c.id = this.uniqueMenuId(cur.id + '_copy');
             c.title = cur.title + ' (copy)';
             c.command = '';
-            c.elements.forEach(e => { e.id = M.uid(e.type[0]); });
+            const ids = new Map();
+            c.elements.forEach(e => {
+                const old = e.id;
+                e.id = M.uid(e.type[0]);
+                ids.set(old, e.id);
+            });
+            this.relink(c.elements, ids, c);
             this.checkpoint();
             this.project.menus.splice(this.menuIndex + 1, 0, c);
             this.menuIndex++;
@@ -4844,8 +4941,8 @@
                     open[2].split('&').forEach(pair => {
                         const eq = pair.indexOf('=');
                         if (eq > 0) {
-                            const k = decodeURIComponent(pair.slice(0, eq).trim());
-                            const v = decodeURIComponent(pair.slice(eq + 1).trim());
+                            const k = safeDecode(pair.slice(0, eq).trim());
+                            const v = safeDecode(pair.slice(eq + 1).trim());
                             this.previewVars[k] = this.resolvePreviewVars(v);
                         }
                     });
@@ -4913,7 +5010,7 @@
             wrap.style.opacity = String(open.alpha / 100);
             if (m.fullscreen) {
                 const a = M.clamp(M.num(m.backdropAlpha, 0.6), 0, 1) * open.alpha / 100;
-                const [r, g, b] = (m.backdrop || '#000000').replace('#', '').match(/../g).map(x => parseInt(x, 16));
+                const [r, g, b] = parseHexRgb(m.backdrop, '#000000');
                 $('#gs-screen').style.setProperty('--backdrop', `rgba(${r},${g},${b},${a})`);
             }
             m.elements.forEach(e => {
@@ -5405,18 +5502,22 @@
                             const d = edgePath(a, b);
                             const fade = focusing ? (touches ? ' focus' : ' dim') : '';
                             html += `<path class="gs-fedge${isPage ? ' page' : ''}${hot ? ' active' : ''}${fade}${isSel ? ' selected' : ''}" d="${d}" marker-end="url(#${isSel ? 'gsf-arr-sel' : isPage ? 'gsf-arr-p' : 'gsf-arr'})"/>`;
-                            html += `<path class="gs-fedge-hit" d="${d}" data-edge="${key}"><title>Click to select · Delete to remove this link</title></path>`;
+                            html += `<path class="gs-fedge-hit" d="${d}" data-edge="${esc(key)}"><title>Click to select · Delete to remove this link</title></path>`;
                             if (isSel) selFound = true;
                         });
                         if (temp) html += `<path class="gs-fedge temp" d="${edgePath(temp.a, temp.b)}"/>`;
                         svg.innerHTML = html;
                         $$('.gs-fnode', nodesEl).forEach(n => n.classList.toggle('faded', focusing && !related.has(Number(n.dataset.idx))));
                         if (selFound && !temp) {
-                            const probe = svg.querySelector(`.gs-fedge-hit[data-edge="${selectedEdge}"]`);
-                            const mid = probe.getPointAtLength(probe.getTotalLength() / 2);
-                            delBtn.style.left = `${mid.x}px`;
-                            delBtn.style.top = `${mid.y}px`;
-                            delBtn.hidden = false;
+                            const probe = svg.querySelector(`.gs-fedge-hit[data-edge="${CSS.escape(selectedEdge)}"]`);
+                            if (probe) {
+                                const mid = probe.getPointAtLength(probe.getTotalLength() / 2);
+                                delBtn.style.left = `${mid.x}px`;
+                                delBtn.style.top = `${mid.y}px`;
+                                delBtn.hidden = false;
+                            } else {
+                                delBtn.hidden = true;
+                            }
                         } else {
                             delBtn.hidden = true;
                             if (!selFound) selectedEdge = null;

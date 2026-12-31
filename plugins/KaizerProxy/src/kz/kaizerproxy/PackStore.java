@@ -3,12 +3,14 @@ package kz.kaizerproxy;
 import org.slf4j.Logger;
 
 import java.io.IOException;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
 import java.util.HexFormat;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Stream;
 
@@ -31,6 +33,8 @@ final class PackStore {
         int expectedSize = -1;
         int receivedBytes = 0;
         boolean endReceived = false;
+        /** Disjoint half-open byte intervals [start, end) received so far */
+        final TreeMap<Integer, Integer> ranges = new TreeMap<>();
         final Map<Integer, byte[]> earlyChunks = new java.util.HashMap<>();
     }
 
@@ -69,6 +73,7 @@ final class PackStore {
             in.expectedSize = size;
             in.sha1 = sha1;
             in.receivedBytes = 0;
+            in.ranges.clear();
             if (!in.earlyChunks.isEmpty()) {
                 for (Map.Entry<Integer, byte[]> e : in.earlyChunks.entrySet()) {
                     applyChunk(in, e.getKey(), e.getValue());
@@ -97,9 +102,28 @@ final class PackStore {
     }
 
     private static void applyChunk(Incoming in, int off, byte[] bytes) {
-        if (off < 0 || off + bytes.length > in.bytes.length) return;
+        if (bytes == null || bytes.length == 0) return;
+        if (off < 0 || off > in.bytes.length || bytes.length > in.bytes.length - off) return;
         System.arraycopy(bytes, 0, in.bytes, off, bytes.length);
-        in.receivedBytes += bytes.length;
+
+        int start = off;
+        int end = off + bytes.length;
+        Map.Entry<Integer, Integer> prev = in.ranges.floorEntry(start);
+        if (prev != null && prev.getValue() >= start) {
+            start = prev.getKey();
+            if (prev.getValue() > end) end = prev.getValue();
+            in.receivedBytes -= (prev.getValue() - prev.getKey());
+            in.ranges.remove(prev.getKey());
+        }
+        while (true) {
+            Map.Entry<Integer, Integer> next = in.ranges.ceilingEntry(start);
+            if (next == null || next.getKey() > end) break;
+            if (next.getValue() > end) end = next.getValue();
+            in.receivedBytes -= (next.getValue() - next.getKey());
+            in.ranges.remove(next.getKey());
+        }
+        in.ranges.put(start, end);
+        in.receivedBytes += (end - start);
     }
 
     /** @return true when the pack arrived whole and was saved */
@@ -135,7 +159,7 @@ final class PackStore {
                 Path file = packsDir.resolve(rawPack);
                 Path tmp = packsDir.resolve(rawPack + ".tmp");
                 Files.write(tmp, in.bytes);
-                Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+                moveAtomic(tmp, file);
                 logger.info("Saved Geyser resource pack \"{}\" ({} B) -> {} (restart proxy to activate)", rawPack, in.bytes.length, file);
                 return true;
             }
@@ -150,7 +174,7 @@ final class PackStore {
                 Path file = mapDir.resolve(rawFile);
                 Path tmp = mapDir.resolve(rawFile + ".tmp");
                 Files.write(tmp, in.bytes);
-                Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+                moveAtomic(tmp, file);
                 logger.info("Saved Geyser custom mapping \"{}\" ({} B) -> {}", rawFile, in.bytes.length, file);
                 return true;
             }
@@ -158,12 +182,20 @@ final class PackStore {
             Path file = dir.resolve(fileName(name));
             Path tmp = dir.resolve(fileName(name) + ".tmp");
             Files.write(tmp, in.bytes);
-            Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            moveAtomic(tmp, file);
             saved.put(nameOf(file), file);   // the same key loadSaved() uses after a restart
             return true;
         } catch (Exception e) {
             logger.warn("Could not save Bedrock pack \"{}\": {}", name, e.toString());
             return false;
+        }
+    }
+
+    private static void moveAtomic(Path tmp, Path dest) throws IOException {
+        try {
+            Files.move(tmp, dest, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+        } catch (AtomicMoveNotSupportedException e) {
+            Files.move(tmp, dest, StandardCopyOption.REPLACE_EXISTING);
         }
     }
 

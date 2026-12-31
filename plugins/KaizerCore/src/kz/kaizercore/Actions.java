@@ -156,7 +156,12 @@ public final class Actions {
                 case "points" -> {
                     int pc = arg.indexOf(':');
                     String mode = pc < 0 ? "take" : arg.substring(0, pc).trim().toLowerCase(java.util.Locale.ROOT);
-                    int amt = (int) Math.max(0, Math.round(parseAmt(plugin.resolveText(p, pc < 0 ? arg : arg.substring(pc + 1)), 0)));
+                    double parsed = parseAmt(plugin.resolveText(p, pc < 0 ? arg : arg.substring(pc + 1)), Double.NaN);
+                    if (!Double.isFinite(parsed) || parsed < 0 || parsed > Integer.MAX_VALUE) {
+                        econFail(p, "&cInvalid points amount.");
+                        return After.STAY;
+                    }
+                    int amt = (int) Math.round(parsed);
                     boolean ok = "give".equals(mode) ? CurrencyHook.givePoints(p, amt) : CurrencyHook.takePoints(p, amt);
                     if (!ok) {
                         econFail(p, CurrencyHook.hasPlayerPoints() ? "&cNot enough Points!" : "&cPlayerPoints plugin is not installed.");
@@ -171,7 +176,11 @@ public final class Actions {
                     }
                     String cid = plugin.resolveText(p, cp[0]).trim();
                     String mode = cp[1].trim().toLowerCase(java.util.Locale.ROOT);
-                    double amt = Math.max(0, parseAmt(plugin.resolveText(p, cp[2]), 0));
+                    double amt = parseAmt(plugin.resolveText(p, cp[2]), Double.NaN);
+                    if (!Double.isFinite(amt) || amt < 0) {
+                        econFail(p, "&cInvalid currency amount.");
+                        return After.STAY;
+                    }
                     boolean ok = "give".equals(mode) ? CurrencyHook.giveCurrency(p, cid, amt) : CurrencyHook.takeCurrency(p, cid, amt);
                     if (!ok) {
                         econFail(p, CurrencyHook.hasCoinsEngine() ? ("&cNot enough " + cid + "!") : "&cCoinsEngine plugin is not installed.");
@@ -182,9 +191,11 @@ public final class Actions {
                     int eq = arg.indexOf('=');
                     if (eq > 0) {
                         String k = arg.substring(0, eq).trim();
-                        String v = plugin.resolveText(p, arg.substring(eq + 1).trim());
+                        String expr = arg.substring(eq + 1).trim();
+                        boolean tainted = plugin.referencesPlayerTypedVar(p.getUniqueId(), expr);
+                        String v = plugin.resolveText(p, expr);
                         String kept = clampToInput(menu, k, v);
-                        plugin.setSessionVar(p.getUniqueId(), k, kept);
+                        plugin.setSessionVar(p.getUniqueId(), k, kept, tainted);
                         plugin.rememberIfControl(p, menu, k, kept);
                     }
                 }
@@ -326,7 +337,7 @@ public final class Actions {
                     }
                 }
                 case "player", "cmd", "command" -> {
-                    String cmd = stripSlash(plugin.resolveText(p, arg));
+                    String cmd = stripSlash(stripControlChars(plugin.resolveText(p, arg)));
                     if (!cmd.isEmpty()) {
                         // on Bedrock too: a command that opens another menu must come after this one is closed
                         if (willClose) deferredPlayerCmds.add(cmd);
@@ -334,7 +345,11 @@ public final class Actions {
                     }
                 }
                 case "console" -> {
-                    String cmd = stripSlash(plugin.resolveText(p, arg));
+                    String cmd = plugin.resolveConsoleCommand(p, arg);
+                    if (cmd == null) {
+                        econFail(p, "&cInvalid input for command.");
+                        return After.STAY;
+                    }
                     if (!cmd.isEmpty()) {
                         if (!bedrock && willClose) deferredConsoleCmds.add(cmd);
                         else Sched.global(plugin, () -> runConsoleCommand(plugin, p, menu, cmd));
@@ -354,7 +369,7 @@ public final class Actions {
                         else if (res == kz.kaizercore.api.addon.ActionResult.SWITCHED) after = After.OPENED_OTHER;
                     } else if (!a.isEmpty()) {
                         // A line without a known prefix is treated as a player command
-                        String cmd = stripSlash(plugin.resolveText(p, a));
+                        String cmd = stripSlash(stripControlChars(plugin.resolveText(p, a)));
                         if (!cmd.isEmpty()) {
                             if (!bedrock && willClose) deferredPlayerCmds.add(cmd);
                             else runPlayerCommand(plugin, p, menu, cmd);
@@ -419,7 +434,10 @@ public final class Actions {
             if (eq <= 0) continue;
             String k = decodeUrl(pair.substring(0, eq).trim());
             String v = decodeUrl(pair.substring(eq + 1).trim());
-            if (!k.isEmpty()) plugin.setSessionVar(p.getUniqueId(), k, plugin.resolveText(p, v));
+            if (!k.isEmpty()) {
+                boolean tainted = plugin.referencesPlayerTypedVar(p.getUniqueId(), v);
+                plugin.setSessionVar(p.getUniqueId(), k, plugin.resolveText(p, v), tainted);
+            }
         }
     }
 
@@ -440,6 +458,7 @@ public final class Actions {
         if (in == null || "text".equals(in.inputType)) return value;
         try {
             double v = Double.parseDouble(value.trim().replace(",", ""));
+            if (!Double.isFinite(v)) return KaizerCorePlugin.formatNumber(in.inputMin);
             return KaizerCorePlugin.formatNumber(Math.max(in.inputMin, Math.min(in.inputMax, v)));
         } catch (NumberFormatException e) {
             return value;
@@ -455,7 +474,9 @@ public final class Actions {
         try {
             double cur = Double.parseDouble(curS.replace(",", ""));
             double val = Double.parseDouble(rhs.replace(",", ""));
+            if (!Double.isFinite(cur) || !Double.isFinite(val)) return;
             double next = addMode ? (cur + val) : (cur * val);
+            if (!Double.isFinite(next)) return;
             plugin.setSessionVar(p.getUniqueId(), k, clampToInput(menu, k, KaizerCorePlugin.formatNumber(next)));
         } catch (NumberFormatException ignored) {}
     }
@@ -490,8 +511,12 @@ public final class Actions {
 
     private static double parseAmt(String s, double def) {
         if (s == null || s.isBlank()) return def;
-        try { return Double.parseDouble(s.trim().replace(",", "")); }
-        catch (NumberFormatException e) { return def; }
+        try {
+            double v = Double.parseDouble(s.trim().replace(",", ""));
+            return Double.isFinite(v) ? v : def;
+        } catch (NumberFormatException e) {
+            return def;
+        }
     }
 
     private static String prettyItemName(KaizerCorePlugin plugin, Player p, org.bukkit.inventory.ItemStack stack, String itemId) {
@@ -520,9 +545,11 @@ public final class Actions {
 
     private static boolean execPay(KaizerCorePlugin plugin, Player p, String arg) {
         if (!VaultHook.available()) return econFail(p, "&cVault + an economy plugin is required.");
-        double amt = Math.max(0, parseAmt(plugin.resolveText(p, arg), 0));
-        if (amt <= 0) return true;
-        if (VaultHook.balance(p) < amt) return econFail(p, "&cNot enough money! Need &e" + VaultHook.format(amt) + "&c.");
+        double amt = parseAmt(plugin.resolveText(p, arg), Double.NaN);
+        if (!Double.isFinite(amt) || amt < 0) return econFail(p, "&cInvalid amount.");
+        if (amt == 0) return true;
+        double bal = VaultHook.balance(p);
+        if (!Double.isFinite(bal) || bal < amt) return econFail(p, "&cNot enough money! Need &e" + VaultHook.format(amt) + "&c.");
         if (!VaultHook.withdraw(p, amt)) return econFail(p, "&cCould not withdraw &e" + VaultHook.format(amt) + "&c.");
         return true;
     }
@@ -531,15 +558,19 @@ public final class Actions {
         if (!VaultHook.available()) return econFail(p, "&cVault + an economy plugin is required.");
         String[] parts = splitItemQtyPrice(plugin, p, arg);
         if (parts == null) return econFail(p, "&cInvalid buy syntax (expected buy:<item>:<qty>:<price>).");
-        // never round a bad amount into a free item / free money: -1 used to become 1 item for $0
-        int qty = (int) Math.round(parseAmt(parts[1], 1));
-        double price = parseAmt(parts[2], -1);   // "{price}" that was never filled in is refused, not free
+        // never round a bad amount into a free item / free money: -1 or NaN is refused, never free
+        double qtyRaw = parseAmt(parts[1], Double.NaN);
+        double price = parseAmt(parts[2], Double.NaN);
+        if (!Double.isFinite(qtyRaw) || qtyRaw < 1 || qtyRaw > Integer.MAX_VALUE) return econFail(p, "&cChoose an amount of at least 1.");
+        int qty = (int) Math.round(qtyRaw);
         if (qty < 1) return econFail(p, "&cChoose an amount of at least 1.");
-        if (price < 0) return econFail(p, "&cInvalid price.");
+        if (!Double.isFinite(price) || price < 0) return econFail(p, "&cInvalid price.");
+        if (parts[0].indexOf('{') >= 0 || parts[0].indexOf('%') >= 0) return econFail(p, "&cUnknown item.");
         org.bukkit.inventory.ItemStack stack = Items.resolve(plugin, p, parts[0], false);
         if (stack == null) return econFail(p, "&cUnknown item: &f" + parts[0]);
         if (price > 0) {
-            if (VaultHook.balance(p) < price) return econFail(p, "&cNot enough money! Need &e" + VaultHook.format(price) + "&c.");
+            double bal = VaultHook.balance(p);
+            if (!Double.isFinite(bal) || bal < price) return econFail(p, "&cNot enough money! Need &e" + VaultHook.format(price) + "&c.");
             if (!VaultHook.withdraw(p, price)) return econFail(p, "&cCould not withdraw &e" + VaultHook.format(price) + "&c.");
         }
         Items.give(p, stack, qty);
@@ -554,11 +585,14 @@ public final class Actions {
         if (parts == null) return econFail(p, "&cInvalid sell syntax (expected sell:<item>:<qty>:<price>).");
         // sell:<item>:all:<price of one> sells every one the player carries
         boolean all = "all".equalsIgnoreCase(parts[1].trim());
-        // never round a bad amount into a free item / free money: -1 used to become 1 item for $0
-        int qty = all ? 1 : (int) Math.round(parseAmt(parts[1], 1));
-        double price = parseAmt(parts[2], -1);   // "{price}" that was never filled in is refused, not free
+        // never round a bad amount into a free item / free money: -1 or NaN is refused, never free
+        double qtyRaw = all ? 1 : parseAmt(parts[1], Double.NaN);
+        double price = parseAmt(parts[2], Double.NaN);
+        if (!Double.isFinite(qtyRaw) || qtyRaw < 1 || qtyRaw > Integer.MAX_VALUE) return econFail(p, "&cChoose an amount of at least 1.");
+        int qty = all ? 1 : (int) Math.round(qtyRaw);
         if (qty < 1) return econFail(p, "&cChoose an amount of at least 1.");
-        if (price < 0) return econFail(p, "&cInvalid price.");
+        if (!Double.isFinite(price) || price < 0) return econFail(p, "&cInvalid price.");
+        if (parts[0].indexOf('{') >= 0 || parts[0].indexOf('%') >= 0) return econFail(p, "&cUnknown item.");
         org.bukkit.inventory.ItemStack stack = Items.resolve(plugin, p, parts[0], false);
         if (stack == null) return econFail(p, "&cUnknown item: &f" + parts[0]);
         int have = Items.count(p, stack);
@@ -566,6 +600,7 @@ public final class Actions {
             if (have < 1) return econFail(p, "&eYou have none of these.");
             qty = have;
             price *= have;
+            if (!Double.isFinite(price) || price < 0) return econFail(p, "&cInvalid price.");
         }
         if (have < qty) return econFail(p, "&cNeed &e" + qty + "x &c(you have &f" + have + "&c).");
         if (!Items.remove(p, stack, qty)) return econFail(p, "&cCould not remove items from inventory.");
@@ -584,9 +619,12 @@ public final class Actions {
         if (hand == null || hand.getType().isAir() || hand.getAmount() <= 0) {
             return econFail(p, "&cHold an item in your hand to sell!");
         }
-        double unitPrice = Math.max(0, parseAmt(plugin.resolveText(p, arg), 25));
+        String resolved = plugin.resolveText(p, arg);
+        double unitPrice = parseAmt(resolved, resolved == null || resolved.isBlank() ? 25 : Double.NaN);
+        if (!Double.isFinite(unitPrice) || unitPrice < 0) return econFail(p, "&cInvalid price.");
         int amt = hand.getAmount();
         double total = amt * unitPrice;
+        if (!Double.isFinite(total) || total < 0) return econFail(p, "&cInvalid price.");
         String name = hand.hasItemMeta() && hand.getItemMeta().hasDisplayName()
                 ? hand.getItemMeta().getDisplayName()
                 : hand.getType().name().toLowerCase(java.util.Locale.ROOT).replace('_', ' ');
@@ -609,9 +647,14 @@ public final class Actions {
             String[] parts = splitItemQtyPrice(plugin, p, rest);
             double unit = 25;
             if (parts != null) {
-                int q = Math.max(1, (int) Math.round(parseAmt(parts[1], 1)));
-                double pr = Math.max(0, parseAmt(parts[2], 25));
-                unit = pr > 0 ? pr / q : 25;
+                double qRaw = parseAmt(parts[1], Double.NaN);
+                double pr = parseAmt(parts[2], Double.NaN);
+                if (!Double.isFinite(qRaw) || qRaw < 1 || qRaw > Integer.MAX_VALUE || !Double.isFinite(pr) || pr < 0) {
+                    return econFail(p, "&cInvalid trade amount or price.");
+                }
+                int q = Math.max(1, (int) Math.round(qRaw));
+                unit = pr > 0 ? pr / q : 0;
+                if (!Double.isFinite(unit) || unit < 0) return econFail(p, "&cInvalid price.");
             }
             return execSellHand(plugin, p, Double.toString(unit));
         }
@@ -649,6 +692,12 @@ public final class Actions {
         return s.startsWith("/") ? s.substring(1) : s;
     }
 
+    private static String stripControlChars(String s) {
+        if (s == null || s.isEmpty()) return "";
+        if (s.indexOf('\r') < 0 && s.indexOf('\n') < 0 && s.indexOf('\0') < 0) return s;
+        return s.replace("\r", "").replace("\n", "").replace("\0", "");
+    }
+
     /** "id", "id;volume", "id;volume;pitch" */
     public static void playSound(Player p, String spec) {
         playSoundPitch(p, spec, 1f);
@@ -658,9 +707,20 @@ public final class Actions {
         if (spec == null || spec.isBlank()) return;
         String[] parts = spec.split(";");
         float vol = 1f, pitch = 1f;
-        try { if (parts.length > 1) vol = Float.parseFloat(parts[1].trim()); } catch (NumberFormatException ignored) {}
-        try { if (parts.length > 2) pitch = Float.parseFloat(parts[2].trim()); } catch (NumberFormatException ignored) {}
-        float finalPitch = Math.max(0.5f, Math.min(2.0f, pitch * pitchMul));
+        try {
+            if (parts.length > 1) {
+                float parsed = Float.parseFloat(parts[1].trim());
+                if (Float.isFinite(parsed) && parsed >= 0f) vol = parsed;
+            }
+        } catch (NumberFormatException ignored) {}
+        try {
+            if (parts.length > 2) {
+                float parsed = Float.parseFloat(parts[2].trim());
+                if (Float.isFinite(parsed)) pitch = parsed;
+            }
+        } catch (NumberFormatException ignored) {}
+        float safeMul = Float.isFinite(pitchMul) ? pitchMul : 1f;
+        float finalPitch = Math.max(0.5f, Math.min(2.0f, pitch * safeMul));
         p.playSound(p.getLocation(), parts[0].trim(), vol, finalPitch);
     }
 

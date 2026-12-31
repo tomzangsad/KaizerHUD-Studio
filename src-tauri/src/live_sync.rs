@@ -23,7 +23,7 @@ fn parse_base(url: &str) -> Result<(String, u16), String> {
     }
     let rest = u.strip_prefix("http://").unwrap_or(u);
     let host_port = rest.split('/').next().unwrap_or("");
-    if host_port.is_empty() {
+    if host_port.is_empty() || host_port.chars().any(|c| c.is_whitespace() || c.is_control()) {
         return Err("Enter the server address, e.g. 127.0.0.1:28420".into());
     }
     let port_of = |p: &str| p.parse::<u16>().map_err(|_| format!("Bad port \"{}\"", p));
@@ -39,11 +39,24 @@ fn parse_base(url: &str) -> Result<(String, u16), String> {
     }
 }
 
+fn validate_request_line(method: &str, path: &str) -> Result<(), String> {
+    if method.is_empty()
+        || !method.bytes().all(|b| b.is_ascii_alphabetic())
+        || method.chars().any(|c| c == '\r' || c == '\n' || c.is_whitespace() || c.is_control())
+    {
+        return Err("Invalid HTTP method".into());
+    }
+    if !path.starts_with("/api/")
+        || path.chars().any(|c| c == '\r' || c == '\n' || c.is_whitespace() || c.is_control())
+    {
+        return Err("Only valid /api/ requests are allowed".into());
+    }
+    Ok(())
+}
+
 fn request_blocking(url: &str, method: &str, path: &str, headers: &[(String, String)], body: &str) -> Result<LiveResponse, String> {
     let (host, port) = parse_base(url)?;
-    if !path.starts_with("/api/") {
-        return Err("Only /api/ requests are allowed".into());
-    }
+    validate_request_line(method, path)?;
     let addr = (host.as_str(), port)
         .to_socket_addrs()
         .map_err(|e| format!("Cannot find {}: {}", host, e))?
@@ -109,20 +122,30 @@ fn parse_response(raw: &[u8]) -> Result<LiveResponse, String> {
 
 fn dechunk(data: &[u8]) -> Result<Vec<u8>, String> {
     let mut out = Vec::new();
-    let mut i = 0;
+    let mut i: usize = 0;
     loop {
-        let end = data[i..].windows(2).position(|w| w == b"\r\n").ok_or("Bad chunked answer")? + i;
-        let size_txt = String::from_utf8_lossy(&data[i..end]);
-        let size = usize::from_str_radix(size_txt.split(';').next().unwrap_or("").trim(), 16).map_err(|_| "Bad chunked answer")?;
-        i = end + 2;
+        let rest = data.get(i..).ok_or("Bad chunked answer")?;
+        let rel_end = rest
+            .windows(2)
+            .position(|w| w == b"\r\n")
+            .ok_or("Bad chunked answer")?;
+        let end = i.checked_add(rel_end).ok_or("Bad chunked answer")?;
+        let size_slice = data.get(i..end).ok_or("Bad chunked answer")?;
+        let size_txt = String::from_utf8_lossy(size_slice);
+        let size = usize::from_str_radix(size_txt.split(';').next().unwrap_or("").trim(), 16)
+            .map_err(|_| "Bad chunked answer")?;
+        i = end.checked_add(2).ok_or("Bad chunked answer")?;
         if size == 0 {
             break;
         }
-        if i + size > data.len() {
+        let chunk_end = i.checked_add(size).ok_or("Bad chunked answer")?;
+        let chunk = data.get(i..chunk_end).ok_or("Bad chunked answer")?;
+        let next_i = chunk_end.checked_add(2).ok_or("Bad chunked answer")?;
+        if data.get(chunk_end..next_i) != Some(b"\r\n".as_slice()) {
             return Err("Bad chunked answer".into());
         }
-        out.extend_from_slice(&data[i..i + size]);
-        i += size + 2;
+        out.extend_from_slice(chunk);
+        i = next_i;
     }
     Ok(out)
 }
@@ -165,5 +188,37 @@ mod tests {
         assert_eq!((r.status, r.body.as_str()), (200, "{\"ok\":true}"));
         let r = parse_response(b"HTTP/1.1 409 Conflict\r\nTransfer-Encoding: chunked\r\n\r\n4\r\n{\"a\"\r\n3\r\n:1}\r\n0\r\n\r\n").unwrap();
         assert_eq!((r.status, r.body.as_str()), (409, "{\"a\":1}"));
+    }
+
+    #[test]
+    fn dechunk_rejects_overflow_and_truncated_input_without_panicking() {
+        // Integer overflow in size (usize::MAX)
+        assert!(dechunk(b"ffffffffffffffff\r\nabcd\r\n0\r\n\r\n").is_err());
+        assert!(dechunk(b"ffffffff\r\nabcd\r\n0\r\n\r\n").is_err());
+        // Truncated right after chunk payload (missing trailing CRLF, previously panicked on next data[i..])
+        assert!(dechunk(b"4\r\nabcd").is_err());
+        // Truncated with only \r after chunk payload
+        assert!(dechunk(b"4\r\nabcd\r").is_err());
+        // Wrong terminator after chunk payload
+        assert!(dechunk(b"4\r\nabcdXX0\r\n\r\n").is_err());
+        // Truncated mid-chunk
+        assert!(dechunk(b"10\r\nabcd").is_err());
+        // Missing final 0-chunk
+        assert!(dechunk(b"4\r\nabcd\r\n").is_err());
+        // Valid chunk with chunk extension
+        assert_eq!(dechunk(b"4;ext=1\r\nping\r\n0\r\n\r\n").unwrap(), b"ping");
+    }
+
+    #[test]
+    fn rejects_crlf_and_invalid_chars_in_request_line_and_host() {
+        assert!(validate_request_line("GET", "/api/status").is_ok());
+        assert!(validate_request_line("POST", "/api/push?pack=1").is_ok());
+        assert!(validate_request_line("GET", "/api/x\r\nX-Injected: 1").is_err());
+        assert!(validate_request_line("GET", "/api/x\nEvil").is_err());
+        assert!(validate_request_line("GET", "/api/x HTTP/1.1").is_err());
+        assert!(validate_request_line("GET", "/api/x\0y").is_err());
+        assert!(validate_request_line("GET\r\n", "/api/x").is_err());
+        assert!(validate_request_line("GET /", "/api/x").is_err());
+        assert!(parse_base("127.0.0.1\r\nX-Evil: 1:28420").is_err());
     }
 }

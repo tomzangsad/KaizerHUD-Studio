@@ -343,7 +343,7 @@ final class BedrockMenus {
             }
             String was = plugin.getSessionVar(p.getUniqueId(), e.varName, e.defaultValue), now = inputValue(e, typed[e.bedrockSlot], was);
             if (now.equals(was)) continue;
-            plugin.setSessionVar(p.getUniqueId(), e.varName, now);
+            plugin.setPlayerInputVar(p.getUniqueId(), e.varName, now);
             changed.add(e);
         }
         if (plugin.bedrockDisplayDebug()) plugin.getLogger().info("[Fill] " + menu.id + " button=" + slot + " changed=" + changed.stream().map(e -> e.varName).toList());
@@ -373,6 +373,7 @@ final class BedrockMenus {
         if ("text".equals(el.inputType)) return t;
         try {
             double n = Double.parseDouble(t.replace(",", ""));
+            if (!Double.isFinite(n)) return old == null ? "" : old;
             return KaizerCorePlugin.formatNumber(Math.max(el.inputMin, Math.min(el.inputMax, n)));
         } catch (NumberFormatException ex) {
             return old == null ? "" : old;
@@ -644,7 +645,10 @@ final class BedrockMenus {
                 float max = (float) Math.max(el.inputMin + 1, el.inputMax);
                 float step = (float) Math.max(0.01, el.inputStep);
                 float defNum = min;
-                try { defNum = Math.max(min, Math.min(max, Float.parseFloat(curVal))); } catch (NumberFormatException ignored) {}
+                try {
+                    float parsed = Float.parseFloat(curVal);
+                    if (Float.isFinite(parsed)) defNum = Math.max(min, Math.min(max, parsed));
+                } catch (NumberFormatException ignored) {}
                 cb.slider(fieldLabel, min, max, step, defNum);
             } else {
                 cb.input(fieldLabel, text(plugin, el.placeholder != null ? el.placeholder : ""), curVal != null ? curVal : "");
@@ -654,7 +658,9 @@ final class BedrockMenus {
                 String out;
                 if (sliderMode) {
                     float fv = res.asSlider(0);
-                    out = KaizerCorePlugin.formatNumber(fv);
+                    out = Float.isFinite(fv)
+                            ? KaizerCorePlugin.formatNumber(Math.max(el.inputMin, Math.min(el.inputMax, fv)))
+                            : (curVal == null ? "" : curVal);
                 } else {
                     out = secret ? res.asInput(0) : inputValue(el, res.asInput(0), curVal);
                 }
@@ -663,7 +669,7 @@ final class BedrockMenus {
                     Sched.entityLater(plugin, p, 1, () -> plugin.openBedrock(p, menu));
                     return;
                 }
-                plugin.setSessionVar(p.getUniqueId(), el.varName, out);
+                plugin.setPlayerInputVar(p.getUniqueId(), el.varName, out);
                 if (el.actions != null && !el.actions.isEmpty()) {
                     Actions.After after = Actions.run(plugin, p, menu, el, true);
                     if (after == Actions.After.CLOSE) {

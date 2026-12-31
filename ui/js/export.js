@@ -75,7 +75,7 @@ function bossbarTitleBudget(elements) {
 }
 window.bossbarTitleBudget = bossbarTitleBudget;
 
-function validateElements() {
+async function validateElements() {
     const textElements = App.elements.filter(e => e.type === 'text');
     const barElements = App.elements.filter(e => e.type === 'bar');
     
@@ -179,11 +179,11 @@ function validateElements() {
 
     const budget = bossbarTitleBudget(App.elements);
     if (budget.over) {
-        return confirm(
+        const msg =
             `⚠️ HUD data uses ${budget.banks} banks (${budget.total} bytes, max ${MAX_HUD_BANKS} banks / single slot <= ${OVERFLOW_BANK_CAP}B).\n` +
             `Trailing slots may be truncated in game — reduce some slot Pad Lengths.\n\n` +
-            `Export anyway?`
-        );
+            `Export anyway?`;
+        return typeof window.kzConfirm === 'function' ? await window.kzConfirm(msg) : confirm(msg);
     }
 
     return true;
@@ -295,7 +295,7 @@ async function exportMcpack() {
     }
 
     // Validate elements before export
-    if (!validateElements()) {
+    if (!(await validateElements())) {
         return;
     }
 

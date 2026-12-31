@@ -187,6 +187,20 @@ fn send_json_response(stream: &mut TcpStream, status: &str, body: &Value) -> std
     stream.flush()
 }
 
+const DEFAULT_RPC_TIMEOUT_MS: u64 = 60_000;
+const MIN_RPC_TIMEOUT_MS: u64 = 1_000;
+const MAX_RPC_TIMEOUT_MS: u64 = 90_000;
+
+fn parse_rpc_timeout(req: &Value, params: &Value) -> Duration {
+    let ms = req
+        .get("timeoutMs")
+        .or_else(|| params.get("timeoutMs"))
+        .and_then(|v| v.as_u64())
+        .unwrap_or(DEFAULT_RPC_TIMEOUT_MS)
+        .clamp(MIN_RPC_TIMEOUT_MS, MAX_RPC_TIMEOUT_MS);
+    Duration::from_millis(ms)
+}
+
 fn handle_connection(
     mut stream: TcpStream,
     state: Arc<McpBridgeState>,
@@ -338,7 +352,7 @@ fn handle_connection(
         return Ok(());
     }
 
-    let timeout = Duration::from_secs(25);
+    let timeout = parse_rpc_timeout(&req, &params);
     match rx.recv_timeout(timeout) {
         Ok(Ok(val)) => {
             state.record_action(&method, true, "Live WebView applied");
@@ -360,6 +374,19 @@ fn handle_connection(
 }
 
 fn handle_rust_fastpath(method: &str, params: &Value) -> Option<Result<Value, String>> {
+    let ensure_output_parent_dir = |out_path: &str| -> Result<PathBuf, String> {
+        if out_path.trim().is_empty() {
+            return Err("Invalid outputPath".into());
+        }
+        let path = PathBuf::from(out_path);
+        let Some(parent) = path.parent() else {
+            return Err("Invalid outputPath".into());
+        };
+        if !parent.as_os_str().is_empty() {
+            fs::create_dir_all(parent).map_err(|e| format!("Could not create directory: {}", e))?;
+        }
+        Ok(path)
+    };
     match method {
         "rust.hud_preview_code" => {
             let data = params.get("data").cloned().unwrap_or_else(|| json!({}));
@@ -385,13 +412,10 @@ fn handle_rust_fastpath(method: &str, params: &Value) -> Option<Result<Value, St
             let Some(out_path) = params.get("outputPath").and_then(|v| v.as_str()) else {
                 return Some(Err("Missing outputPath".into()));
             };
-            let path = PathBuf::from(out_path);
-            let Some(parent) = path.parent() else {
-                return Some(Err("Invalid outputPath".into()));
+            let path = match ensure_output_parent_dir(out_path) {
+                Ok(p) => p,
+                Err(e) => return Some(Err(e)),
             };
-            if let Err(e) = fs::create_dir_all(parent) {
-                return Some(Err(format!("Could not create directory: {}", e)));
-            }
             let res = crate::export::build_export_zip_with(crate::export::ExportInput { data: &data }, Vec::new())
                 .and_then(|bytes| {
                     let len = bytes.len();
@@ -410,13 +434,10 @@ fn handle_rust_fastpath(method: &str, params: &Value) -> Option<Result<Value, St
             let Some(out_path) = params.get("outputPath").and_then(|v| v.as_str()) else {
                 return Some(Err("Missing outputPath".into()));
             };
-            let path = PathBuf::from(out_path);
-            let Some(parent) = path.parent() else {
-                return Some(Err("Invalid outputPath".into()));
+            let path = match ensure_output_parent_dir(out_path) {
+                Ok(p) => p,
+                Err(e) => return Some(Err(e)),
             };
-            if let Err(e) = fs::create_dir_all(parent) {
-                return Some(Err(format!("Could not create directory: {}", e)));
-            }
             let res = crate::dialogue::build_dialogue_bundle_zip(&payload)
                 .and_then(|bytes| {
                     let len = bytes.len();
@@ -583,5 +604,35 @@ mod tests {
         assert_eq!(fs::read(&index_path).unwrap(), BUNDLED_MCP_FILES.iter().find(|(n, _)| *n == "index.mjs").unwrap().1);
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn rpc_timeout_bounds_and_bare_output_path() {
+        let empty = json!({});
+        assert_eq!(parse_rpc_timeout(&empty, &empty), Duration::from_millis(60_000));
+        assert_eq!(parse_rpc_timeout(&json!({ "timeoutMs": 500 }), &empty), Duration::from_millis(1_000));
+        assert_eq!(parse_rpc_timeout(&json!({ "timeoutMs": 45_000 }), &empty), Duration::from_millis(45_000));
+        assert_eq!(parse_rpc_timeout(&json!({ "timeoutMs": 999_999 }), &empty), Duration::from_millis(90_000));
+        assert_eq!(parse_rpc_timeout(&empty, &json!({ "timeoutMs": 30_000 })), Duration::from_millis(30_000));
+
+        // Bare relative filename has empty parent "" and must not fail create_dir_all("")
+        let rel_out = format!("kz_mcp_bare_test_{}.zip", std::process::id());
+        let res = handle_rust_fastpath(
+            "rust.hud_export_zip",
+            &json!({
+                "outputPath": rel_out,
+                "data": { "namespace": "bare_test", "elements": [] }
+            }),
+        )
+        .unwrap();
+        assert!(res.is_ok(), "bare relative outputPath failed: {:?}", res);
+        let _ = fs::remove_file(&rel_out);
+
+        let err_empty = handle_rust_fastpath(
+            "rust.hud_export_zip",
+            &json!({ "outputPath": "   ", "data": { "namespace": "bare_test", "elements": [] } }),
+        )
+        .unwrap();
+        assert!(err_empty.is_err());
     }
 }

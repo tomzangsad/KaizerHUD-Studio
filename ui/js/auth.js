@@ -227,6 +227,8 @@ function applyProjectData(data) {
     // Clear current state
     App.elements = [];
     App.selectedIds = [];
+    App.history = [];
+    App.future = [];
 
     // Load project data
     if (normalizedProjectData.elements) {

@@ -56,6 +56,9 @@ impl ZipBuilder {
     }
 
     fn file(&mut self, name: &str, data: &[u8]) -> Result<(), String> {
+        if !safe_rel(name) {
+            return Err(format!("Unsafe zip entry path: {}", name));
+        }
         if let Some((parent, _)) = name.rsplit_once('/') {
             self.ensure_dir(&format!("{}/", parent));
         }
@@ -353,7 +356,9 @@ pub fn build_pack_files(view: &ProjectView) -> Vec<(String, Vec<u8>)> {
         let resolved = codegen::resolve_bar_for_render(elements, bar);
         if let Some(Value::Array(slices)) = get(&resolved, "slicedImages") {
             if slices.len() == 16 {
-                let base = js::js_string(get(&resolved, "barTexturePath"));
+                let base = js::js_string(get(&resolved, "barTexturePath"))
+                    .trim_end_matches('/')
+                    .to_string();
                 for (i, s) in slices.iter().enumerate() {
                     let url = match s.as_str() {
                         Some(u) if !u.is_empty() => u,
@@ -434,10 +439,22 @@ pub fn build_export_zip(input: ExportInput) -> Result<Vec<u8>, String> {
     build_export_zip_with(input, Vec::new())
 }
 
+fn safe_namespace(ns: &str) -> Result<(), String> {
+    if ns.is_empty()
+        || ns == "."
+        || ns == ".."
+        || ns.contains(['/', '\\', ':', '\0'])
+    {
+        return Err(format!("Unsafe export namespace: {}", ns));
+    }
+    Ok(())
+}
+
 /// output.zip plus extra files (e.g. the Java HUD export, already laid out under `plugins/`).
 /// An extra file may not replace one of output.zip's own files.
 pub fn build_export_zip_with(input: ExportInput, extra: Vec<(String, Vec<u8>)>) -> Result<Vec<u8>, String> {
     let view = ProjectView::new(input.data);
+    safe_namespace(&view.namespace)?;
     let mut mcpack = ZipBuilder::new();
     for (path, bytes) in build_pack_files(&view) {
         mcpack.file(&path, &bytes)?;
@@ -465,6 +482,7 @@ pub fn build_export_zip_with(input: ExportInput, extra: Vec<(String, Vec<u8>)>) 
 /// the same two files output.zip carries.
 pub fn build_live_bundle(input: ExportInput) -> Result<(String, Vec<u8>, String), String> {
     let view = ProjectView::new(input.data);
+    safe_namespace(&view.namespace)?;
     let mut mcpack = ZipBuilder::new();
     for (path, bytes) in build_pack_files(&view) {
         mcpack.file(&path, &bytes)?;
@@ -517,8 +535,17 @@ pub fn preview(data: &Value) -> Value {
 /// Marker file listing what this program wrote into a synced folder.
 pub const SYNC_MARKER: &str = ".kaizerhud-sync.json";
 
-fn safe_rel(path: &str) -> bool {
-    !path.contains("..") && !path.starts_with('/') && !path.starts_with('\\') && !path.contains(':')
+pub(crate) fn safe_rel(path: &str) -> bool {
+    if path.is_empty()
+        || path.starts_with('/')
+        || path.ends_with('/')
+        || path.contains('\\')
+        || path.contains('\0')
+        || path.contains(':')
+    {
+        return false;
+    }
+    path.split('/').all(|seg| !seg.is_empty() && seg != "." && seg != "..")
 }
 
 /// Writes the readable pack into `folder` (e.g. Minecraft's
@@ -833,5 +860,53 @@ mod tests {
         assert_eq!(img.get_pixel(0, 0)[0], 10);
         assert_eq!(img.get_pixel(5, 1)[0], 20);
         assert_eq!(img.get_pixel(11, 2)[0], 30);
+    }
+
+    #[test]
+    fn rejects_zip_slip_paths_in_export_and_builder() {
+        let mut zb = ZipBuilder::new();
+        for bad in [
+            "../evil.txt",
+            "a/../../evil.txt",
+            "/etc/passwd",
+            "textures\\evil.png",
+            "textures/evil\0.png",
+            "C:evil.png",
+            "",
+            "textures/./evil.png",
+        ] {
+            assert!(zb.file(bad, b"x").is_err(), "expected ZipBuilder to reject {:?}", bad);
+        }
+        assert!(zb.file("textures/ok/icon.png", b"x").is_ok());
+
+        // Malicious namespace
+        let bad_ns = serde_json::json!({ "namespace": "../../evil", "elements": [] });
+        assert!(build_export_zip(ExportInput { data: &bad_ns }).is_err());
+
+        // Malicious texturePath on image element
+        let png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+        let bad_tex = serde_json::json!({
+            "namespace": "ok_ns",
+            "elements": [{
+                "id": 1, "type": "image", "name": "evil",
+                "texturePath": "../../evil_tex",
+                "imageData": png,
+                "size": [1, 1], "offset": [0, 0]
+            }]
+        });
+        assert!(build_export_zip(ExportInput { data: &bad_tex }).is_err());
+
+        // Malicious barTexturePath
+        let slices: Vec<&str> = vec![png; 16];
+        let bad_bar = serde_json::json!({
+            "namespace": "ok_ns",
+            "elements": [{
+                "id": 2, "type": "bar", "name": "hp", "barType": "hp",
+                "barTexturePath": "/abs/bar",
+                "slicedImages": slices,
+                "size": [16, 4], "offset": [0, 0]
+            }]
+        });
+        assert!(build_export_zip(ExportInput { data: &bad_bar }).is_err());
     }
 }

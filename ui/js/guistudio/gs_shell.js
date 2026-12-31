@@ -212,8 +212,7 @@
 
     /* ───────────── open / save ───────────── */
     function projectData() {
-        M.pruneImages(E.project);
-        return E.project;
+        return M.prunedProject(E.project);
     }
 
     async function save(asNew) {
@@ -592,8 +591,8 @@
                     if (crow) crow.style.display = tipStyle === 'custom' ? 'flex' : 'none';
                     if (!prev) return;
                     const st = (X.BEDROCK_TOOLTIP_STYLES && X.BEDROCK_TOOLTIP_STYLES[tipStyle]) || null;
-                    if (tipStyle === 'custom' && tipImage) {
-                        prev.style.background = `url(${tipImage}) center/100% 100% no-repeat`;
+                    if (tipStyle === 'custom' && /^data:image\/[a-z0-9.+-]+(?:;[a-z0-9.=+-]+)*,[^\s"'<>()\\]+$/i.test(tipImage)) {
+                        prev.style.background = `url("${tipImage}") center/100% 100% no-repeat`;
                         prev.style.border = '1px solid rgba(255,255,255,.2)';
                     } else if (st) {
                         prev.style.background = st.fill;
@@ -721,7 +720,7 @@
             stashActive();
             for (const t of targets) {
                 if (t.id) {
-                    try { M.pruneImages(t.project); await B.update(t.id, t.name, t.project); t.dirty = false; } catch (e) { t.dirty = true; }
+                    try { await B.update(t.id, t.name, M.prunedProject(t.project)); t.dirty = false; } catch (e) { t.dirty = true; }
                 } else t.dirty = true;
             }
             Doc.dirty = Tabs.list[Tabs.active].dirty;

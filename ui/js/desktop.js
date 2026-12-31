@@ -118,7 +118,7 @@
     // Import JSON Project (all four studios): project files are passed around by players, and a page
     // of this program can call the desktop backend. Text that only makes sense as web code is refused.
     const WEB_CODE = [
-        /[\s"'\/>]on(?:error|load\w*|click|dblclick|mouse\w+|pointer\w+|touch\w+|focus\w*|blur|key\w+|animation\w+|transition\w+|toggle|beforetoggle|wheel|scroll\w*|input|change|drag\w*|drop|begin|end|repeat|resize|copy|cut|paste|contextmenu|auxclick|play\w*|canplay\w*|submit|select\w*)\s*=/i,
+        /[\s"'\/>]on[a-z]+\s*=/i,
         /<\s*\/?\s*(?:script|iframe|object|embed|base|meta|link)[\s\/>]/i,
         /javascript\s*:/i
     ];

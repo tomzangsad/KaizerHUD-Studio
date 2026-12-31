@@ -36,7 +36,7 @@ final class VaultHook {
     }
 
     static boolean withdraw(Player p, double amount) {
-        if (!available() || p == null || amount < 0) return false;
+        if (!available() || p == null || !Double.isFinite(amount) || amount < 0) return false;
         if (amount == 0) return true;
         try {
             Object resp = withdrawM.invoke(econ, p, amount);
@@ -47,7 +47,7 @@ final class VaultHook {
     }
 
     static boolean deposit(Player p, double amount) {
-        if (!available() || p == null || amount < 0) return false;
+        if (!available() || p == null || !Double.isFinite(amount) || amount < 0) return false;
         if (amount == 0) return true;
         try {
             Object resp = depositM.invoke(econ, p, amount);

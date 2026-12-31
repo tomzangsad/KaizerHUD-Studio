@@ -576,7 +576,6 @@
             p.menus.push(m);
         });
 
-        M.pruneImages(p);
         E.menuIndex = firstIdx;
         E.selected = null;
         E.propsMode = null;

@@ -83,7 +83,7 @@ export async function callLive(method, params = {}, timeoutMs = 20000) {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${info.token}`,
       },
-      body: JSON.stringify({ method, params }),
+      body: JSON.stringify({ method, params, timeoutMs }),
       signal: ac.signal,
     });
     const text = await res.text();

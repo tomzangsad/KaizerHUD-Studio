@@ -99,6 +99,8 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
     private final Map<UUID, Deque<String>> navHistory = new ConcurrentHashMap<>();
     private final Map<UUID, Map<String, String>> customPlaceholders = new ConcurrentHashMap<>();
     private final Map<UUID, Map<String, String>> sessionVars = new ConcurrentHashMap<>();
+    /** Session variable names populated from direct player text/number input (or tainted from one) */
+    private final Map<UUID, Set<String>> playerTypedVars = new ConcurrentHashMap<>();
     private final Map<UUID, PendingChatInput> pendingChatInputs = new ConcurrentHashMap<>();
     private final Map<UUID, Consumer<String>> pendingCustomChatInputs = new ConcurrentHashMap<>();
     private final Map<UUID, Map<String, String>> dynamicTexts = new ConcurrentHashMap<>();
@@ -140,6 +142,7 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
 
     private static final Pattern MATH_EXPR = Pattern.compile("\\{([A-Za-z0-9_.\\-]+)\\s*([+\\-*/])\\s*([A-Za-z0-9_.\\-]+)\\}");
     private static final Pattern VAR_TOKEN = Pattern.compile("\\{([A-Za-z0-9_.\\-]+)\\}");
+    private static final Pattern PURE_NUMBER = Pattern.compile("^-?\\d+(?:\\.\\d+)?$");
     private record PendingChatInput(MenuDef menu, MenuDef.Element element) {}
 
     /** HUD Studio's file (KaizerMultiBar called it config.yml), in its own folder so it never meets config.yml */
@@ -217,8 +220,8 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
             );
             CameraHook.clicks = uuid -> { if (javaMenus != null) javaMenus.onPacketClick(uuid); };
         }
-        // Geyser on a Velocity proxy: Geyser API work goes to KaizerProxy over a plugin channel
-        if (!Bukkit.getPluginManager().isPluginEnabled("Geyser-Spigot") && getConfig().getBoolean("bedrock.proxy-link", true)) {
+        // Geyser on a Velocity proxy: Geyser API work goes to KaizerProxy over a plugin channel (opt-in only)
+        if (!Bukkit.getPluginManager().isPluginEnabled("Geyser-Spigot") && getConfig().getBoolean("bedrock.proxy-link", false)) {
             proxyLink = ProxyLink.start(this);
         }
         if (Bukkit.getPluginManager().isPluginEnabled("floodgate") || Bukkit.getPluginManager().isPluginEnabled("Geyser-Spigot")
@@ -363,6 +366,7 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
         navHistory.clear();
         customPlaceholders.clear();
         sessionVars.clear();
+        playerTypedVars.clear();
         pendingChatInputs.clear();
         pendingCustomChatInputs.clear();
         dynamicTexts.clear();
@@ -932,10 +936,49 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
     }
 
     void setSessionVar(UUID id, String key, String value) {
+        setSessionVar(id, key, value, false);
+    }
+
+    /** Stores a value entered by a player (tainted for template/command safety). */
+    void setPlayerInputVar(UUID id, String key, String value) {
+        setSessionVar(id, key, value, true);
+    }
+
+    void setSessionVar(UUID id, String key, String value, boolean playerTyped) {
         if (id == null || key == null || key.isBlank()) return;
-        Map<String, String> vars = sessionVars.computeIfAbsent(id, k -> new ConcurrentHashMap<>());
-        if (value == null) vars.remove(key.trim());
-        else vars.put(key.trim(), value);
+        String k = key.trim();
+        Map<String, String> vars = sessionVars.computeIfAbsent(id, u -> new ConcurrentHashMap<>());
+        if (value == null) {
+            vars.remove(k);
+            Set<String> typed = playerTypedVars.get(id);
+            if (typed != null) typed.remove(k);
+        } else {
+            vars.put(k, value);
+            if (playerTyped) {
+                playerTypedVars.computeIfAbsent(id, u -> ConcurrentHashMap.newKeySet()).add(k);
+            } else {
+                Set<String> typed = playerTypedVars.get(id);
+                if (typed != null) typed.remove(k);
+            }
+        }
+    }
+
+    boolean isPlayerTypedVar(UUID id, String key) {
+        if (id == null || key == null || key.isBlank()) return false;
+        Set<String> typed = playerTypedVars.get(id);
+        return typed != null && typed.contains(key.trim());
+    }
+
+    /** True when {@code template} references any variable entered by the player. */
+    boolean referencesPlayerTypedVar(UUID id, String template) {
+        if (id == null || template == null || template.indexOf('{') < 0) return false;
+        Set<String> typed = playerTypedVars.get(id);
+        if (typed == null || typed.isEmpty()) return false;
+        Matcher m = VAR_TOKEN.matcher(template);
+        while (m.find()) {
+            if (typed.contains(m.group(1))) return true;
+        }
+        return false;
     }
 
     String getSessionVar(UUID id, String key, String def) {
@@ -954,7 +997,10 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
     }
 
     void clearSessionVars(UUID id) {
-        if (id != null) sessionVars.remove(id);
+        if (id != null) {
+            sessionVars.remove(id);
+            playerTypedVars.remove(id);
+        }
     }
 
     void openInputPrompt(Player p, MenuDef menu, MenuDef.Element inputEl) {
@@ -1042,17 +1088,20 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
         String v = raw == null ? "" : raw.trim();
         if (!"text".equals(el.inputType)) {
             try {
-                v = formatNumber(Math.max(el.inputMin, Math.min(el.inputMax, Double.parseDouble(v.replace(",", "")))));
+                double n = Double.parseDouble(v.replace(",", ""));
+                if (!Double.isFinite(n)) throw new NumberFormatException("Non-finite number");
+                v = formatNumber(Math.max(el.inputMin, Math.min(el.inputMax, n)));
             } catch (NumberFormatException ex) {
                 p.sendMessage(Texts.component("&cPlease enter a valid number (" + formatNumber(el.inputMin) + " - " + formatNumber(el.inputMax) + ")."));
                 return false;
             }
         }
-        setSessionVar(p.getUniqueId(), el.varName, v);
+        setPlayerInputVar(p.getUniqueId(), el.varName, v);
         return true;
     }
 
     static String formatNumber(double v) {
+        if (!Double.isFinite(v)) return "0";
         if (Math.abs(v - Math.rint(v)) < 1e-9) return Long.toString(Math.round(v));
         DecimalFormat df = new DecimalFormat("0.##", DecimalFormatSymbols.getInstance(Locale.US));
         return df.format(v);
@@ -1064,7 +1113,8 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
         else if (ph != null && ph.containsKey(token)) s = ph.get(token);
         if (s == null) s = token;
         try {
-            return Double.parseDouble(s.trim().replace(",", ""));
+            double v = Double.parseDouble(s.trim().replace(",", ""));
+            return Double.isFinite(v) ? v : null;
         } catch (NumberFormatException e) {
             return null;
         }
@@ -1081,6 +1131,12 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
         getServer().getPluginManager().callEvent(new MenuCloseEvent(p, menuId, reason, isBedrock));
     }
 
+    /**
+     * Resolves placeholders without re-evaluating player-controlled session variables as templates.
+     * Server-side placeholders ({@code UseLimits}, {@code Saved}, {@code AuthMe}, custom placeholders,
+     * {@code {math}}, {@code ah_*}, addon vars, {@code Homes}, {@code PlaceholderAPI}, {@code TextTokens})
+     * run first in a single non-recursive flow; session variables are substituted in a final non-recursive pass.
+     */
     String resolveText(Player p, String raw) {
         if (raw == null || raw.isEmpty()) return "";
         Map<String, String> ph = p == null ? null : customPlaceholders.get(p.getUniqueId());
@@ -1090,81 +1146,208 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
 
         String out = hasBrace ? UseLimits.fill(this, p, raw) : raw;
         Map<String, String> vars = p == null ? null : sessionVars.get(p.getUniqueId());
-        for (int pass = 0; pass < 2; pass++) {
-            String before = out;
-            if (p != null && out.indexOf('{') >= 0) {
-                out = Saved.fill(this, p, out);
-                if (authMe != null) out = authMe.fill(p, out);
-            }
-            if (ph != null && !ph.isEmpty()) {
-                for (Map.Entry<String, String> en : ph.entrySet()) {
-                    String k = en.getKey(), v = en.getValue();
-                    if (k == null || v == null) continue;
-                    boolean matched = false;
-                    if (!k.startsWith("%") && !k.endsWith("%") && out.indexOf('%') >= 0) {
-                        String pk = "%" + k + "%";
-                        if (out.contains(pk)) { out = out.replace(pk, v); matched = true; }
-                    }
-                    if (!k.startsWith("{") && !k.endsWith("}") && out.indexOf('{') >= 0) {
-                        String bk = "{" + k + "}";
-                        if (out.contains(bk)) { out = out.replace(bk, v); matched = true; }
-                    }
-                    if (!matched && out.contains(k)) out = out.replace(k, v);
+
+        // Sentinel table so values substituted from Saved / AuctionHook / Addons / Homes that contain '{' or '%'
+        // cannot be re-parsed by downstream resolvers (Homes / PAPI / TextTokens / sessionVars).
+        List<String> protectedValues = null;
+        String sentinelPrefix = "\u0000KZ";
+        while (out.contains(sentinelPrefix)) sentinelPrefix += "_";
+        final String sPrefix = sentinelPrefix;
+        final List<String>[] box = new List[]{ null };
+        java.util.function.UnaryOperator<String> protect = val -> {
+            if (val == null || (val.indexOf('{') < 0 && val.indexOf('%') < 0 && !val.contains(sPrefix))) return val;
+            if (box[0] == null) box[0] = new ArrayList<>(4);
+            int idx = box[0].size();
+            box[0].add(val);
+            return sPrefix + idx + "\u0000";
+        };
+
+        if (p != null && out.indexOf('{') >= 0) {
+            out = Saved.fill(this, p, out, protect);
+            if (authMe != null) out = authMe.fill(p, out);
+        }
+        if (ph != null && !ph.isEmpty()) {
+            for (Map.Entry<String, String> en : ph.entrySet()) {
+                String k = en.getKey(), v = en.getValue();
+                if (k == null || v == null) continue;
+                boolean matched = false;
+                if (!k.startsWith("%") && !k.endsWith("%") && out.indexOf('%') >= 0) {
+                    String pk = "%" + k + "%";
+                    if (out.contains(pk)) { out = out.replace(pk, v); matched = true; }
                 }
-            }
-            if (out.indexOf('{') >= 0 && ((vars != null && !vars.isEmpty())
-                    || (p != null && auctionHook != null && out.contains("{ah_"))
-                    || (p != null && addonRegistry != null && addonRegistry.hasVarProviders()))) {
-                Matcher vm = VAR_TOKEN.matcher(out);
-                if (vm.find()) {
-                    StringBuilder sb = new StringBuilder(out.length() + 16);
-                    do {
-                        String key = vm.group(1);
-                        String val = null;
-                        if (p != null && auctionHook != null && key.startsWith("ah_")) {
-                            val = auctionHook.resolveVar(p, key);
-                        }
-                        if (val == null && p != null && addonRegistry != null && addonRegistry.hasVarProviders()) {
-                            val = addonRegistry.resolveVar(p, key);
-                        }
-                        if (val == null && vars != null) {
-                            val = vars.get(key);
-                        }
-                        vm.appendReplacement(sb, val != null ? Matcher.quoteReplacement(val) : Matcher.quoteReplacement(vm.group(0)));
-                    } while (vm.find());
-                    vm.appendTail(sb);
-                    out = sb.toString();
+                if (!k.startsWith("{") && !k.endsWith("}") && out.indexOf('{') >= 0) {
+                    String bk = "{" + k + "}";
+                    if (out.contains(bk)) { out = out.replace(bk, v); matched = true; }
                 }
+                if (!matched && out.contains(k)) out = out.replace(k, v);
             }
-            if (out.indexOf('{') >= 0) {
-                Matcher mm = MATH_EXPR.matcher(out);
-                if (mm.find()) {
-                    StringBuilder sb = new StringBuilder(out.length() + 16);
-                    do {
-                        Double a = lookupNumber(mm.group(1), vars, ph);
-                        Double b = lookupNumber(mm.group(3), vars, ph);
-                        if (a != null && b != null) {
-                            double res = switch (mm.group(2)) {
-                                case "+" -> a + b;
-                                case "-" -> a - b;
-                                case "*" -> a * b;
-                                case "/" -> b == 0 ? 0 : a / b;
-                                default -> 0;
-                            };
+        }
+        // Evaluate {a op b} directly from numeric session vars / custom placeholders (finite numbers only)
+        if (out.indexOf('{') >= 0) {
+            Matcher mm = MATH_EXPR.matcher(out);
+            if (mm.find()) {
+                StringBuilder sb = new StringBuilder(out.length() + 16);
+                do {
+                    Double a = lookupNumber(mm.group(1), vars, ph);
+                    Double b = lookupNumber(mm.group(3), vars, ph);
+                    if (a != null && b != null) {
+                        double res = switch (mm.group(2)) {
+                            case "+" -> a + b;
+                            case "-" -> a - b;
+                            case "*" -> a * b;
+                            case "/" -> b == 0 ? 0 : a / b;
+                            default -> 0;
+                        };
+                        if (Double.isFinite(res)) {
                             mm.appendReplacement(sb, Matcher.quoteReplacement(formatNumber(res)));
                         } else {
                             mm.appendReplacement(sb, Matcher.quoteReplacement(mm.group(0)));
                         }
-                    } while (mm.find());
-                    mm.appendTail(sb);
-                    out = sb.toString();
+                    } else {
+                        mm.appendReplacement(sb, Matcher.quoteReplacement(mm.group(0)));
+                    }
+                } while (mm.find());
+                mm.appendTail(sb);
+                out = sb.toString();
+            }
+        }
+        // Resolve server-provided tokens (ah_* and addon VarProviders), protecting any '{'/'%' in their output
+        if (p != null && out.indexOf('{') >= 0 && ((auctionHook != null && out.contains("{ah_"))
+                || (addonRegistry != null && addonRegistry.hasVarProviders()))) {
+            Matcher vm = VAR_TOKEN.matcher(out);
+            if (vm.find()) {
+                StringBuilder sb = new StringBuilder(out.length() + 16);
+                do {
+                    String key = vm.group(1);
+                    String val = null;
+                    if (auctionHook != null && key.startsWith("ah_")) {
+                        val = auctionHook.resolveVar(p, key);
+                    }
+                    if (val == null && addonRegistry != null && addonRegistry.hasVarProviders()) {
+                        val = addonRegistry.resolveVar(p, key);
+                    }
+                    vm.appendReplacement(sb, val != null ? Matcher.quoteReplacement(protect.apply(val)) : Matcher.quoteReplacement(vm.group(0)));
+                } while (vm.find());
+                vm.appendTail(sb);
+                out = sb.toString();
+            }
+        }
+        if (p != null && out.indexOf('{') >= 0) out = Homes.tokens(p, out, protect);
+        if (out.indexOf('%') >= 0) out = Texts.papi(p, out);
+        // Allow purely-numeric session variables inside {calc:...} / {bar:...} before TextTokens runs
+        if (vars != null && !vars.isEmpty() && (out.contains("{calc:") || out.contains("{bar:"))) {
+            Matcher vm = VAR_TOKEN.matcher(out);
+            if (vm.find()) {
+                StringBuilder sb = new StringBuilder(out.length() + 16);
+                do {
+                    String val = vars.get(vm.group(1));
+                    if (val != null && PURE_NUMBER.matcher(val.trim()).matches()) {
+                        vm.appendReplacement(sb, Matcher.quoteReplacement(val.trim()));
+                    } else {
+                        vm.appendReplacement(sb, Matcher.quoteReplacement(vm.group(0)));
+                    }
+                } while (vm.find());
+                vm.appendTail(sb);
+                out = sb.toString();
+            }
+        }
+        if (out.indexOf('{') >= 0) out = TextTokens.apply(out);
+
+        // Final non-recursive pass: substitute session variables after all template/PAPI/token expansion
+        if (vars != null && !vars.isEmpty() && out.indexOf('{') >= 0) {
+            Matcher vm = VAR_TOKEN.matcher(out);
+            if (vm.find()) {
+                StringBuilder sb = new StringBuilder(out.length() + 16);
+                do {
+                    String val = vars.get(vm.group(1));
+                    vm.appendReplacement(sb, val != null ? Matcher.quoteReplacement(val) : Matcher.quoteReplacement(vm.group(0)));
+                } while (vm.find());
+                vm.appendTail(sb);
+                out = sb.toString();
+            }
+        }
+
+        // Restore any protected literal values in a single pass
+        protectedValues = box[0];
+        if (protectedValues != null) {
+            StringBuilder sb = new StringBuilder(out.length() + 16);
+            int pos = 0;
+            while (true) {
+                int at = out.indexOf(sPrefix, pos);
+                if (at < 0) break;
+                int end = out.indexOf('\u0000', at + sPrefix.length());
+                if (end < 0) break;
+                sb.append(out, pos, at);
+                String numStr = out.substring(at + sPrefix.length(), end);
+                try {
+                    int idx = Integer.parseInt(numStr);
+                    if (idx >= 0 && idx < protectedValues.size()) sb.append(protectedValues.get(idx));
+                    else sb.append(out, at, end + 1);
+                } catch (NumberFormatException ignored) {
+                    sb.append(out, at, end + 1);
+                }
+                pos = end + 1;
+            }
+            sb.append(out, pos, out.length());
+            out = sb.toString();
+        }
+        return out;
+    }
+
+    /**
+     * Resolves a {@code console:} command template while preventing argument/command injection from
+     * player-typed session variables. Returns {@code null} when a player-typed variable contains
+     * disallowed characters or attempts to control the command name itself.
+     */
+    String resolveConsoleCommand(Player p, String raw) {
+        if (raw == null || raw.isBlank()) return "";
+        String trimmed = raw.trim();
+        if (trimmed.startsWith("/")) trimmed = trimmed.substring(1).trim();
+        if (p != null && trimmed.indexOf('{') >= 0) {
+            Set<String> typed = playerTypedVars.get(p.getUniqueId());
+            if (typed != null && !typed.isEmpty()) {
+                int firstSpace = trimmed.indexOf(' ');
+                Map<String, String> vars = sessionVars.get(p.getUniqueId());
+                Matcher m = VAR_TOKEN.matcher(trimmed);
+                while (m.find()) {
+                    String varName = m.group(1);
+                    if (!typed.contains(varName)) continue;
+                    // Never allow player-typed input to supply the console command name itself
+                    if (firstSpace < 0 || m.start() < firstSpace) {
+                        getLogger().warning("Blocked console command from " + p.getName()
+                                + ": player-typed variable '{" + varName + "}' cannot be used as the command name.");
+                        return null;
+                    }
+                    String val = vars == null ? "" : vars.getOrDefault(varName, "");
+                    if (!isSafeConsoleArg(val)) {
+                        getLogger().warning("Blocked console command from " + p.getName()
+                                + ": unsafe player input in '{" + varName + "}'.");
+                        return null;
+                    }
                 }
             }
-            if (out.equals(before)) break;
         }
-        if (p != null && out.indexOf('{') >= 0) out = Homes.tokens(p, out);
-        if (out.indexOf('%') >= 0) out = Texts.papi(p, out);
-        return out.indexOf('{') >= 0 ? TextTokens.apply(out) : out;
+        String resolved = resolveText(p, trimmed);
+        if (resolved.indexOf('\r') >= 0 || resolved.indexOf('\n') >= 0 || resolved.indexOf('\0') >= 0) {
+            resolved = resolved.replace("\r", "").replace("\n", "").replace("\0", "");
+        }
+        return resolved.trim();
+    }
+
+    /** Validates a single player-typed token interpolated into a console command. */
+    static boolean isSafeConsoleArg(String val) {
+        if (val == null || val.isEmpty() || val.length() > 128) return false;
+        if (val.charAt(0) == '@' || val.charAt(0) == '/') return false;
+        if (val.contains("&&")) return false;
+        for (int i = 0; i < val.length(); i++) {
+            char c = val.charAt(i);
+            if (c < 0x20 || c == 0x7F || Character.isWhitespace(c)) return false;
+            switch (c) {
+                case ';', '|', '`', '$', '{', '}', '[', ']', '\\', '"', '\'', '<', '>', '%' -> { return false; }
+                default -> {}
+            }
+        }
+        return true;
     }
 
     String dynamicText(Player p, String elementId) {
@@ -1505,6 +1688,7 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
         if (!"text".equals(el.inputType)) {
             try {
                 double n = Double.parseDouble(msg.replace(",", ""));
+                if (!Double.isFinite(n)) throw new NumberFormatException("Non-finite number");
                 n = Math.max(el.inputMin, Math.min(el.inputMax, n));
                 finalVal = formatNumber(n);
             } catch (NumberFormatException ex) {
@@ -1513,7 +1697,7 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
                 return false;
             }
         }
-        setSessionVar(p.getUniqueId(), el.varName, finalVal);
+        setPlayerInputVar(p.getUniqueId(), el.varName, finalVal);
         Actions.playSound(p, studioOf(menu) != null ? studioOf(menu).clickSound : "");
         if (el.actions != null && !el.actions.isEmpty()) {
             Actions.After after = Actions.run(this, p, menu, el, false);

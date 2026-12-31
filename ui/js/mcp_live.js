@@ -305,7 +305,7 @@
       for (const rule of rules) {
         let t = rule.cssText;
         const urls = [...t.matchAll(/url\("?([^")]+)"?\)/g)].map((m) => m[1]).filter((u) => !u.startsWith('data:'));
-        if (urls.length && /^@font-face/.test(t) && !/Minecraftia|KzTen/.test(t)) continue;
+        if (urls.length && /^@font-face/.test(t) && !/Minecraftia|KzPixel|KzTen/.test(t)) continue;
         for (const u of urls) {
           const keep = /^@font-face/.test(t) || /player_(head|model)\.png/.test(u);
           t = t.split(u).join(keep ? await asDataUrl(new URL(u, base).href) : 'data:,');

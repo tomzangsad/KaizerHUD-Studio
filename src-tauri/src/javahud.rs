@@ -594,10 +594,10 @@ fn named_color(n: &str) -> Option<&'static str> {
 
 fn hex_to_rgb(h: &str) -> Option<[f64; 3]> {
     let h = h.trim().trim_start_matches('#');
-    if h.len() < 6 {
-        return None;
-    }
-    let p = |i: usize| u8::from_str_radix(&h[i..i + 2], 16).ok().map(|v| r2(v as f64 / 255.0));
+    let p = |i: usize| {
+        let seg = h.get(i..i + 2)?;
+        u8::from_str_radix(seg, 16).ok().map(|v| r2(v as f64 / 255.0))
+    };
     Some([p(0)?, p(2)?, p(4)?])
 }
 
@@ -800,11 +800,12 @@ fn strip_bh_cast(s: &str) -> &str {
     let mut s = s.trim();
     loop {
         let next = ["(number)", "(string)", "(boolean)"].iter().find_map(|pre| {
-            if s.len() >= pre.len() && s[..pre.len()].eq_ignore_ascii_case(pre) {
-                Some(s[pre.len()..].trim())
-            } else {
-                None
+            if let Some(head) = s.get(..pre.len()) {
+                if head.eq_ignore_ascii_case(pre) {
+                    return s.get(pre.len()..).map(str::trim);
+                }
             }
+            None
         });
         match next {
             Some(r) => s = r,
@@ -2066,12 +2067,16 @@ fn np_walk(ctx: &mut NpCtx, text: &str, mut x: f64, vis: &[Cond], out: &mut Vec<
             let pfx = rest.chars().next().unwrap().len_utf8();
             let after = &rest[pfx..];
             if let Some(n) = after.chars().next() {
-                if n == '#' && after.len() >= 7 && after[1..7].chars().all(|c| c.is_ascii_hexdigit()) {
-                    flush(&mut run, run_x, x, ascent, &color, out);
-                    color = Some(format!("#{}", after[1..7].to_ascii_uppercase()));
-                    run_x = x;
-                    rest = &after[7..];
-                    continue;
+                if n == '#' {
+                    if let Some(hex) = after.get(1..7) {
+                        if hex.chars().all(|c| c.is_ascii_hexdigit()) {
+                            flush(&mut run, run_x, x, ascent, &color, out);
+                            color = Some(format!("#{}", hex.to_ascii_uppercase()));
+                            run_x = x;
+                            rest = &after[7..];
+                            continue;
+                        }
+                    }
                 }
                 if let Some(col) = legacy_color(n) {
                     flush(&mut run, run_x, x, ascent, &color, out);
@@ -2883,6 +2888,29 @@ mod tests {
         assert_eq!(els2.iter().filter(|e| e["kind"] == "image").count(), 2);
         assert_eq!(els2[0]["visibility"]["value"], "120");
         assert_eq!(els2[2]["visibility"]["op"], ">");
+    }
+
+    #[test]
+    fn utf8_thai_text_never_panics_on_byte_slices() {
+        // B-07: multi-byte UTF-8 / Thai strings in strip_bh_cast, hex_to_rgb, and np_walk
+        assert_eq!(strip_bh_cast("สวัสดีครับ"), "สวัสดีครับ");
+        assert_eq!(strip_bh_cast("(NUMBER) สวัสดี"), "สวัสดี");
+        assert_eq!(hex_to_rgb("#กขค"), None);
+        assert_eq!(hex_to_rgb("กข"), None);
+        assert_eq!(hex_to_rgb("#ff00aa").is_some(), true);
+
+        let glyphs = HashMap::new();
+        let fonts = HashMap::new();
+        let conditional = IndexMap::new();
+        let mut ctx = NpCtx {
+            glyphs: &glyphs,
+            fonts: &fonts,
+            conditional: &conditional,
+            notes: Vec::new(),
+        };
+        let mut out = Vec::new();
+        let _ = np_walk(&mut ctx, "&#aสวัสดี &#กขค §#กขค &#FF00AAสวัสดี", 0.0, &[], &mut out, 0);
+        assert!(!out.is_empty());
     }
 
     /// Runs the importer over every pack in KZ_HUD_PACKS (folders and zips):

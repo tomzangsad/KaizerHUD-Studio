@@ -50,6 +50,9 @@ final class ProxyLink implements PluginMessageListener {
     static final byte TARGET_JAVA_ID = 2;
 
     private static final int MAX_MESSAGE = 30_000;
+    private static final int MAX_BEDROCK_ENTRIES = 10_000;
+    private static final long BEDROCK_TTL_MS = 12 * 60 * 60_000L;
+    private static final long BEDROCK_PRUNE_INTERVAL_MS = 30_000L;
 
     private static volatile ProxyLink instance;
 
@@ -59,7 +62,9 @@ final class ProxyLink implements PluginMessageListener {
     private volatile List<String> extensions = List.of();
     private volatile String proxyVersion;
     private volatile String extensionVersion;
-    private final Set<UUID> bedrock = ConcurrentHashMap.newKeySet();
+    /** player UUID -> last confirmed timestamp (ms) */
+    private final Map<UUID, Long> bedrock = new ConcurrentHashMap<>();
+    private volatile long lastBedrockPruneMs;
     /** viewer -> encoded ops waiting for the next flush */
     private final Map<UUID, ByteArrayOutputStream> pending = new ConcurrentHashMap<>();
     /** packs waiting for a player to carry them to the proxy: name -> file */
@@ -98,6 +103,8 @@ final class ProxyLink implements PluginMessageListener {
             else if (flushTask instanceof org.bukkit.scheduler.BukkitTask bt) bt.cancel();
         } catch (Throwable ignored) {}
         pending.clear();
+        bedrock.clear();
+        pendingPacks.clear();
         if (instance == this) instance = null;
     }
 
@@ -115,7 +122,14 @@ final class ProxyLink implements PluginMessageListener {
     /** What KaizerProxy reported as a Bedrock player (used when Floodgate is not on this server) */
     static boolean isBedrock(UUID id) {
         ProxyLink l = instance;
-        return l != null && id != null && l.bedrock.contains(id);
+        if (l == null || id == null) return false;
+        Long ts = l.bedrock.get(id);
+        if (ts == null) return false;
+        if (System.currentTimeMillis() - ts > BEDROCK_TTL_MS && Bukkit.getPlayer(id) == null) {
+            l.bedrock.remove(id, ts);
+            return false;
+        }
+        return true;
     }
 
     /** Geyser extensions installed on the proxy's Geyser (lower-case names) */
@@ -251,6 +265,10 @@ final class ProxyLink implements PluginMessageListener {
 
     /** Every tick: one T_PROPS message per viewer (split when large), sent through that viewer's connection */
     private void flush() {
+        long now = System.currentTimeMillis();
+        if (!bedrock.isEmpty() && now - lastBedrockPruneMs >= BEDROCK_PRUNE_INTERVAL_MS) {
+            pruneBedrock(now);
+        }
         if (pending.isEmpty()) return;
         for (Map.Entry<UUID, ByteArrayOutputStream> e : pending.entrySet()) {
             ByteArrayOutputStream buf = e.getValue();
@@ -430,11 +448,20 @@ final class ProxyLink implements PluginMessageListener {
         out.writeByte(type);
     }
 
+    private void pruneBedrock(long now) {
+        lastBedrockPruneMs = now;
+        bedrock.entrySet().removeIf(e -> {
+            Player p = Bukkit.getPlayer(e.getKey());
+            return p == null || !p.isOnline() || (now - e.getValue() > BEDROCK_TTL_MS && !p.isOnline());
+        });
+    }
+
     /* ───────────── from the proxy ───────────── */
 
     @Override
     public void onPluginMessageReceived(String channel, Player player, byte[] message) {
-        if (!CHANNEL.equals(channel)) return;
+        if (!CHANNEL.equals(channel) || player == null || !player.isOnline()) return;
+        if (message == null || message.length < 2 || message.length > MAX_MESSAGE + 1024) return;
         try {
             DataInputStream in = new DataInputStream(new ByteArrayInputStream(message));
             if (in.readByte() != PROTOCOL) return;
@@ -443,6 +470,7 @@ final class ProxyLink implements PluginMessageListener {
                 String version = in.readUTF();
                 geyserOnProxy = in.readBoolean();
                 int n = in.readUnsignedShort();
+                if (n > 256) return;
                 List<String> ext = new ArrayList<>(n);
                 for (int i = 0; i < n; i++) ext.add(in.readUTF().toLowerCase(java.util.Locale.ROOT));
                 extensions = List.copyOf(ext);
@@ -458,11 +486,25 @@ final class ProxyLink implements PluginMessageListener {
                             + (ext.isEmpty() ? "" : ", extensions " + ext) + ".");
                     plugin.onProxyLinked();
                 }
-                if (!pendingPacks.isEmpty() && player != null) pushPacks(player);
+                if (!pendingPacks.isEmpty()) pushPacks(player);
             } else if (type == T_BEDROCK) {
                 UUID id = new UUID(in.readLong(), in.readLong());
                 boolean isBedrockPlayer = in.readBoolean();
-                boolean changed = isBedrockPlayer ? bedrock.add(id) : bedrock.remove(id);
+                // KaizerProxy only reports Bedrock status over the matching online player's own connection
+                if (!id.equals(player.getUniqueId())) return;
+                Player online = Bukkit.getPlayer(id);
+                if (online == null || !online.isOnline()) return;
+                boolean changed;
+                if (isBedrockPlayer) {
+                    long now = System.currentTimeMillis();
+                    if (bedrock.size() >= MAX_BEDROCK_ENTRIES && !bedrock.containsKey(id)) {
+                        pruneBedrock(now);
+                        if (bedrock.size() >= MAX_BEDROCK_ENTRIES) return;
+                    }
+                    changed = bedrock.put(id, now) == null;
+                } else {
+                    changed = bedrock.remove(id) != null;
+                }
                 if (changed) plugin.onProxyBedrock(id, isBedrockPlayer);
             }
         } catch (Throwable t) {

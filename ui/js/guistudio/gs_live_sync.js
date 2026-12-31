@@ -127,9 +127,9 @@
     }
 
     /** Draft pictures: the Java pack for the menus as they are now, to kaizerui.live players */
-    async function pushPictures(manual) {
+    async function pushPictures(proj, manual) {
         setStatus('busy', 'Sending pictures…');
-        const pack = await GS.Export.buildLivePack(E().project);
+        const pack = await GS.Export.buildLivePack(proj);
         const r = await request('POST', '/api/sync/pack', { files: pack.files, signature: pack.signature });
         if (!r.json.ok) { failed(r, manual); return false; }
         return true;
@@ -142,9 +142,11 @@
     async function push(manual) {
         if (!linked()) { if (manual) GS.toast('Live Sync is not linked yet', 'error'); return; }
         if (state.pushing) { state.queued = true; return; }
+        const proj = E().project;
+        const liveId = proj.liveId;
         let live;
         try {
-            live = GS.Export.buildLive(E().project);
+            live = GS.Export.buildLive(proj);
         } catch (err) {
             setStatus('warn', 'Fix the problems shown in Export first');
             if (manual) GS.toast(err.message, 'error');
@@ -153,10 +155,10 @@
         state.pushing = true;
         setStatus('busy', 'Sending draft…');
         try {
-            const send = () => request('POST', '/api/sync/menus', { project: E().project.liveId, menus: live.menus, signature: live.signature });
+            const send = () => request('POST', '/api/sync/menus', { project: liveId, menus: live.menus, signature: live.signature });
             let r = await send();
             if (!r.json.ok && r.json.error === 'pack_changed' && state.conf.pictures) {
-                if (!(await pushPictures(manual))) return;
+                if (!(await pushPictures(proj, manual))) return;
                 setStatus('busy', 'Sending draft…');
                 r = await send();
             }

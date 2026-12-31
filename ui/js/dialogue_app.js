@@ -763,7 +763,8 @@ const collapsedAnsKeys = new Set();
     $('#dlg-status-msg').textContent = msg;
   }
 
-  function escHtml(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+  function escHtml(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+  function safeDataImg(s) { return typeof s === 'string' && /^data:image\/[a-z0-9.+-]+;base64,[A-Za-z0-9+/=\s]*$/i.test(s) ? s : ''; }
   function splitLines(s) { return s.split(/\r?\n/).map(x => x.trim()).filter(Boolean); }
   /* ───────────── Rich text (same rules as KaizerCore DialogueText.java) ─────────────
      &#RRGGBB · <#RRGGBB> · #RRGGBB (LuxDialogues) · &x&R&R&G&G&B&B · &0-&f · &r · &l &o &n &m  */
@@ -1493,10 +1494,11 @@ const collapsedAnsKeys = new Set();
   function fillIconRow(row, a) {
     const L = window.KzDlgLayout;
     const urls = L.ICONS.map(n => [n, L.toDataUrl(L.icon(n))]);
-    const own = a.icon && !urls.some(u => u[0] === a.icon) ? a.icon : '';
+    const ownRaw = a.icon && !urls.some(u => u[0] === a.icon) ? a.icon : '';
+    const own = safeDataImg(ownRaw);
     row.innerHTML = `<button type="button" data-ic="" class="${a.icon ? '' : 'active'}" title="No icon">–</button>`
-      + urls.map(([n, u]) => `<button type="button" data-ic="${n}" class="${a.icon === n ? 'active' : ''}" title="${n}"><img src="${u}" alt="${n}" /></button>`).join('')
-      + `<label class="${own ? 'active' : ''}" title="Own PNG (square)">${own ? `<img src="${own}" alt="" />` : '+'}<input type="file" accept="image/png" hidden /></label>`;
+      + urls.map(([n, u]) => `<button type="button" data-ic="${escHtml(n)}" class="${a.icon === n ? 'active' : ''}" title="${escHtml(n)}"><img src="${escHtml(u)}" alt="${escHtml(n)}" /></button>`).join('')
+      + `<label class="${own ? 'active' : ''}" title="Own PNG (square)">${own ? `<img src="${escHtml(own)}" alt="" />` : '+'}<input type="file" accept="image/png" hidden /></label>`;
     const use = (url) => { a.icon = url; fillIconRow(row, a); renderPreview(false); saveLocal(); };
     row.querySelectorAll('[data-ic]').forEach(b => { b.onclick = () => use(b.dataset.ic); });
     row.querySelector('input').onchange = (e) => {

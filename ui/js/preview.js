@@ -148,9 +148,8 @@ function calcPosition(el) {
   }
 }
 
-/* XP level number: size of the digits, from the font's real glyphs.
-   Minecraftia has odd metrics (ascent 1.75em, negative descent, digits end
-   0.6em above the baseline) and Windows reads them differently, so measure.
+/* XP level number & bossbar text: size of the digits, from KzPixel's real glyphs.
+   KzPixel has standard baseline metrics (ascent 1em, capitals 0.875em, descent 0.125em).
    line  = height of the font's line box on this system (ascent + descent)
    shift = margin that moves that line box so the digits start at the top
    ink   = height of the digits
@@ -162,7 +161,7 @@ function xpGlyphMetrics(fontPx, text) {
   if (!em) {
     try {
       const ctx = document.createElement("canvas").getContext("2d");
-      ctx.font = '100px "Minecraftia", monospace';
+      ctx.font = '100px "KzPixel", monospace';
       ctx.textBaseline = "alphabetic";
       const t = ctx.measureText(key);
       const asc = t.fontBoundingBoxAscent, desc = t.fontBoundingBoxDescent;
@@ -175,12 +174,21 @@ function xpGlyphMetrics(fontPx, text) {
     }
     if (!em) return null;
     // keep only what was measured with the real font, not the fallback
-    if (!document.fonts || document.fonts.check('100px "Minecraftia"')) {
+    if (!document.fonts || document.fonts.check('100px "KzPixel"')) {
       if (_xpMetricCache.size > 50) _xpMetricCache.clear();
       _xpMetricCache.set(key, em);
     }
   }
   return { line: em.line * fontPx, shift: em.shift * fontPx, ink: em.ink * fontPx };
+}
+
+if (typeof document !== "undefined" && document.fonts && document.fonts.ready) {
+  document.fonts.ready.then(() => {
+    _xpMetricCache.clear();
+    if (typeof renderPreview === "function" && typeof App !== "undefined" && document.getElementById("preview-elements")) {
+      renderPreview();
+    }
+  });
 }
 
 function renderPreview() {
@@ -444,7 +452,7 @@ function renderPreview() {
       span.style.padding = "0 " + 3 * scaleX + "px";
       span.style.height = "100%";
       span.style.fontSize = fontSize + "px";
-      span.style.fontFamily = '"Minecraftia", monospace';
+      span.style.fontFamily = '"KzPixel", monospace';
       span.style.color = `rgb(${Math.round(el.color[0] * 255)}, ${Math.round(el.color[1] * 255)}, ${Math.round(el.color[2] * 255)})`;
       span.style.zIndex = "1";
       span.style.whiteSpace = "nowrap";
@@ -519,7 +527,7 @@ function renderPreview() {
     } else if (el.type === "xp_label") {
       const fontSize = PREVIEW_FONT_PX[el.xp_font_size] || PREVIEW_FONT_PX.small;
       div.style.fontSize = fontSize * Math.max(scaleX, scaleY) + "px";
-      div.style.fontFamily = '"Minecraftia", monospace';
+      div.style.fontFamily = '"KzPixel", monospace';
       div.style.color = `rgb(${Math.round(el.xp_color[0] * 255)}, ${Math.round(el.xp_color[1] * 255)}, ${Math.round(el.xp_color[2] * 255)})`;
       div.style.whiteSpace = "nowrap";
       if (el.xp_shadow) {
@@ -578,7 +586,7 @@ function renderPreview() {
       // Label styling
       label.style.position = "absolute";
       label.style.fontSize = fontSizePx + "px";
-      label.style.fontFamily = '"Minecraftia", monospace';
+      label.style.fontFamily = '"KzPixel", monospace';
       label.style.color = `rgb(${Math.round(el.color[0] * 255)}, ${Math.round(el.color[1] * 255)}, ${Math.round(el.color[2] * 255)})`;
       label.style.whiteSpace = "nowrap";
       if (el.shadow) {
@@ -589,7 +597,7 @@ function renderPreview() {
       // The digits' top is put there with the font's measured line box (same on every system).
       const place = KzTextModel.place(el, positionSource);
       const m = xpGlyphMetrics(fontSizePx, "0");
-      const shift = m ? m.shift : -0.25 * fontSizePx; // fallback: Linux Chrome metrics
+      const shift = m ? m.shift : -0.125 * fontSizePx; // fallback: KzPixel 1px top space above capitals
       if (m) {
         label.style.lineHeight = m.line + "px";
         label.style.height = m.line + "px";
@@ -758,11 +766,14 @@ function previewDragTarget(selEl) {
 }
 
 // Same on-screen point, measured from a different anchor (HUD units, 0.1 precision)
-function reanchorOffset(oldAnchor, newAnchor, offset) {
+// Includes +(n - o) * elSize when both anchor_from and anchor_to change on pivoted elements.
+function reanchorOffset(oldAnchor, newAnchor, offset, elSize) {
   const o = ANCHORS[oldAnchor] || ANCHORS["top_left"];
   const n = ANCHORS[newAnchor] || ANCHORS["top_left"];
-  const x = offset[0] + (o.x - n.x) * App.BEDROCK_WIDTH;
-  const y = offset[1] + (o.y - n.y) * App.BEDROCK_HEIGHT;
+  const elW = Array.isArray(elSize) ? (Number(elSize[0]) || 0) : 0;
+  const elH = Array.isArray(elSize) ? (Number(elSize[1]) || 0) : 0;
+  const x = offset[0] + (o.x - n.x) * App.BEDROCK_WIDTH + (n.x - o.x) * elW;
+  const y = offset[1] + (o.y - n.y) * App.BEDROCK_HEIGHT + (n.y - o.y) * elH;
   return [Math.round(x * 10) / 10, Math.round(y * 10) / 10];
 }
 
@@ -828,7 +839,10 @@ const PreviewDrag = {
         const cellIndex = row * 3 + col;
         const newAnchor = GRID_CELLS_TO_ANCHORS[cellIndex];
         if (newAnchor && newAnchor !== t.anchor_from) {
-          t.offset = reanchorOffset(t.anchor_from, newAnchor, t.offset);
+          const elSize = (t.type !== "text" && t.type !== "nameplate")
+            ? (t.type === "xp_label" && typeof xpBoxSize === "function" ? xpBoxSize(t) : t.size)
+            : null;
+          t.offset = reanchorOffset(t.anchor_from, newAnchor, t.offset, elSize);
           t.anchor_from = newAnchor;
           t.anchor_to = newAnchor;
           const cells = document.querySelectorAll(".grid-cell");

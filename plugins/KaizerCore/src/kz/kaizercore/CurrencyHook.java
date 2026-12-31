@@ -65,14 +65,14 @@ final class CurrencyHook {
     }
 
     static boolean takeCurrency(Player p, String currencyId, double amount) {
-        if (!hasCoinsEngine() || p == null || currencyId == null || currencyId.isBlank() || amount < 0) return false;
+        if (!hasCoinsEngine() || p == null || currencyId == null || currencyId.isBlank() || !Double.isFinite(amount) || amount < 0) return false;
         try {
             Object curr = ceGetCurr.invoke(null, currencyId.trim());
             if (curr == null) return false;
             if (amount == 0) return true;
             Object balObj = ceGetBal.invoke(null, p, curr);
             double bal = balObj instanceof Number n ? n.doubleValue() : 0;
-            if (bal + 1e-6 < amount) return false;
+            if (!Double.isFinite(bal) || bal + 1e-6 < amount) return false;
             ceRemBal.invoke(null, p, curr, amount);
             return true;
         } catch (Throwable t) {
@@ -81,7 +81,7 @@ final class CurrencyHook {
     }
 
     static boolean giveCurrency(Player p, String currencyId, double amount) {
-        if (!hasCoinsEngine() || p == null || currencyId == null || currencyId.isBlank() || amount < 0) return false;
+        if (!hasCoinsEngine() || p == null || currencyId == null || currencyId.isBlank() || !Double.isFinite(amount) || amount < 0) return false;
         try {
             Object curr = ceGetCurr.invoke(null, currencyId.trim());
             if (curr == null) return false;

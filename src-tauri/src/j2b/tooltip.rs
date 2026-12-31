@@ -3122,7 +3122,7 @@ fn build_rpg_root(styles: &[BakedTooltipStyle], is_touch: bool) -> Value {
 
 fn parse_hex_rgba(hex: &str, alpha: u8, fallback: [u8; 4]) -> [u8; 4] {
     let clean = hex.trim().trim_start_matches('#');
-    if clean.len() == 6 {
+    if clean.len() == 6 && clean.is_ascii() {
         if let (Ok(r), Ok(g), Ok(b)) = (
             u8::from_str_radix(&clean[0..2], 16),
             u8::from_str_radix(&clean[2..4], 16),
@@ -5408,6 +5408,15 @@ mod tests {
         // a card without live text needs none of it
         cfg.custom_cards[0].overlays.clear();
         assert!(build(&cfg).0.keys().all(|k| !k.contains("thai_")));
+    }
+
+    #[test]
+    fn parse_hex_rgba_handles_thai_without_panicking() {
+        let fb = [1, 2, 3, 255];
+        // Two Thai chars = 6 UTF-8 bytes, previously panicked slicing &clean[0..2]
+        assert_eq!(parse_hex_rgba("กข", 255, fb), fb);
+        assert_eq!(parse_hex_rgba("#กข", 200, fb), fb);
+        assert_eq!(parse_hex_rgba("#1a2b3c", 200, fb), [0x1a, 0x2b, 0x3c, 200]);
     }
 
     #[test]

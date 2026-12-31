@@ -229,13 +229,20 @@
             </div>
           </div>`;
         }
-        const [fw, fh] = el.animFrameSize || [0, 0];
+        const safeImgSrc = (s) => (typeof s === 'string' && /^data:image\/[a-z0-9.+-]+;base64,[A-Za-z0-9+/=\s]*$/i.test(s) ? s : '');
+        const escHtml = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+        const rawSize = Array.isArray(el.animFrameSize) ? el.animFrameSize : [0, 0];
+        const fw = Math.max(0, Math.round(Number(rawSize[0]) || 0));
+        const fh = Math.max(0, Math.round(Number(rawSize[1]) || 0));
         const strip = stripWidth(el);
         const n = el.animFrames.length;
         const secs = (n / fpsOf(el)).toFixed(2);
         const thumbs = el.animFrames
             .slice(0, 40)
-            .map((f, i) => `<img src="${f}" title="Frame ${i + 1}" draggable="false" />`)
+            .map((f, i) => {
+                const src = safeImgSrc(f);
+                return src ? `<img src="${escHtml(src)}" title="Frame ${i + 1}" draggable="false" />` : '';
+            })
             .join('');
         return `
           <div class="kz-anim-box">

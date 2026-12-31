@@ -2,6 +2,86 @@
 
 > เริ่มไฟล์นี้ 2026-11-23 (ก่อนหน้านี้บันทึกอยู่ใน `HANDOFF.md` และ `docs/*.md`)
 
+## v1.3.4 (2027-01-01)
+
+### English
+
+#### Plugins Updated (Recommended Security & Stability Update)
+- **Updated `KaizerCore-1.2.3.jar`** and **`KaizerProxy-1.0.4.jar`** (`KaizerConverter-1.1.0.jar`, `KaizerExtension-1.0.6.jar`, and `KaizerMarket-0.1.0.jar` unchanged).
+- **Upgrade note (Important for `KaizerProxy` users):** `bedrock.proxy-link` in `KaizerCore`'s `config.yml` now defaults to `false` for standalone servers. If your server uses **KaizerProxy**, make sure `bedrock.proxy-link: true` is set in `config.yml` before restarting.
+- **Security & Stability (`KaizerCore` 1.2.3):**
+  - Hardened numeric input parsing and economy payment checks across Java and Bedrock menus.
+  - Hardened `kaizer:geyser` proxy channel verification and memory limits.
+  - Hardened `LiveSync` request authentication, signature replay protection, host handling, and request timeouts.
+  - Hardened placeholder/session variable resolution and `console:` action argument handling.
+- **Fixed (`KaizerProxy` 1.0.4):** Added fallback file move when atomic replace is unsupported by the filesystem, and fixed pack chunk tracking so duplicate or overlapping chunks cannot finalize incomplete packs.
+
+#### GUI Studio
+- **Fixed (iOS Safari) — pixel text floated above its box:** Switched GUI Studio text rendering to `KzPixel.ttf` (normalized baseline metrics) so English, numbers, Thai text, and Big Font align identically on Windows, macOS, and iOS Safari.
+- **New — Text Auto-Expand:** Changing **Size**, **Font** (`Normal` / `Big`), or **Text** on a Text element now automatically expands its frame when the text overflows, keeping the text anchored in place according to its `Align` setting (never shrinks frames you widened manually).
+- **Fixed — Smart Block "Product Grid"** generated an invalid charge action; updated to `pay:<price>` so items properly charge players.
+- **Fixed — Bedrock `bedrockFit` export crash** when a page had static text and no button/slot text.
+- **Fixed — Undo & Components losing images:** Save, Auto Save, Export, and Template Replace no longer delete live images in memory that are still needed by Undo history or unplaced Components.
+- **Fixed — Multi-tab Bundle Export (`buildBundle`)** now merges `ui/hud_screen.json` controls and `server_form.json` branches across all tabs instead of dropping later tabs.
+- **Fixed — Export & Preview crashes** on actions containing `?` with `%placeholder%` (`URIError`), invalid backdrop hex colors, narrow Smooth scrollbars (`Infinity%`), and switching tabs mid-Live Sync.
+- **Fixed — Duplicate Page (`duplicateMenu`)** now relinks scroll groups, parents, `spin:`, and `scroll:` IDs.
+- **Fixed — Inline Control** properties header no longer shows `undefined` and a blank icon.
+
+#### HUD Studio, Tooltip Studio, Dialogue Studio & J2B Converter
+- **Fixed — Text metrics across all studios:** Switched remaining `Minecraftia` text rendering in HUD Preview, HUD Forge, and J2B Tooltip PNG exports to `KzPixel.ttf` and added `document.fonts.ready` re-render.
+- **Fixed — HUD Studio Export & Live Sync** no longer abort silently in Tauri when bank budget warnings appear (now uses the desktop confirmation dialog).
+- **Fixed — HUD Studio Undo safety:** Opening or importing another project now clears Undo/Redo history so `Ctrl+Z` cannot overwrite the newly opened project.
+- **Fixed — HUD Studio Custom Bar duplicate/paste** now assigns a unique `barCustomTag` automatically instead of blocking export.
+- **Fixed — HUD Studio anchor change & shortcuts:** Changing anchor now keeps non-text elements in place accurately, and global `keydown` shortcuts no longer hijack `Ctrl+C` text selection or edit behind open modals.
+- **Fixed — Tooltip Studio standalone export** no longer wipes custom cards, 9-slice styles, or rules in an active J2B Converter session.
+- **Fixed — Tooltip Studio "Copy `/minecraft:give`"** now emits the correct animated `tooltip_style` and glyph (`\ue000`) for animated/FX cards.
+- **Fixed — J2B Converter:** Animated 2D item texture strips now crop frame 0 instead of squashing into a square icon, and rapid item clicks in 3D preview no longer mix textures or leak WebGL textures.
+- **Fixed — Dialogue Studio MCP:** `studio.switch_workspace` now sends its reply before navigating so MCP calls no longer time out.
+
+#### Desktop App, MCP Server & Security
+- **Fixed — App crashes on Thai / non-ASCII text & malformed LiveSync chunks:** Removed unsafe UTF-8 byte slicing in Java HUD import, Tooltip hex parsing, and PNG sizing, and hardened chunked HTTP decoding.
+- **Security:** Hardened HTML escaping and import validation across all studios, tightened zip/pack path validation and decompression limits, and blocked HTTP CRLF injection in LiveSync.
+- **Fixed — MCP Server & Bridge:** Project IDs with `_` / `-` and raw dropped JSON files are now supported; bare relative `outputPath` exports no longer fail; RPC timeouts now support longer exports cleanly.
+
+### ภาษาไทย
+
+#### อัปเดตปลั๊กอิน (แนะนำให้อัปเดต — แก้ความปลอดภัยและความเสถียร)
+- **อัปเดต `KaizerCore-1.2.3.jar`** และ **`KaizerProxy-1.0.4.jar`** (`KaizerConverter-1.1.0.jar`, `KaizerExtension-1.0.6.jar` และ `KaizerMarket-0.1.0.jar` ใช้ตัวเดิม)
+- **หมายเหตุสำคัญสำหรับเซิร์ฟเวอร์ที่ใช้ `KaizerProxy`:** ค่าเริ่มต้น `bedrock.proxy-link` ใน `config.yml` ของ `KaizerCore` เปลี่ยนเป็น `false` เพื่อความปลอดภัยของเซิร์ฟเวอร์ทั่วไป หากคุณใช้ **KaizerProxy** ให้ตรวจและตั้ง `bedrock.proxy-link: true` ใน `config.yml` ก่อนรีสตาร์ตเซิร์ฟเวอร์
+- **ความปลอดภัยและความเสถียร (`KaizerCore` 1.2.3):**
+  - เพิ่มความเข้มงวดในการตรวจค่าตัวเลขและการหักเงิน/สกุลเงินทั้งฝั่ง Java และ Bedrock
+  - เพิ่มการตรวจสอบช่องสื่อสาร `kaizer:geyser` และจำกัดการใช้หน่วยความจำ
+  - ปรับปรุงระบบยืนยันตัวตนของ `LiveSync`, การกัน replay ลายเซ็น, การจัดการ `Host` และ timeout
+  - ปรับปรุงการแทนค่าตัวแปรผู้เล่นและตรวจสอบอาร์กิวเมนต์ในคำสั่ง `console:`
+- **แก้ (`KaizerProxy` 1.0.4):** เพิ่ม fallback ตอนย้ายไฟล์บนระบบไฟล์ที่ไม่รองรับ atomic move และแก้การนับ chunk แพ็กไม่ให้ chunk ซ้ำปิดงานก่อนข้อมูลครบ
+
+#### GUI Studio
+- **แก้ (iOS Safari) — ข้อความฟอนต์พิกเซลลอยหลุดขึ้นบนกรอบ:** เปลี่ยนฟอนต์ฝั่ง GUI Studio ไปใช้ `KzPixel.ttf` ทำให้ข้อความอังกฤษ ตัวเลข ภาษาไทย และ Big Font ตรงกลางกรอบเท่ากันทั้งบน Windows, macOS และ iOS Safari
+- **ใหม่ — Auto-expand กรอบ Text:** เมื่อปรับ **Size**, เปลี่ยน **Font** (`Normal` / `Big`) หรือแก้ **Text** กรอบจะขยายรับข้อความอัตโนมัติโดยยึดตำแหน่งตัวอักษรเดิมตาม `Align` (และไม่หดกรอบที่ผู้ใช้ตั้งเผื่อไว้)
+- **แก้ — Smart Block "Product Grid"** ใช้ action หักเงินที่ถูกต้อง (`pay:<price>`) แล้ว
+- **แก้ — Export หน้า `bedrockFit` แครช** เมื่อในหน้ามีเฉพาะข้อความนิ่งและไม่มีปุ่ม/ช่องข้อความ
+- **แก้ — กด Undo หรือใช้ Component แล้วรูปหาย:** Save / Auto Save / Export / Replace Template จะไม่ลบรูปที่ยังใช้อยู่ในประวัติ Undo หรือ Component ออกจากการทำงานสด
+- **แก้ — Multi-tab Bundle Export (`buildBundle`)** รวม `ui/hud_screen.json` และ `server_form.json` ของทุกแท็บเข้าด้วยกันแล้ว ไม่ตัดแท็บหลังทิ้ง
+- **แก้ — Export และ Preview แครช** เมื่อ action มี `?` กับ `%placeholder%`, สี backdrop ไม่ครบหลัก, scrollbar แคบ (`Infinity%`) และสลับแท็บระหว่าง Live Sync
+- **แก้ — Duplicate หน้าเมนู (`duplicateMenu`)** เชื่อม ID ของ scroll group, parent, `spin:` และ `scroll:` ให้อัตโนมัติแล้ว
+- **แก้ — Inline Control** แสดงชื่อหัวข้อและไอคอนในหน้า Properties ถูกต้องแล้ว (ไม่ขึ้น `undefined`)
+
+#### HUD Studio, Tooltip Studio, Dialogue Studio และ J2B Converter
+- **แก้ — ตำแหน่งฟอนต์ทุกสตูดิโอ:** สลับจุดที่เหลือใน HUD Preview, HUD Forge และ J2B Tooltip PNG Export ไปใช้ `KzPixel.ttf` พร้อมวาดซ้ำเมื่อโหลดฟอนต์เสร็จ
+- **แก้ — HUD Studio Export / Live Sync** ไม่หยุดเงียบเมื่อเกินโควตา bank บนแอปเดสก์ท็อปแล้ว (แสดงหน้าต่างยืนยันได้ปกติ)
+- **แก้ — Undo ข้ามโปรเจกต์ใน HUD Studio:** ล้างประวัติ Undo/Redo ทุกครั้งที่เปิดหรือนำเข้าโปรเจกต์ใหม่
+- **แก้ — Duplicate / Copy+Paste Custom Bar** สร้าง `barCustomTag` ใหม่ให้อัตโนมัติ ไม่ติดชื่อซ้ำตอน Export
+- **แก้ — เปลี่ยน Anchor และคีย์ลัด HUD Studio:** เปลี่ยน Anchor ไม่ทำรูป/บาร์กระโดดหลุดตำแหน่ง และคีย์ลัดไม่ขวาง `Ctrl+C` ตอนคลุมดำข้อความหรือไม่ทำงานทะลุหลัง Modal
+- **แก้ — Tooltip Studio Export** ไม่ล้างการ์ด 9-slice และกฎที่ตั้งไว้ในเซสชัน J2B Converter แล้ว
+- **แก้ — ปุ่ม Copy `/minecraft:give` ใน Tooltip Studio** สร้างคำสั่ง `tooltip_style` และ glyph (`\ue000`) ถูกต้องสำหรับการ์ดที่มีแอนิเมชัน/FX
+- **แก้ — J2B Converter:** ไอคอน 2D แบบแอนิเมชันจะครอปเฟรมแรกแทนการบีบภาพ และคลิกเปลี่ยนไอเทมในพรีวิว 3D เร็วๆ ไม่สลับเท็กซ์เจอร์มั่ว
+- **แก้ — Dialogue Studio MCP:** `studio.switch_workspace` ส่งคำตอบกลับก่อนเปลี่ยนหน้า ไม่ค้างจน timeout
+
+#### โปรแกรมเดสก์ท็อป, MCP Server และความปลอดภัย
+- **แก้ — แอปเด้งดับเมื่อเจอข้อความภาษาไทย/Non-ASCII หรือ chunk ผิดรูปจาก LiveSync**
+- **ความปลอดภัย:** ปรับปรุงการ escape HTML และตัวตรวจไฟล์นำเข้าในทุกสตูดิโอ, ป้องกัน Zip Slip / จำกัดขนาดการแตกไฟล์ และกัน HTTP CRLF injection
+- **แก้ — MCP Server & Bridge:** รองรับ Project ID ที่มี `_`/`-` และไฟล์ JSON ที่วางตรง, Export ด้วยชื่อไฟล์เปล่าไม่พัง และรองรับ timeout ยาวขึ้นสำหรับงาน Export ใหญ่
+
 ## v1.3.3 (2026-12-31)
 
 ### English

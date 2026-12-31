@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { readPngSize } from './png_gen.mjs';
 import { drawPixelArt } from './art_engine.mjs';
 import { contrastRatio, auditGuiMenu, auditHudDesign } from './design_critic.mjs';
+import { ProjectStorage, validId } from './storage.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'kaizer-studio-mcp-test-'));
@@ -692,7 +693,47 @@ async function runElicitationTests() {
   }
 }
 
+function runStorageUnitTests() {
+  assert.equal(validId('kaizer_daily'), true);
+  assert.equal(validId('my-project_01'), true);
+  assert.equal(validId('../evil'), false);
+  assert.equal(validId('a/b'), false);
+  assert.equal(validId(''), false);
+  assert.equal(validId('a'.repeat(65)), false);
+
+  const stDir = path.join(tmpRoot, 'storage_unit_test');
+  const st = new ProjectStorage(stDir);
+
+  // Raw dropped JSON file with _ and - in filename (no wrapper _id/data)
+  fs.writeFileSync(
+    path.join(stDir, 'kaizer_daily-v2.json'),
+    JSON.stringify({ namespace: 'kaizer_daily', menus: [{ id: 'daily', elements: [] }] }),
+    'utf8',
+  );
+  // Invalid filename stem should be skipped by listProjects
+  fs.writeFileSync(path.join(stDir, 'bad name!.json'), JSON.stringify({ name: 'bad' }), 'utf8');
+
+  const listed = st.listProjects();
+  assert.equal(listed.length, 1);
+  assert.equal(listed[0]._id, 'kaizer_daily-v2');
+  assert.equal(listed[0].name, 'kaizer_daily');
+  assert.ok(typeof listed[0].updatedAt === 'string' && listed[0].updatedAt.length > 0);
+
+  const loaded = st.getProject('kaizer_daily-v2');
+  assert.equal(loaded._id, 'kaizer_daily-v2');
+  assert.equal(loaded.name, 'kaizer_daily');
+  assert.equal(loaded.data.namespace, 'kaizer_daily');
+
+  // Updating normalized raw project writes atomically with unique tmp file and leaves no .tmp behind
+  const updated = st.updateProject('kaizer_daily-v2', 'Kaizer Daily V2', { ...loaded.data, v: 2 });
+  assert.equal(updated.name, 'Kaizer Daily V2');
+  assert.equal(st.getProject('kaizer_daily-v2').data.v, 2);
+  const leftovers = fs.readdirSync(stDir).filter((f) => f.endsWith('.tmp'));
+  assert.equal(leftovers.length, 0, `unexpected temp files left behind: ${leftovers}`);
+}
+
 async function main() {
+  runStorageUnitTests();
   const client = startClient();
   try {
     await runOfflineTests(client);

@@ -230,7 +230,7 @@
         const place = (i, inner, name, vars, more = {}, last = i === STEPS.length - 1, tag = '') => out.push({ [`${prefix === 'words' ? '' : prefix + '_'}size_${i}${tag}`]: { type: 'panel', size: ['100%', '100%'], ...more, controls: [onlyBetween(i ? from[i] : 0, last ? 0 : from[i + 1], inner, name, vars)] } });
         if (numbered || !slots.length) {
             // one block for all sizes, each use brings its letter sizes
-            const one = sizeVars(plain.concat(slots.map(numbered)));
+            const one = sizeVars(plain.concat(numbered ? slots.map(numbered) : []));
             doc[prefix] = { type: 'panel', size: ['100%', '100%'], controls: one.def };
             // a phone never gets the largest sizes: it does not build them (each is a full copy of the page's texts)
             STEPS.forEach((s, i) => {
@@ -268,7 +268,7 @@
             return { art, words };
         };
         const plain = take(controls), slots = take(slotControls);
-        return plain.art.concat(slots.art.map(numbered), sizes(doc, ns, prefix, base * h / page, base / page, plain.words, slots.words, numbered));
+        return plain.art.concat(numbered ? slots.art.map(numbered) : [], sizes(doc, ns, prefix, base * h / page, base / page, plain.words, slots.words, numbered));
     }
 
     /** The page panel: as large as fits, in the middle, always w : h */

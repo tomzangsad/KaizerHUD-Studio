@@ -95,7 +95,11 @@
      * index: which number of the form's text says where it starts.
      */
     function slider(name, o) {
-        const btn = `button.${name}`, wide = o.wide, q = o.knob / o.len, pct = (v) => Math.round(v * 100000) / 1000 + '%';
+        const btn = `button.${name}`, wide = o.wide;
+        const len = Math.max(1, Number(o.len) || 1);
+        const knob = Math.min(Math.max(1, Number(o.knob) || 1), Math.max(1, Math.floor(len * 0.85)));
+        const q = Math.min(0.98, knob / len);
+        const pct = (v) => Math.round(v * 100000) / 1000 + '%';
         const knobSize = wide ? [pct(q / (1 - q)), '100%'] : ['100%', pct(q / (1 - q))];
         const rail = (lit) => ({
             type: 'panel', size: wide ? [pct(1 / (1 - q)), '100%'] : ['100%', pct(1 / (1 - q))],
@@ -160,10 +164,12 @@
         const [vw, vh] = windowOf(a, bar), view = `view_${slug}`, list = `list_${slug}`, FULL = ['100%', '100%'];
         // one entry for each way it moves; moves are measured in sizes of the window
         const ways = [true, false].filter(wide => bar.both || wide === bar.wide).map((wide, i) => {
-            const len = wide ? vw : vh, all = wide ? cw : ch, end = i ? '_y' : '';
+            const len = Math.max(1, wide ? vw : vh), all = Math.max(len, wide ? cw : ch), end = i ? '_y' : '';
+            const rawKnob = Math.max(12, Math.min(Math.round(len * 0.5), Math.round(len * len / all)));
+            const knob = Math.min(rawKnob, Math.max(1, Math.floor(len * 0.85)));
             return {
                 wide, len, index: index + i, rail: `rail_${slug}${end}`, name: `kz_${slug}${end}`, value: `#slider_value${end}`, part: `#travel${end}`,
-                travel: Math.max(0, (all - len) / len), knob: Math.max(12, Math.min(Math.round(len * 0.5), Math.round(len * len / all))),
+                travel: Math.max(0, (all - len) / len), knob,
                 target: wide ? '#anchored_offset_value_x' : '#anchored_offset_value_y'
             };
         });
@@ -255,7 +261,7 @@
     /** What is seen of the content: the area without its bar */
     function windowOf(a, bar) {
         const room = bar.free ? 0 : bar.thick + 2;
-        return bar.wide ? [a.w, a.h - room] : [a.w - room, a.h];
+        return bar.wide ? [Math.max(1, a.w), Math.max(1, a.h - room)] : [Math.max(1, a.w - room), Math.max(1, a.h)];
     }
 
     /**

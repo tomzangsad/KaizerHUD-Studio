@@ -2237,12 +2237,19 @@ function attachPropertyListeners(el) {
 
         cell.classList.add("active");
 
+        const elSize =
+          positionTarget.type !== "text" && positionTarget.type !== "nameplate"
+            ? positionTarget.type === "xp_label" && typeof xpBoxSize === "function"
+              ? xpBoxSize(positionTarget)
+              : positionTarget.size
+            : null;
         const newOffset = calculateOffsetForAnchorChange(
           positionTarget.anchor_from || "top_left",
           anchor,
           positionTarget.offset || [0, 0],
           App.BEDROCK_WIDTH,
           App.BEDROCK_HEIGHT,
+          elSize,
         );
 
         App.updateElement(

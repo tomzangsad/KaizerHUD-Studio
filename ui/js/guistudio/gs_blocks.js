@@ -298,7 +298,7 @@
                     out.push(Object.assign(M.newElement('button', m), {
                         name: `Buy ${itemLabel}`, label: 'BUY', x: x + 4, y: y + 36, w: cw - 8, h: 18,
                         _pic: buyPic, labelScale: 0.78, tooltip: `&e${itemLabel}\n&7Price: &6$${price}\n&aClick to buy`,
-                        actions: [`money:take:${price}`, `console:give %player_name% ${itemId.replace(/^minecraft:/, '')} 1`, `message:&aBought &f${itemLabel} &afor &6$${price}`]
+                        actions: [`pay:${price}`, `console:give %player_name% ${itemId.replace(/^minecraft:/, '')} 1`, `message:&aBought &f${itemLabel} &afor &6$${price}`]
                     }));
                 }
             }

@@ -17,6 +17,13 @@
     font-style: normal;
 }
 
+@font-face {
+    font-family: "KzPixel";
+    src: url("../fonts/KzPixel.ttf") format("truetype");
+    font-weight: normal;
+    font-style: normal;
+}
+
 /* CSS Variables */
 :root {
     --bg-primary: #0d0d12;
@@ -625,7 +632,7 @@ body {
 }
 
 .preview-element.is-text {
-    font-family: "Minecraftia", monospace;
+    font-family: "KzPixel", monospace;
     font-size: 8px;
     white-space: nowrap;
     display: flex;

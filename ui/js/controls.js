@@ -793,7 +793,7 @@ function renderProperties() {
             <label title="More cells = a sharper map, but more pictures for the phone to draw and more data">Detail</label>
 
             <select id="prop-map-cells">
-              ${[[32, "32 x 32 (lightest)"], [40, "40 x 40"], [48, "48 x 48 (sharpest)"]].map(([n, t]) => `<option value="${n}" ${(el.mapCells || 32) === n ? "selected" : ""}>${t}</option>`).join("")}
+              ${[[88, "88 x 88 (HD 1:1 - Java + Bedrock HD)"], [48, "48 x 48 (legacy sharp)"], [40, "40 x 40 (legacy)"], [32, "32 x 32 (legacy lightest)"]].map(([n, t]) => `<option value="${n}" ${(el.mapCells || 32) === n ? "selected" : ""}>${t}</option>`).join("")}
             </select>
 
           </div>
@@ -876,7 +876,10 @@ function renderProperties() {
 
           </div>` : ""}
 
-          <div class="kz-note">Any size (always square, at least ${el.mapCells || 32} px): ${el.mapCells || 32} cells, 1 cell = ${(Math.max(1, (el.size ? el.size[0] : 96) / (el.mapCells || 32))).toFixed(2).replace(/\.?0+$/, "")} px = ${el.mapBlocksPerCell || 2} block${(el.mapBlocksPerCell || 2) > 1 ? "s" : ""}. Whole-pixel cells (64, 96, 128 for 32 cells) look the most even. The arrow turns the way the player faces. Needs the KaizerCore plugin (<code>minimap.enabled: true</code> in its config.yml). The server draws the area around each player. Java: export the Java HUD for BetterHud and the same map shows on their HUD (else KaizerCore gives them a map in the off hand).</div>
+          <div class="kz-note">${(el.mapCells || 32) >= 88
+            ? `HD 1:1 mode: Java BetterHud draws 88 x 88 1px True Color tiles with metallic bezel on top and 8x8 mob faces; Bedrock automatically receives KaizerCore's collision-free 67 x 61 HD glyph pack. Needs KaizerCore 1.2.3+ (<code>minimap.enabled: true</code>).`
+            : `Legacy grid (${el.mapCells || 32} cells, 1 cell = ${(Math.max(1, (el.size ? el.size[0] : 96) / (el.mapCells || 32))).toFixed(2).replace(/\.?0+$/, "")} px = ${el.mapBlocksPerCell || 2} block${(el.mapBlocksPerCell || 2) > 1 ? "s" : ""}). Switch Detail to 88 x 88 for the new HD 1:1 Java + Bedrock minimap.`
+          }</div>
 
         </div>
 
@@ -2103,8 +2106,10 @@ function attachPropertyListeners(el) {
     bindInput("prop-map-blocks", "change", (val) => App.updateElement(el.id, { mapBlocksPerCell: parseInt(val, 10) || 2 }));
     bindInput("prop-map-cells", "change", (val) => {
       const n = parseInt(val, 10) || 32;
-      // keep about the same size on screen, snapped to the new cell count
-      App.updateElement(el.id, { mapCells: n, size: [el.size[0], el.size[1]] });
+      const s = Math.max(n, el.size ? el.size[0] : 88);
+      const patch = { mapCells: n, size: [s, s] };
+      if (n >= 88 && (el.mapBlocksPerCell || 2) > 1) patch.mapBlocksPerCell = 1;
+      App.updateElement(el.id, patch);
     });
     bindInput("prop-map-hide-coords", "change", (val, input) => App.updateElement(el.id, { mapHideCoords: !!input.checked }, true));
     bindInput("prop-map-bg-alpha", "input", (val) => {

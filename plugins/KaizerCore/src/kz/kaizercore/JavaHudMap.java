@@ -42,6 +42,7 @@ final class JavaHudMap {
         volatile long asked;
         long lastSig = Long.MIN_VALUE;
         long lastPinsAt;
+        long lastEntAt;
         char lastDir;
     }
 
@@ -98,7 +99,7 @@ final class JavaHudMap {
         if (a.length != 6) return "";
         try {
             int n = Integer.parseInt(a[1]), step = Integer.parseInt(a[3]), px = Integer.parseInt(a[4]), row = Integer.parseInt(a[5]);
-            n = Math.max(16, Math.min(64, n));
+            n = Math.max(16, Math.min(96, n));
             Spec spec = new Spec(n, "c".equals(a[2]), Math.max(1, Math.min(16, step)), Math.max(1, Math.min(8, px)));
             if (!spec.equals(v.spec)) v.spec = spec;
             String[] rows = v.rows;
@@ -152,7 +153,8 @@ final class JavaHudMap {
     private void draw(Player p, View v, Spec s, long now) {
         Location loc = p.getLocation();
         World w = p.getWorld();
-        int step = s.step(), n = s.n();
+        int n = s.n();
+        int step = n >= 72 ? map.hdZoom(p) : s.step();
         int band = map.band(w, loc.getY());
         int cellX = Math.floorDiv((int) Math.floor(loc.getX()), step);
         int cellZ = Math.floorDiv((int) Math.floor(loc.getZ()), step);
@@ -168,30 +170,80 @@ final class JavaHudMap {
         sig = sig * 31 + cellX;
         sig = sig * 31 + cellZ;
         sig = sig * 31 + s.hashCode();
+        sig = sig * 31 + step;
         sig = sig * 31 + map.revision();
 
-        boolean mapChanged = sig != v.lastSig || v.rows.length != n;
+        boolean entOn = map.showEntities() && map.layerOn(p.getUniqueId(), "entities");
+        boolean mapChanged = sig != v.lastSig || v.rows.length != n || (entOn && now - v.lastEntAt >= 500L);
         if (mapChanged) {
             v.lastSig = sig;
+            if (entOn) v.lastEntAt = now;
             int half = n / 2;
             double h = n / 2.0, hSq = h * h;
             boolean circle = s.circle();
+            boolean rich = map.richColors();
             MapRenderer.Sampler sampler = map.renderer().sampler(w, band);
-            String[] rows = new String[n];
-            int[] line = new int[n];
+            int[][] raw = new int[n][n];
             for (int r = 0; r < n; r++) {
                 int bz = (cellZ + r - half) * step + step / 2;
                 double dy = r + 0.5 - h, dySq = dy * dy;
+                int[] line = raw[r];
                 for (int c = 0; c < n; c++) {
                     if (circle) {
                         double dx = c + 0.5 - h;
                         if (dx * dx + dySq > hSq) { line[c] = -1; continue; }
                     }
                     int bx = (cellX + c - half) * step + step / 2;
-                    line[c] = MapRenderer.paletteRgb(sampler.pixel(bx, bz));
+                    line[c] = rich
+                            ? sampler.cellRgb(bx, bz, step)
+                            : MapRenderer.paletteRgb(sampler.pixel(bx, bz));
                 }
-                rows[r] = row(line, s.px());
             }
+            int[][] grid = new int[n][n];
+            if (rich && n >= 64) {
+                // Pure 2D symmetric RGB quantization (ZERO horizontal smearing and ZERO gray-stone colour tint):
+                // pick the richest palette step that fits safely below Minecraft's 2MB BossBar NBT cap.
+                int[] steps = {16, 20, 24, 32, 44};
+                for (int st : steps) {
+                    quantize2D(raw, grid, st, st, st);
+                    if (countRuns(grid) <= 1850) break;
+                }
+            } else if (rich) {
+                quantize2D(raw, grid, 12, 12, 12);
+            } else {
+                for (int r = 0; r < n; r++) System.arraycopy(raw[r], 0, grid[r], 0, n);
+            }
+            if (entOn) {
+                double leftCells = cellX - half;
+                double topCells = cellZ - half;
+                int cap = Math.min(12, map.maxEntities());
+                java.util.List<MapEntities.Entry> ents = MapEntities.collect(p, w, band, leftCells, topCells, n, n, step, 1.0, loc.getX(), loc.getZ(), cap);
+                for (MapEntities.Entry en : ents) {
+                    int ec = Math.floorDiv((int) Math.floor(en.x()), step) - (cellX - half);
+                    int er = Math.floorDiv((int) Math.floor(en.z()), step) - (cellZ - half);
+                    int[][] face = n >= 72
+                            ? MapEntities.faceGrid(plugin, p, en, 8, null)
+                            : MapEntities.faceGrid(plugin, p, en, 5, null);
+                    int top = er - face.length / 2, left = ec - face[0].length / 2;
+                    for (int fr = 0; fr < face.length; fr++) {
+                        int gr = top + fr;
+                        if (gr < 0 || gr >= n) continue;
+                        double dy = gr + 0.5 - h, dySq = dy * dy;
+                        for (int fc = 0; fc < face[fr].length; fc++) {
+                            int gc = left + fc;
+                            if (gc < 0 || gc >= n) continue;
+                            if (circle) {
+                                double dx = gc + 0.5 - h;
+                                if (dx * dx + dySq > hSq) continue;
+                            }
+                            int argb = face[fr][fc];
+                            if ((argb >>> 24) >= 128) grid[gr][gc] = argb & 0xFFFFFF;
+                        }
+                    }
+                }
+            }
+            String[] rows = new String[n];
+            for (int r = 0; r < n; r++) rows[r] = row(grid[r], s.px());
             v.rows = rows;
         }
 
@@ -210,6 +262,36 @@ final class JavaHudMap {
             }
             v.pins = pins.toString();
         }
+    }
+
+    /** Pure per-pixel 2D RGB quantization (never chains horizontally, so zero streaks or stripes). */
+    private static void quantize2D(int[][] raw, int[][] dst, int sr, int sg, int sb) {
+        int hr = sr / 2, hg = sg / 2, hb = sb / 2;
+        for (int r = 0; r < raw.length; r++) {
+            int[] srcRow = raw[r], dstRow = dst[r];
+            for (int c = 0; c < srcRow.length; c++) {
+                int rgb = srcRow[c];
+                if (rgb < 0) { dstRow[c] = -1; continue; }
+                int rr = Math.min(255, ((rgb >> 16 & 255) + hr) / sr * sr);
+                int gg = Math.min(255, ((rgb >> 8 & 255) + hg) / sg * sg);
+                int bb = Math.min(255, ((rgb & 255) + hb) / sb * sb);
+                dstRow[c] = (rr << 16) | (gg << 8) | bb;
+            }
+        }
+    }
+
+    private static int countRuns(int[][] grid) {
+        int total = 0;
+        for (int[] line : grid) {
+            int i = 0, len = line.length;
+            while (i < len) {
+                int c = line[i], j = i + 1;
+                while (j < len && line[j] == c) j++;
+                total++;
+                i = j;
+            }
+        }
+        return total;
     }
 
     /** the pin picture's size for px per cell (same as the Java HUD export: about 2.8 cells, at least 9 px) */

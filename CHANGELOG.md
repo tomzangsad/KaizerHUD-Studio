@@ -2,6 +2,62 @@
 
 > เริ่มไฟล์นี้ 2026-11-23 (ก่อนหน้านี้บันทึกอยู่ใน `HANDOFF.md` และ `docs/*.md`)
 
+## v1.3.5 (2027-01-02)
+
+### English
+
+#### Plugins Updated
+- **Updated `KaizerCore-1.2.4.jar`** (`KaizerConverter-1.1.0.jar`, `KaizerExtension-1.0.6.jar`, `KaizerProxy-1.0.4.jar`, and `KaizerMarket-0.1.0.jar` unchanged).
+
+#### Hologram Cursor Optimization (Java)
+- **Silky, TPS-Immune Hologram Cursor (`KaizerCore` 1.2.4):**
+  - Added packet-level cursor interpolation (`java.cursor-interpolation-ticks: 2`) paired with EMA-smoothed look-ahead prediction (`java.cursor-prediction: 0.85`) to eliminate 20Hz tick-phase micro-stutter without extra latency or stop bounce.
+  - Added network-thread hover visuals & tooltip tracking (`java.fast-cursor-hover: true`) so button highlights and tooltips respond immediately even during TPS drops or server ping spikes.
+
+#### HD Cross-Platform Minimap & Rich World Map (`/map`)
+- **Authentic Biome Terrain, Translucent Water & Mob Silhouettes (`KaizerCore` 1.2.4):**
+  - Bundled vanilla block colour tables (`blocks.txt`), biome grass/foliage/water tints (`biomes.txt`), and 100+ authentic Minecraft mob face silhouettes (`faces.txt`), adapted from [BedrockMinimap](https://github.com/yaayaas9/BedrockMinimap) (GPL-3.0, with author permission).
+  - Added translucent depth-blended water, two-direction NW hill shading, real `8×8` player skin heads, and 4-connected silhouette outlines (dark for animals/passive, red for hostiles, white for players) across both Java and Bedrock World Maps & Minimaps (`minimap.rich-colors: true`, `minimap.show-entities: true`, `minimap.max-entities: 32`).
+- **New Collision-Free Bedrock HD Minimap (`kaizer_minimap.mcpack`):**
+  - Auto-generates and delivers a crisp Bedrock HD HUD minimap with an **Auto-Safe PUA Scanner** that inspects existing Geyser/ItemsAdder/Nexo packs and automatically picks 5 free PUA glyph pages — fixing mobile RenderDragon neon color distortion at 60% and 100% UI Scale Modifier and preventing font collisions.
+  - Supports 3 live quality tiers (`HIGH` `122×122` default, `MEDIUM` `82×82`, `NORMAL` `61×61`), circle/square shapes, left/right corner placement, and 1–4 block/cell zoom via `/kcore minimap quality|zoom|circle|square|left|right`.
+  - Uses exact `9×10` PUA glyph pitch for seamless 1:1 square pixels with zero cross-page drips or word-wrap.
+- **HD Java Minimap (`88×88` 1px True Color):**
+  - Upgraded HUD Studio's Minimap element to default to `88×88` HD 1:1 mode (Java BetterHud `88×88` 1px true-color map + Bedrock HD pack) while retaining legacy `32/40/48` options.
+  - Updated player directional arrows across Java export, Bedrock HD minimap, and Studio Preview to crisp white bevelled pointers with `#12161e` dark outlines.
+- **Ultra-Sharp Bedrock World Map (`/map` `worldmap.mcpack` v2):**
+  - Upgraded Bedrock `/map` glyph encoding (`map-palette: 2`, backward-compatible with v1 packs) to **640 True-RGB colors** (eliminating grey water blotches) on existing PUA pages `F4..F8`.
+  - Raised default Bedrock World Map resolution to `568×320` (`mapBedrock: 128`) with smooth `1.35×` touch-draggable scale and exact 1:1 `8×8` mob face pixel art for crisp, compact icons.
+- **Bedrock HUD & Title Channel Stability:**
+  - Refined `TitleChannel`, `BedrockHex`, `BedrockMenus`, and `GeyserPacks` so HD Minimap frames coexist cleanly alongside custom HUDs (ItemsAdder/BetterHud/HUD Studio) without corrupting status bars or UI frames.
+
+### ภาษาไทย
+
+#### อัปเดตปลั๊กอิน
+- **อัปเดต `KaizerCore-1.2.4.jar`** (`KaizerConverter-1.1.0.jar`, `KaizerExtension-1.0.6.jar`, `KaizerProxy-1.0.4.jar` และ `KaizerMarket-0.1.0.jar` ใช้ตัวเดิม)
+
+#### ปรับความลื่นไหลของเคอร์เซอร์โฮโลแกรม (Java)
+- **เคอร์เซอร์โฮโลแกรมลื่นและทน TPS ตก (`KaizerCore` 1.2.4):**
+  - เพิ่มการเกลี่ยการเคลื่อนที่ระดับแพ็กเก็ต (`java.cursor-interpolation-ticks: 2`) คู่กับ EMA Look-ahead Prediction (`java.cursor-prediction: 0.85`) ลดอาการกระตุกจังหวะ 20Hz โดยไม่เพิ่มดีเลย์และไม่เด้งตอนหยุด
+  - เพิ่ม `java.fast-cursor-hover: true` ให้อัปเดตสี hover ปุ่มและ tooltip บน network thread ทันที แม้ตอนเซิร์ฟเวอร์ TPS ตกหรือปิงสูง
+
+#### มินิแมพ HD ข้ามแพลตฟอร์ม และแผนที่โลก `/map` โฉมใหม่
+- **สีบล็อก/ไบโอมสมจริง น้ำใสไล่ระดับ และหน้าสัตว์/มอนสเตอร์ Minecraft แท้ (`KaizerCore` 1.2.4):**
+  - เพิ่มตารางสีบล็อก (`blocks.txt`), สีไบโอมหญ้า/ใบไม้/น้ำ (`biomes.txt`) และหน้ามอนสเตอร์/สัตว์กว่า 100 ชนิด (`faces.txt`) โดยดัดแปลงแนวทางจาก [BedrockMinimap](https://github.com/yaayaas9/BedrockMinimap) (GPL-3.0, ได้รับอนุญาตจากเจ้าของโปรเจกต์แล้ว)
+  - เพิ่มน้ำใสเห็นพื้นใต้น้ำ, แสงเงาความสูง NW Hill-shading, หัวสกินผู้เล่น `8×8` จริง และขอบไอคอน 4 ทิศ (ขอบดำ = สัตว์, ขอบแดง = มอนสเตอร์, ขอบขาว = ผู้เล่น) ครบทั้ง Java และ Bedrock (`/map` และมินิแมพ)
+- **มินิแมพ HD ฝั่ง Bedrock แบบไม่ชนฟอนต์ (`kaizer_minimap.mcpack`):**
+  - สร้างและส่งแพ็กมินิแมพ HD อัตโนมัติพร้อม **Auto-Safe PUA Scanner** สแกนแพ็กใน Geyser/ItemsAdder/Nexo เพื่อเลือกหน้า PUA ว่าง 5 หน้าโดยอัตโนมัติ — แก้ปัญหาสีเพี้ยนนีออนบนมือถือตอนปรับ UI Scale 60% / 100% และป้องกันการชนฟอนต์
+  - เลือกความละเอียดได้ 3 ระดับ (`HIGH` `122×122` ค่าเริ่มต้น, `MEDIUM` `82×82`, `NORMAL` `61×61`), สลับทรงกลม/สี่เหลี่ยม, ย้ายมุมซ้าย/ขวา และปรับซูม 1–4 ได้สดด้วย `/kcore minimap quality|zoom|circle|square|left|right`
+  - แก้สัดส่วน glyph เป็น `9×10` พิกเซลเป๊ะ ให้ภาพสี่เหลี่ยมจัตุรัส 1:1 ไม่มีเส้นย้อยหรือตัดบรรทัดผิด
+- **มินิแมพ HD ฝั่ง Java (`88×88` 1px True Color):**
+  - อัปเกรด Minimap ใน HUD Studio ให้ค่าเริ่มต้นเป็นโหมด `88×88` HD 1:1 (Java BetterHud `88×88` สีแท้ 1px + Bedrock HD อัตโนมัติ) พร้อมคงตัวเลือก `32/40/48` เดิมไว้
+  - เปลี่ยนลูกศรผู้เล่นใน Java Export, มินิแมพ Bedrock และ Preview เป็นลูกศรสีขาวขอบเข้ม `#12161e` สไตล์ Kaizer
+- **แผนที่โลก `/map` ฝั่ง Bedrock คมชัด 640 สี (`worldmap.mcpack` v2):**
+  - อัปเกรดพาเลตต์ฝั่ง Bedrock (`map-palette: 2`, รองรับแพ็ก v1 เดิมย้อนหลัง) เป็น **640 สี True-RGB** แก้ปัญหาน้ำเป็นปื้นสีเทา โดยใช้หน้า PUA `F4..F8` เดิม
+  - เพิ่มความละเอียดแผนที่เริ่มต้นเป็น `568×320` (`mapBedrock: 128`) พร้อมสเกลลากนิ้ว `1.35×` และไอคอนสัตว์ `8×8` แบบ 1:1 แท้ คมชัดไม่แตกและขนาดกำลังพอดี
+- **ความเสถียรของ HUD ฝั่ง Bedrock:**
+  - ปรับปรุง `TitleChannel`, `BedrockHex`, `BedrockMenus` และ `GeyserPacks` ให้มินิแมพ HD ทำงานร่วมกับ HUD อื่น (ItemsAdder / BetterHud / HUD Studio) ได้โดยไม่ทำให้บาร์หรือกรอบ HUD พัง
+
 ## v1.3.4 (2027-01-01)
 
 ### English

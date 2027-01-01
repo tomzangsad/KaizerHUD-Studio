@@ -883,6 +883,42 @@ pub fn generate_kaizer_multibar_config_yml_with(elements: &[Value], channel: Hud
 }
 
 /// Returns the bar with its position taken from the parent HP / food bar.
+/// Returns a collision-free texture directory for a bar element.
+/// When multiple bars in a project share the exact same `barTexturePath` (e.g. default `fill_hp/horizontal/16`),
+/// later bars receive a `_2`, `_3`, ... suffix so their 16 slices never overwrite an earlier bar's PNGs.
+pub fn unique_bar_texture_path(elements: &[Value], bar: &Value) -> String {
+    let resolved = resolve_bar_for_render(elements, bar);
+    let raw = js_string(get(&resolved, "barTexturePath"));
+    let base = raw.trim_end_matches('/').to_string();
+    if base.is_empty() {
+        return base;
+    }
+    let bar_id = get(bar, "id");
+    let mut seen_before = 0usize;
+    for el in elements {
+        if el_type(el) != "bar" {
+            continue;
+        }
+        let same = match (bar_id, get(el, "id")) {
+            (Some(a), Some(b)) => a == b,
+            _ => std::ptr::eq(el, bar),
+        };
+        if same {
+            break;
+        }
+        let other = resolve_bar_for_render(elements, el);
+        let other_base = js_string(get(&other, "barTexturePath")).trim_end_matches('/').to_string();
+        if other_base == base {
+            seen_before += 1;
+        }
+    }
+    if seen_before == 0 {
+        base
+    } else {
+        format!("{}_{}", base, seen_before + 1)
+    }
+}
+
 pub fn resolve_bar_for_render(elements: &[Value], bar: &Value) -> Value {
     let bt = js_string(get(bar, "barType"));
     let parent_type = match bt.as_str() {
@@ -1422,7 +1458,7 @@ pub fn generate_hud_screen_json_with(namespace: &str, elements: &[Value], opts: 
             let tag = get_bar_default_prefix(bar, elements);
             let base = if str_eq(get(bar, "barType"), "custom") { tag.clone() } else { js_string(get(bar, "barType")) };
             let vis = build_visibility_condition(bar, elements);
-            let tex_base = js_string(get(&resolved, "barTexturePath"));
+            let tex_base = unique_bar_texture_path(elements, bar);
             let mut bar_controls = vec![];
             for i in 1..=16 {
                 let mut source = bar_level_condition(&tag, i);

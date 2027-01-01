@@ -356,9 +356,7 @@ pub fn build_pack_files(view: &ProjectView) -> Vec<(String, Vec<u8>)> {
         let resolved = codegen::resolve_bar_for_render(elements, bar);
         if let Some(Value::Array(slices)) = get(&resolved, "slicedImages") {
             if slices.len() == 16 {
-                let base = js::js_string(get(&resolved, "barTexturePath"))
-                    .trim_end_matches('/')
-                    .to_string();
+                let base = codegen::unique_bar_texture_path(elements, bar);
                 for (i, s) in slices.iter().enumerate() {
                     let url = match s.as_str() {
                         Some(u) if !u.is_empty() => u,

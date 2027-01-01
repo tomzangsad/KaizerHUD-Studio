@@ -293,20 +293,25 @@
             } else if (el.type === 'minimap') {
                 if (items.some((i) => i.kind === 'minimap')) { notes.push(`"${base.name}": only the first Minimap is drawn — skipped`); continue; }
                 // BetterHud bitmap <image:...> and <space:...> stay exact 1:1 pixels only at scale: 1.
-                // Pick integer cell size k (1..8) and even grid count n (16..64) so s = n * k matches Size (px) closely.
-                const wantN = [32, 40, 48].includes(+el.mapCells) ? +el.mapCells : 32;
-                const [w, h] = (pos.size || el.size || [96, 96]).map((v) => +v || 96);
+                // HD 88x88 mode uses k=1 (1x1 GUI px per cell, 1 block per pixel); legacy modes pick k in 1..8 and n in 16..96.
+                const wantN = [32, 40, 48, 88].includes(+el.mapCells) ? +el.mapCells : 32;
+                const [w, h] = (pos.size || el.size || [wantN === 88 ? 88 : 96, wantN === 88 ? 88 : 96]).map((v) => +v || (wantN === 88 ? 88 : 96));
                 const rawSize = Math.min(w, h);
                 const s0 = Math.max(16, Math.min(240, Math.round(rawSize)));
                 let best = null;
-                for (let kTry = 1; kTry <= 8; kTry++) {
-                    const nTry = Math.max(16, Math.min(64, 2 * Math.round(s0 / (2 * kTry))));
-                    const sTry = nTry * kTry;
-                    if (sTry > 240) continue;
-                    const err = Math.abs(sTry - s0);
-                    const nDiff = Math.abs(nTry - wantN);
-                    const score = err * 100 + nDiff;
-                    if (!best || score < best.score) best = { k: kTry, n: nTry, s: sTry, score };
+                if (wantN === 88) {
+                    const nHd = Math.max(64, Math.min(96, 2 * Math.round(s0 / 2)));
+                    best = { k: 1, n: nHd, s: nHd, score: 0 };
+                } else {
+                    for (let kTry = 1; kTry <= 8; kTry++) {
+                        const nTry = Math.max(16, Math.min(96, 2 * Math.round(s0 / (2 * kTry))));
+                        const sTry = nTry * kTry;
+                        if (sTry > 240) continue;
+                        const err = Math.abs(sTry - s0);
+                        const nDiff = Math.abs(nTry - wantN);
+                        const score = err * 100 + nDiff;
+                        if (!best || score < best.score) best = { k: kTry, n: nTry, s: sTry, score };
+                    }
                 }
                 const { k, n, s } = best || { k: 2, n: wantN, s: wantN * 2 };
                 const b = screenBox(pos, w, h);
@@ -315,7 +320,7 @@
                 items.push({
                     ...base, kind: 'minimap', box: b, n, k, s,
                     circle: el.mapShape === 'circle',
-                    step: [1, 2, 4].includes(+el.mapBlocksPerCell) ? +el.mapBlocksPerCell : 2,
+                    step: [1, 2, 4].includes(+el.mapBlocksPerCell) ? +el.mapBlocksPerCell : (wantN === 88 ? 1 : 2),
                     bg: Array.isArray(el.mapBgColor) ? el.mapBgColor : [0, 0, 0],
                     bgAlpha: el.mapBgAlpha === undefined ? 0.45 : Math.max(0, Math.min(1, +el.mapBgAlpha)),
                     border: el.mapBorder !== false,
@@ -534,19 +539,24 @@
             add(`kzm_${len}`, await helper.draw(len * k, k, (ctx) => { ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, len * k, k); }));
             textImages[`kzm${len}`] = { name: `${dir}/kzm_${len}.png` };
         }
-        // the player: an arrow turned 16 ways (a = north, clockwise)
-        const a = Math.max(9, 3 * k);
+        // Kaizer signature white pointer arrow turned 16 ways (a = north, clockwise), anti-aliased
+        const a = Math.max(15, 3 * k);
         for (let d = 0; d < 16; d++) {
             const letter = String.fromCharCode(97 + d);
             add(`kza_${letter}`, await helper.draw(a, a, (ctx) => {
                 ctx.imageSmoothingEnabled = true;
                 ctx.translate(a / 2, a / 2);
                 ctx.rotate(d * Math.PI / 8);
-                const u = a / 32;
+                const u = a / 60;
                 ctx.beginPath();
-                ctx.moveTo(0, -13 * u); ctx.lineTo(10 * u, 12 * u); ctx.lineTo(0, 6 * u); ctx.lineTo(-10 * u, 12 * u); ctx.closePath();
-                ctx.fillStyle = '#fff'; ctx.fill();
-                ctx.lineWidth = Math.max(1, 2 * u); ctx.strokeStyle = '#1e1e1e'; ctx.lineJoin = 'round'; ctx.stroke();
+                ctx.moveTo(0, -24 * u); ctx.lineTo(19 * u, 20.5 * u); ctx.lineTo(0, 10.5 * u); ctx.lineTo(-19 * u, 20.5 * u); ctx.closePath();
+                ctx.fillStyle = '#12161e'; ctx.fill();
+                ctx.beginPath();
+                ctx.moveTo(0, -17.5 * u); ctx.lineTo(14 * u, 15 * u); ctx.lineTo(0, 6.5 * u); ctx.lineTo(-14 * u, 15 * u); ctx.closePath();
+                ctx.fillStyle = '#ffffff'; ctx.fill();
+                ctx.beginPath();
+                ctx.moveTo(0, -17.5 * u); ctx.lineTo(14 * u, 15 * u); ctx.lineTo(0, 6.5 * u); ctx.closePath();
+                ctx.fillStyle = '#cbd5e1'; ctx.fill();
             }));
             textImages[`kza_${letter}`] = { name: `${dir}/kza_${letter}.png` };
         }
@@ -566,56 +576,94 @@
             ctx.beginPath(); ctx.arc(16, 12, 3.6, 0, Math.PI * 2); ctx.fillStyle = '#ffffff'; ctx.fill();
         }));
         for (let r = 0; r < n; r++) textImages[`kzpin_${r}`] = { name: `${dir}/pin.png`, y: Math.round(r * k + k / 2 - ps) };
-        const half = s / 2;
-        const inCircle = (x, y, r) => (x + 0.5 - half) ** 2 + (y + 0.5 - half) ** 2 <= r * r;
-        // background (the colour of places not seen yet)
+        const pad = 6;
+        const D = Math.min(240, s + pad * 2);
+        const halfD = D / 2;
+        const drawCornerGuard = (ctx, size) => {
+            // 1/255 alpha corner pixels prevent BetterHud from auto-trimming transparent margins
+            ctx.fillStyle = 'rgba(0,0,0,0.004)';
+            ctx.fillRect(0, 0, 1, 1);
+            ctx.fillRect(size - 1, size - 1, 1, 1);
+        };
+        // background (obsidian disc / rounded square with soft shadow halo)
         let bg = null;
         if (it.bgAlpha > 0) {
-            add('bg', await helper.draw(s, s, (ctx) => {
-                ctx.fillStyle = rgbCss(it.bg, it.bgAlpha);
-                for (let y = 0; y < s; y++) for (let x = 0; x < s; x++) if (!it.circle || inCircle(x, y, half)) ctx.fillRect(x, y, 1, 1);
+            add('bg', await helper.draw(D, D, (ctx) => {
+                ctx.imageSmoothingEnabled = true;
+                if (it.circle) {
+                    const grad = ctx.createRadialGradient(halfD, halfD, s * 0.46, halfD, halfD, halfD);
+                    grad.addColorStop(0, 'rgba(20,24,32,0.94)');
+                    grad.addColorStop(0.85, 'rgba(20,24,32,0.88)');
+                    grad.addColorStop(1, 'rgba(8,10,14,0)');
+                    ctx.fillStyle = grad;
+                    ctx.beginPath(); ctx.arc(halfD, halfD, halfD, 0, Math.PI * 2); ctx.fill();
+                } else {
+                    ctx.fillStyle = 'rgba(20,24,32,0.94)';
+                    ctx.fillRect(pad - 2, pad - 2, s + 4, s + 4);
+                }
+                drawCornerGuard(ctx, D);
             }));
             images[`${ns}_kzmap_bg`] = { type: 'single', file: `${dir}/bg.png` };
-            bg = { id: `${ns}_kzmap_bg`, dx: 0, dy: 0 };
+            bg = { id: `${ns}_kzmap_bg`, dx: -Math.round((D - s) / 2), dy: -Math.round((D - s) / 2) };
         }
-        // frame: the user's picture, else a ring for a circle, else an outline
+        // frame: rendered via texts: (<image:kzframe>) so BetterHud draws it ON TOP of map rows & pins!
         let frame = null;
         if (it.frameImage) {
-            const fs = Math.round(s + it.framePad);
+            const fs = Math.min(240, Math.round(s + it.framePad));
             const b64 = await helper.prepare(it.frameImage, fs, fs, null);
-            const bb = helper.bbox ? await helper.bbox('data:image/png;base64,' + b64, 0, 0, fs, fs) : null;
-            const off = -Math.round(it.framePad / 2);
-            if (bb) {
-                add('frame', await helper.crop('data:image/png;base64,' + b64, bb.x, bb.y, bb.w, bb.h));
-                frame = { dx: off + bb.x, dy: off + bb.y };
-            } else {
-                add('frame', b64);
-                frame = { dx: off, dy: off };
-            }
-        } else if (it.circle) {
-            // as HUD Studio's ring: Ring Width / Ring Size in px (default 2.7 / 0.7 cells)
-            const out = it.ringOut !== undefined ? Math.max(0, +it.ringOut) : 0.7 * k;
-            const width = it.ringWidth !== undefined ? Math.max(0.5, +it.ringWidth) : 2.7 * k;
-            const D = Math.round(s + 2 * out), R = D / 2, Ri = Math.max(1, R - width);
-            const col = rgbCss(it.border ? it.borderColor : it.bg, 1);
-            add('frame', await helper.draw(D, D, (ctx) => {
-                ctx.fillStyle = col;
-                for (let y = 0; y < D; y++) for (let x = 0; x < D; x++) {
-                    const d = Math.hypot(x + 0.5 - R, y + 0.5 - R);
-                    if (d <= R && d >= Ri) ctx.fillRect(x, y, 1, 1);
-                }
-            }));
-            frame = { dx: -Math.round(out), dy: -Math.round(out) };
+            const off = -Math.round((fs - s) / 2);
+            add('frame', b64);
+            frame = { dx: off, dy: off, h: fs };
         } else if (it.border) {
-            add('frame', await helper.draw(s + 4, s + 4, (ctx) => {
-                ctx.fillStyle = rgbCss(it.borderColor, 1);
-                ctx.fillRect(0, 0, s + 4, 2); ctx.fillRect(0, s + 2, s + 4, 2); ctx.fillRect(0, 0, 2, s + 4); ctx.fillRect(s + 2, 0, 2, s + 4);
+            const off = -Math.round((D - s) / 2);
+            add('frame', await helper.draw(D, D, (ctx) => {
+                ctx.imageSmoothingEnabled = true;
+                const drawCompass = (ch, cx, cy, col) => {
+                    ctx.font = `bold ${Math.max(7, Math.round(D * 0.085))}px sans-serif`;
+                    ctx.textAlign = 'center';
+                    ctx.textBaseline = 'middle';
+                    ctx.lineWidth = Math.max(1.5, D * 0.022);
+                    ctx.strokeStyle = 'rgba(12,15,22,0.92)';
+                    ctx.lineJoin = 'round';
+                    ctx.strokeText(ch, cx, cy);
+                    ctx.fillStyle = col;
+                    ctx.fillText(ch, cx, cy);
+                };
+                if (it.circle) {
+                    const rMid = s / 2 + 1.2;
+                    const rOut = Math.min(halfD - 1.5, rMid + 3.4);
+                    const rIn = Math.max(1, s / 2 - 2.2);
+                    // Subtle inner vignette shadow
+                    ctx.beginPath(); ctx.arc(halfD, halfD, rIn, 0, Math.PI * 2);
+                    ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(10,13,18,0.32)'; ctx.stroke();
+                    // Metallic obsidian bevelled ring
+                    const gRing = ctx.createLinearGradient(0, 0, D, D);
+                    gRing.addColorStop(0, '#46546c'); gRing.addColorStop(0.5, '#2b3444'); gRing.addColorStop(1, '#191f2a');
+                    ctx.beginPath(); ctx.arc(halfD, halfD, (rIn + rOut) / 2, 0, Math.PI * 2);
+                    ctx.lineWidth = Math.max(2, rOut - rIn); ctx.strokeStyle = gRing; ctx.stroke();
+                    // Crisp inner highlight & outer obsidian rim
+                    ctx.beginPath(); ctx.arc(halfD, halfD, rIn + 0.6, 0, Math.PI * 2);
+                    ctx.lineWidth = 1.2; ctx.strokeStyle = 'rgba(120,138,168,0.85)'; ctx.stroke();
+                    ctx.beginPath(); ctx.arc(halfD, halfD, rOut - 0.5, 0, Math.PI * 2);
+                    ctx.lineWidth = 1.4; ctx.strokeStyle = '#0f131a'; ctx.stroke();
+                } else {
+                    const inset = pad - 2;
+                    const bw = D - inset * 2;
+                    ctx.strokeStyle = '#0f131a'; ctx.lineWidth = 5; ctx.strokeRect(inset, inset, bw, bw);
+                    ctx.strokeStyle = '#333e52'; ctx.lineWidth = 3; ctx.strokeRect(inset + 1, inset + 1, bw - 2, bw - 2);
+                    ctx.strokeStyle = '#6c7d99'; ctx.lineWidth = 1; ctx.strokeRect(inset + 2.5, inset + 2.5, bw - 5, bw - 5);
+                }
+                const mPos = Math.max(5.5, pad * 0.92);
+                drawCompass('N', halfD, mPos, '#ff5c54');
+                drawCompass('S', halfD, D - mPos, '#f2f6ff');
+                drawCompass('E', D - mPos, halfD, '#f2f6ff');
+                drawCompass('W', mPos, halfD, '#f2f6ff');
+                drawCornerGuard(ctx, D);
             }));
-            frame = { dx: -2, dy: -2 };
+            frame = { dx: off, dy: off, h: D };
         }
         if (frame) {
-            images[`${ns}_kzmap_frame`] = { type: 'single', file: `${dir}/frame.png` };
-            frame.id = `${ns}_kzmap_frame`;
+            textImages.kzframe = { name: `${dir}/frame.png` };
         }
         return { files, textImages, images, bg, frame, arrow: a, pin: ps };
     }
@@ -742,7 +790,7 @@
                         const x0 = ri(it.box.x - ox) + JAVA_X_NUDGE, y0 = ri(it.box.y - oy);
                         const conditions = mapConditions(it.vis);
                         const extra = it.alpha < 1 ? { opacity: r1(it.alpha) } : {};
-                        if (m.bg) imgs[ni++] = { name: m.bg.id, x: x0, y: y0, layer: it.layer, conditions, ...extra };
+                        if (m.bg) imgs[ni++] = { name: m.bg.id, x: x0 + m.bg.dx, y: y0 + m.bg.dy, layer: it.layer, conditions, ...extra };
                         for (let r = 0; r < it.n; r++) {
                             texts[nt++] = {
                                 name: mapFont,
@@ -756,7 +804,14 @@
                             name: mapFont, pattern: '[papi:kaizercore_minimap_pins]',
                             x: x0, y: y0 - (MAP_FONT_LINE - m.pin), scale: 1, align: 'left', layer: it.layer + 2, conditions, ...extra,
                         };
-                        if (m.frame) imgs[ni++] = { name: m.frame.id, x: x0 + m.frame.dx, y: y0 + m.frame.dy, layer: it.layer + 3, conditions, ...extra };
+                        // frame drawn via texts: so BetterHud layers it ON TOP of map rows and pins (below arrow)
+                        if (m.frame) {
+                            texts[nt++] = {
+                                name: mapFont, pattern: '<image:kzframe>',
+                                x: x0 + m.frame.dx, y: y0 + m.frame.dy - (MAP_FONT_LINE - m.frame.h), scale: 1, align: 'left',
+                                layer: it.layer + 3, conditions, ...extra,
+                            };
+                        }
                         // the player stands in cell n/2 (of 0..n-1)
                         const mid = (it.n / 2 + 0.5) * it.k;
                         texts[nt++] = {
@@ -788,8 +843,11 @@
         files.push({ path: `BetterHud/layouts/${ns}.yml`, text: head + yaml(layouts) });
         files.push({ path: `BetterHud/images/${ns}.yml`, text: head + yaml(images) });
         const textFonts = { [font]: { 'merge-default-bitmap': true, scale: 16 } };
-        if (mapTextImages) textFonts[mapFont] = { 'merge-default-bitmap': true, scale: MAP_FONT_LINE, images: mapTextImages };
+        if (mapTextImages) textFonts[mapFont] = { 'merge-default-bitmap': false, scale: MAP_FONT_LINE, images: mapTextImages };
         files.push({ path: `BetterHud/texts/${ns}.yml`, text: head + yaml(textFonts) });
+        if (mapTextImages) {
+            files.push({ path: 'BetterHud/font.yml', text: head + yaml({ scale: 16, height: 8, ascent: 7, 'merge-default-bitmap': true, 'use-unifont': false }) });
+        }
         if (Object.keys(heads).length) files.push({ path: `BetterHud/heads/${ns}.yml`, text: head + yaml(heads) });
 
         const host = opts.host || 'none';

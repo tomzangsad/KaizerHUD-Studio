@@ -125,6 +125,9 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
     private volatile boolean cfgHorseVehicle = true;
     private volatile boolean cfgLight3dModels = true;
     private volatile boolean cfgAutoSensitivity = true;
+    private volatile int cfgCursorInterpolationTicks = 2;
+    private volatile double cfgCursorPrediction = 0.85;
+    private volatile boolean cfgFastCursorHover = true;
     private volatile boolean cfgPacketDisplays = true;
     private volatile boolean cfgHideActionBar = true;
     private volatile boolean cfgHideBossBars = true;
@@ -327,7 +330,7 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
                 + ". HUD: " + (hud.enabled() ? "on" : "off (" + hud.offReason() + ")")
                 + ". Dialogues: " + (dialogueManager != null ? dialogueManager.all().size() : 0)
                 + ". Skript: " + (skriptHooked ? "on" : "off")
-                + ". Minimap: " + (!hudMap.running() ? "off" : hudMap.inHud() ? "on (the HUD's Minimap element)" : "ready (HUD / GUI Map elements)"));
+                + ". Minimap: " + (!hudMap.running() ? "off" : hudMap.bedrockHd() ? "on (HD 61x61 Bedrock pack)" : hudMap.inHud() ? "on (the HUD's Minimap element)" : "ready (HUD / GUI Map elements)"));
     }
 
     @Override
@@ -392,6 +395,9 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
         cfgHorseVehicle = "horse".equalsIgnoreCase(c.getString("java.vehicle", "horse"));
         cfgLight3dModels = c.getBoolean("java.light-3d-models", true);
         cfgAutoSensitivity = c.getBoolean("java.auto-sensitivity", true);
+        cfgCursorInterpolationTicks = Math.max(0, Math.min(3, c.getInt("java.cursor-interpolation-ticks", 2)));
+        cfgCursorPrediction = Math.max(0.0, Math.min(1.1, c.getDouble("java.cursor-prediction", 0.85)));
+        cfgFastCursorHover = c.getBoolean("java.fast-cursor-hover", true);
         cfgPacketDisplays = c.getBoolean("java.packet-displays", true);
         cfgHideActionBar = c.getBoolean("java.hide-hud.action-bar", true);
         cfgHideBossBars = c.getBoolean("java.hide-hud.boss-bars", true);
@@ -1489,6 +1495,12 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
     boolean light3dModels() { return cfgLight3dModels; }
 
     boolean autoSensitivity() { return cfgAutoSensitivity; }
+
+    int cursorInterpolationTicks() { return cfgCursorInterpolationTicks; }
+
+    double cursorPrediction() { return cfgCursorPrediction; }
+
+    boolean fastCursorHover() { return cfgFastCursorHover; }
 
     boolean packetDisplays() { return cfgPacketDisplays; }
 

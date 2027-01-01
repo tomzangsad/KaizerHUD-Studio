@@ -1062,25 +1062,49 @@ document.addEventListener("mouseup", () => PreviewDrag.end());
 })();
 
 
-/* Minimap element: a made-up map (grass, a lake, a path) in the element's shape, background and frame,
-   so the place and size can be judged. In game KaizerCore draws the real area around the player. */
+/* Minimap element: rich biome-tinted preview (hills, water depth, path, trees, mob head) with metallic bezel + NSEW + 3D crimson arrow. */
 let _minimapPreviewUrl = null;
 function minimapPreviewImage() {
   if (_minimapPreviewUrl) return _minimapPreviewUrl;
-  const n = 32, cv = document.createElement("canvas");
+  const n = 64, cv = document.createElement("canvas");
   cv.width = n; cv.height = n;
   const g = cv.getContext("2d");
   for (let y = 0; y < n; y++) {
     for (let x = 0; x < n; x++) {
-      const lake = (x - 8) * (x - 8) + (y - 22) * (y - 22) < 30;
-      const path = Math.abs(y - (x * 0.6 + 4)) < 1;
+      const dx = x - 48, dy = y - 14;
+      const lakeD = Math.hypot(dx, dy);
+      const slope = (x * 0.45 + y * 0.72);
+      const stone = (x < 24 && y > 32 && (x - 8) * 0.7 + (y - 54) * 0.9 > -12);
+      const path = Math.abs(y - (x * 0.42 + 22)) < 1.6;
       const h = (Math.sin(x * 12.9898 + y * 78.233) * 43758.5453) % 1;
-      const tree = Math.abs(h) < 0.12;
-      const shade = ((x + y) & 1) ? 0 : 12;
-      g.fillStyle = lake ? `rgb(${52 + shade},${52 + shade},230)` : path ? "rgb(160,130,90)" : tree ? "rgb(0,100,0)" : `rgb(${100 + shade},${150 + shade},${44})`;
+      const tree = !stone && lakeD > 15 && Math.abs(h) < 0.085;
+      const step = Math.floor((Math.sin(x * 0.12) * 3 + Math.cos(y * 0.11) * 3 + slope * 0.15)) & 3;
+      const shade = [0.86, 0.94, 1.0, 1.06][step];
+      let r, gr, b;
+      if (lakeD < 13) {
+        const d = Math.max(0, 1 - lakeD / 13);
+        r = 38 + (1 - d) * 28; gr = 78 + (1 - d) * 42; b = 165 + (1 - d) * 45;
+      } else if (stone) {
+        r = 128 * shade; gr = 130 * shade; b = 134 * shade;
+      } else if (path) {
+        r = 168 * shade; gr = 138 * shade; b = 96 * shade;
+      } else if (tree) {
+        r = 46 * shade; gr = 108 * shade; b = 36 * shade;
+      } else {
+        r = 106 * shade; gr = 158 * shade; b = 56 * shade;
+      }
+      g.fillStyle = `rgb(${Math.min(255, Math.round(r))},${Math.min(255, Math.round(gr))},${Math.min(255, Math.round(b))})`;
       g.fillRect(x, y, 1, 1);
     }
   }
+  // Small crisp pig icon preview (8x8 with 1px dark border)
+  const px = 16, py = 14;
+  g.fillStyle = "#181818"; g.fillRect(px, py, 8, 8);
+  g.fillStyle = "#f0a0a0"; g.fillRect(px + 1, py + 1, 6, 6);
+  g.fillStyle = "#181818"; g.fillRect(px + 1, py + 3, 1, 1); g.fillRect(px + 6, py + 3, 1, 1);
+  g.fillStyle = "#ffffff"; g.fillRect(px + 2, py + 3, 1, 1); g.fillRect(px + 5, py + 3, 1, 1);
+  g.fillStyle = "#d97878"; g.fillRect(px + 2, py + 4, 4, 2);
+  g.fillStyle = "#7a3b3b"; g.fillRect(px + 2, py + 5, 1, 1); g.fillRect(px + 5, py + 5, 1, 1);
   _minimapPreviewUrl = cv.toDataURL();
   return _minimapPreviewUrl;
 }
@@ -1091,19 +1115,22 @@ function drawMinimapPreview(div, el, scale) {
   const bgA = el.mapBgAlpha !== undefined ? el.mapBgAlpha : 0.45;
   const bg = rgb(el.mapBgColor, [0, 0, 0]).replace("rgb(", "rgba(").replace(")", `,${bgA})`);
   const inner = document.createElement("div");
-  inner.style.cssText = `position:absolute;inset:0;overflow:hidden;background:${bg};border-radius:${circle ? "50%" : "0"};`;
+  inner.style.cssText = `position:absolute;inset:0;overflow:hidden;background:${bg};border-radius:${circle ? "50%" : "6px"};`;
   const img = document.createElement("img");
   img.src = minimapPreviewImage();
   img.draggable = false;
   img.style.cssText = "width:100%;height:100%;image-rendering:pixelated;display:block;";
   inner.appendChild(img);
-  // the player arrow, pointing north here (in game it turns the way the player faces)
-  const n = el.mapCells || 32, k = Math.max(1, (el.size ? el.size[0] : 96) / n);
-  const arrowPct = Math.max(9, 3 * k) / (n * k) * 100;
+  // Kaizer signature white player arrow pointing north (turns with yaw in game)
+  const n = el.mapCells || 32, k = Math.max(1, (el.size ? el.size[0] : 88) / n);
+  const arrowPct = Math.max(15, 3 * k) / Math.max(88, n * k) * 100;
   const arrow = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  arrow.setAttribute("viewBox", "0 0 32 32");
+  arrow.setAttribute("viewBox", "0 0 60 60");
   arrow.style.cssText = `position:absolute;left:${50 - arrowPct / 2}%;top:${50 - arrowPct / 2}%;width:${arrowPct}%;height:${arrowPct}%;z-index:5;pointer-events:none;`;
-  arrow.innerHTML = '<path d="M16 3 L26 28 L16 22 L6 28 Z" fill="#fff" stroke="#1e1e1e" stroke-width="2" stroke-linejoin="round"/>';
+  arrow.innerHTML =
+    '<polygon points="30,6 49,50.5 30,40.5 11,50.5" fill="#12161e"/>' +
+    '<polygon points="30,12.5 44,45 30,36.5 16,45" fill="#ffffff"/>' +
+    '<polygon points="30,12.5 44,45 30,36.5" fill="#cbd5e1"/>';
   if (el.mapFrameImage) {
     const pad = (el.mapFramePad !== undefined ? el.mapFramePad : 6) / 2 * scale;
     const fr = document.createElement("img");
@@ -1115,19 +1142,30 @@ function drawMinimapPreview(div, el, scale) {
     div.appendChild(arrow);
     return;
   }
-  if (circle) {
-    // as in game (minimap.rs ring_inner / ring_outer): the map shows inside (h - 2.4) / h of the box, the ring
-    // covers from there to (h + 1) / h (h = half the cells)
-    const box = parseFloat(div.style.width) || div.offsetWidth || 96;
-    // minimap.rs ring(): width / out in px, default 2.7 / 0.7 cells
-    const h = n / 2;
-    const out = (el.mapRingOut !== undefined ? el.mapRingOut / k : 0.7), width = (el.mapRingWidth !== undefined ? el.mapRingWidth / k : 2.7);
-    const outerF = (h + out) / h, innerF = Math.max(0.05, (h + out - width) / h);
-    inner.style.inset = `${((1 - innerF) / 2 * 100).toFixed(3)}%`;
-    const ringCol = el.mapBorder !== false ? rgb(el.mapBorderColor, [0.85, 0.85, 0.85]) : rgb(el.mapBgColor, [0, 0, 0]);
-    inner.style.boxShadow = `0 0 0 ${((outerF - innerF) / 2 * box).toFixed(2)}px ${ringCol}`;
-  } else if (el.mapBorder !== false) {
-    inner.style.boxShadow = `0 0 0 ${Math.max(1, 1.5 * scale)}px ${rgb(el.mapBorderColor, [0.85, 0.85, 0.85])}`;
+  if (el.mapBorder !== false) {
+    // Sleek obsidian-metallic bezel + N/S/E/W compass overlay matching in-game Java & Bedrock HD minimap
+    const bezel = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    bezel.setAttribute("viewBox", "0 0 100 100");
+    bezel.style.cssText = "position:absolute;inset:-6%;width:112%;height:112%;z-index:4;pointer-events:none;overflow:visible;";
+    const rim = circle
+      ? '<circle cx="50" cy="50" r="45.2" fill="none" stroke="#11151d" stroke-width="7.2"/>' +
+        '<circle cx="50" cy="50" r="45.2" fill="none" stroke="#303a4b" stroke-width="4.4"/>' +
+        '<circle cx="50" cy="50" r="42.4" fill="none" stroke="#66768f" stroke-width="1.2"/>'
+      : '<rect x="4.5" y="4.5" width="91" height="91" rx="8" fill="none" stroke="#11151d" stroke-width="6.8"/>' +
+        '<rect x="4.5" y="4.5" width="91" height="91" rx="8" fill="none" stroke="#303a4b" stroke-width="4"/>' +
+        '<rect x="7" y="7" width="86" height="86" rx="6" fill="none" stroke="#66768f" stroke-width="1.1"/>';
+    const letters =
+      '<g font-family="sans-serif" font-weight="700" font-size="8.5" text-anchor="middle" dominant-baseline="central" stroke="#0c0f16" stroke-width="2.2" paint-order="stroke">' +
+      '<text x="50" y="5.5" fill="#ff5c54">N</text>' +
+      '<text x="50" y="94.5" fill="#f2f6ff">S</text>' +
+      '<text x="94.5" y="50" fill="#f2f6ff">E</text>' +
+      '<text x="5.5" y="50" fill="#f2f6ff">W</text>' +
+      '</g>';
+    bezel.innerHTML = rim + letters;
+    div.appendChild(inner);
+    div.appendChild(bezel);
+    div.appendChild(arrow);
+    return;
   }
   div.appendChild(inner);
   div.appendChild(arrow);

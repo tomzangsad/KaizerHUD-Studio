@@ -175,8 +175,8 @@ public final class MenuDef {
         public final int mapX, mapZ, mapBlocksPerCell, mapViewCells, mapDataCells;
         /** Java: the map as tiles x tiles pictures of 64 x 64 (1..4; GUI Studio "Java detail") */
         public final int mapJavaTiles;
-        /** Bedrock's big map as rows of text (see BedrockMapText): columns, and the first of its three glyph pages; 0 = an older export */
-        public final int mapCols, mapPage;
+        /** Bedrock's big map as rows of text (see BedrockMapText): columns, glyph page, and palette version (1=legacy 305, 2=True-RGB 640) */
+        public final int mapCols, mapPage, mapPalette;
         /** and its cells along the short side of the window */
         public final int mapShort;
         /** rows of the sharp map, of the coarse one around it (cells four times as wide, as many columns), 0 = none */
@@ -187,6 +187,8 @@ public final class MenuDef {
         public final boolean mapDrag;
         /** buttons on the coarse land: cells from the middle, sideways and down, one pair each */
         public final int[] mapSpots;
+        /** real native Bedrock label slots for marker names (0 = legacy bitmap fallback), and their starting form slot */
+        public final int mapLabels, mapLabelSlot;
         /** 0..1 behind a scroll area, -1 = as ever */
         public final double bgAlpha;
         /** Animated picture: every frame laid out like {@link #tiles} (empty = still picture) */
@@ -411,10 +413,17 @@ public final class MenuDef {
             List<?> spots = m.get("map-spots") instanceof List<?> l ? l : List.of();
             this.mapSpots = new int[Math.min(200, spots.size()) / 2 * 2];
             for (int i = 0; i < mapSpots.length; i++) mapSpots[i] = num(spots.get(i), 0);
-            this.mapRows = Math.max(0, this.bedrockParts - 1 - this.mapFarRows - mapSpots.length / 2);
+            this.mapLabels = Math.max(0, Math.min(32, num(m.get("map-labels"), 0)));
+            int explicitLabelSlot = num(m.get("map-label-slot"), -1);
+            int embeddedLabels = explicitLabelSlot >= 0 ? 0 : this.mapLabels;
+            this.mapRows = Math.max(0, this.bedrockParts - 1 - this.mapFarRows - mapSpots.length / 2 - embeddedLabels);
+            this.mapLabelSlot = this.mapLabels > 0
+                    ? (explicitLabelSlot >= 0 ? explicitLabelSlot : this.bedrockSlot + 1 + this.mapRows + this.mapFarRows + mapSpots.length / 2)
+                    : -1;
             this.mapShort = Math.max(8, Math.min(400, num(m.get("map-short"), 96)));
             this.mapCols = Math.max(0, Math.min(600, num(m.get("map-cols"), 0)));
             this.mapPage = Math.max(0xE0, Math.min(0xF6, num(m.get("map-page"), 0xF6)));
+            this.mapPalette = Math.max(1, Math.min(2, num(m.get("map-palette"), 1)));
             int view = num(m.get("map-view-cells"), 32);
             this.mapViewCells = view >= 40 ? 40 : view >= 32 ? 32 : 24;
             // cells across the big map's data (GUI Studio bigMapSize: 24 -> 32, else 2 x view)

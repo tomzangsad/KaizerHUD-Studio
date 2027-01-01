@@ -949,7 +949,7 @@ const App = window.App = {
             ...(type === 'minimap' ? {
                 mapShape: data.mapShape === 'circle' ? 'circle' : 'square',
                 mapBlocksPerCell: [1, 2, 4].includes(Number(data.mapBlocksPerCell)) ? Number(data.mapBlocksPerCell) : 2,
-                mapCells: [32, 40, 48].includes(Number(data.mapCells)) ? Number(data.mapCells) : 32,
+                mapCells: [32, 40, 48, 88].includes(Number(data.mapCells)) ? Number(data.mapCells) : 32,
                 mapHideCoords: data.mapHideCoords !== false,
                 mapBgAlpha: data.mapBgAlpha !== undefined ? data.mapBgAlpha : 0.45,
                 mapBgColor: Array.isArray(data.mapBgColor) ? [...data.mapBgColor] : [0, 0, 0],
@@ -2179,7 +2179,13 @@ document.addEventListener('DOMContentLoaded', () => {
 
             }
 
-            App.addElement('minimap');
+            App.addElement('minimap', {
+                mapShape: 'circle',
+                mapCells: 88,
+                mapBlocksPerCell: 1,
+                size: [88, 88],
+                offset: [-12, 12],
+            });
 
         });
 

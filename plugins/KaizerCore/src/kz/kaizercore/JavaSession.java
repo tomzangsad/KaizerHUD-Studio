@@ -100,7 +100,12 @@ final class JavaSession {
     private boolean recenterPending;
     private long recenterSentMs;
     private long lastRecenterMs;
+    private float recenterTargetYaw;
+    private long lastRotMs;
+    private boolean cursorPredicted;
+    private double smoothVx, smoothVy;
 
+    private final Object peUser;
     private DisplayHandle camera;
     private Entity vehicle;
     private ScheduledTask rotationTask;
@@ -112,6 +117,10 @@ final class JavaSession {
     private DisplayHandle cursor;
     private volatile int cursorEntityId = -1;
     private volatile float cursorYaw;
+    private volatile int tooltipEntityId = -1;
+    private volatile float tooltipYaw;
+    private volatile FastHoverState fastHover;
+    private FastButton fastHovered;
     private final Object inputLock = new Object();
     private final AtomicBoolean hoverSyncQueued = new AtomicBoolean(false);
     private final List<DisplayHandle> menuVisuals = new ArrayList<>();
@@ -285,6 +294,7 @@ final class JavaSession {
         this.r = new Vector(-Math.cos(yr), 0, -Math.sin(yr));
         this.u = new Vector(0, 1, 0);
         this.cam = eye.toVector().add(f.clone().multiply(locked ? cameraForward(eye.toVector()) : 0));
+        this.peUser = locked ? CameraHook.userHandle(player) : null;
     }
 
     /** Half the height of the player's view one block ahead. The game doesn't tell the FOV, so rather too much than too little */
@@ -369,6 +379,7 @@ final class JavaSession {
                     recenterPending = true;
                     recenterSentMs = System.currentTimeMillis();
                     lastRecenterMs = recenterSentMs;
+                    recenterTargetYaw = yaw0;
                 }
                 CameraHook.lookLevel(player, eyeX, eyeY, eyeZ, yaw0);
             }
@@ -383,6 +394,7 @@ final class JavaSession {
                         recenterSentMs = System.currentTimeMillis();
                         lastRecenterMs = recenterSentMs;
                         if (rotationKnown) ry = lastYaw;
+                        recenterTargetYaw = ry;
                     }
                 }
                 if (needLevel) CameraHook.lookLevel(player, eyeX, eyeY, eyeZ, ry);
@@ -607,6 +619,14 @@ final class JavaSession {
     }
 
     private void clearMenu() {
+        synchronized (inputLock) {
+            fastHover = null;
+            fastHovered = null;
+            tooltipEntityId = -1;
+            cursorPredicted = false;
+            smoothVx = 0;
+            smoothVy = 0;
+        }
         if (refreshTask != null) { refreshTask.cancel(); refreshTask = null; }
         if (animTask != null) { animTask.cancel(); animTask = null; }
         if (turnTask != null) { turnTask.cancel(); turnTask = null; }
@@ -837,14 +857,21 @@ final class JavaSession {
                 } else {
                     cursor = spawnText(cursorOrigin(), Component.text("↖").color(NamedTextColor.WHITE), (float) (sAt(cursorDepth) * 1.15 / TEXT_PX), true);
                 }
-                cursor.setTeleportDuration(1);
+                cursor.setTeleportDuration(plugin.cursorInterpolationTicks());
                 cursorYaw = cursor.location().getYaw();
                 cursorEntityId = cursor.entityId();
+                synchronized (inputLock) {
+                    cursorPredicted = false;
+                    lastRotMs = 0L;
+                    smoothVx = 0;
+                    smoothVy = 0;
+                }
             }
             if (m.refreshTicks > 0 && hasPlaceholders(m)) {
                 refreshTask = Sched.entityRepeat(plugin, player, m.refreshTicks, this::refreshTexts);
             }
             updateHover();
+            rebuildFastHover();
         } finally {
             PacketDisplays.setFovLockContext(false);
             PacketDisplays.endBatch(player);
@@ -947,6 +974,7 @@ final class JavaSession {
                 }
             }
             updateFanTargets(animTick <= ANIM_LEAD);
+            rebuildFastHover();
         } finally {
             PacketDisplays.endBatch(player);
         }
@@ -1731,6 +1759,7 @@ final class JavaSession {
             off[0] = nx;
             off[1] = ny;
             applyScroll(area);
+            rebuildFastHover();
         }
     }
 
@@ -1949,11 +1978,15 @@ final class JavaSession {
     }
 
     private Vector cursorOrigin() {
+        return cursorOriginAt(cx, cy);
+    }
+
+    private Vector cursorOriginAt(double x, double y) {
         if (studio.cursorGlyph == null) {
-            return world(cx + 3.0, cy + 5.0, cursorDepth);
+            return world(x + 3.0, y + 5.0, cursorDepth);
         }
-        double gx = cx - studio.hotX + studio.cursorW / 2.0;
-        double gy = cy - studio.hotY + studio.cursorH / 2.0;
+        double gx = x - studio.hotX + studio.cursorW / 2.0;
+        double gy = y - studio.hotY + studio.cursorH / 2.0;
         return glyphOrigin(gx, gy, studio.cursorH, studio.cursorAscent, cursorDepth);
     }
 
@@ -2374,8 +2407,219 @@ final class JavaSession {
         return new double[]{c * kx, -sn * ky, sn * kx, c * ky};
     }
 
+    /* ───────────── fast Netty hover snapshot (TPS-independent) ───────────── */
+
+    private static final class FastButton {
+        final MenuDef.Element el;
+        final boolean clipped;
+        final double clipX, clipY, clipW, clipH;
+        final double scrollOffX, scrollOffY;
+        final int[] picIds;
+        final Component[] picNormal;
+        final Component[] picHover;
+        final int labelId;
+        final Component labelNormal;
+        final Component labelHover;
+        final int[] borderIds;
+        final int borderNormalArgb;
+        final int borderHoverArgb;
+
+        FastButton(
+                MenuDef.Element el,
+                boolean clipped, double clipX, double clipY, double clipW, double clipH,
+                double scrollOffX, double scrollOffY,
+                int[] picIds, Component[] picNormal, Component[] picHover,
+                int labelId, Component labelNormal, Component labelHover,
+                int[] borderIds, int borderNormalArgb, int borderHoverArgb
+        ) {
+            this.el = el;
+            this.clipped = clipped;
+            this.clipX = clipX;
+            this.clipY = clipY;
+            this.clipW = clipW;
+            this.clipH = clipH;
+            this.scrollOffX = scrollOffX;
+            this.scrollOffY = scrollOffY;
+            this.picIds = picIds;
+            this.picNormal = picNormal;
+            this.picHover = picHover;
+            this.labelId = labelId;
+            this.labelNormal = labelNormal;
+            this.labelHover = labelHover;
+            this.borderIds = borderIds;
+            this.borderNormalArgb = borderNormalArgb;
+            this.borderHoverArgb = borderHoverArgb;
+        }
+
+        boolean hit(double px, double py) {
+            if (clipped && (px < clipX || py < clipY || px >= clipX + clipW || py >= clipY + clipH)) {
+                return false;
+            }
+            return el.contains(px + scrollOffX, py + scrollOffY);
+        }
+
+        boolean writeVisuals(Object user, Player player, boolean hover) {
+            boolean wrote = false;
+            if (picIds != null) {
+                Component[] comps = hover ? picHover : picNormal;
+                for (int i = 0; i < picIds.length; i++) {
+                    CameraHook.writeText(user, player, picIds[i], comps[i]);
+                    wrote = true;
+                }
+            }
+            if (labelId >= 0) {
+                CameraHook.writeText(user, player, labelId, hover ? labelHover : labelNormal);
+                wrote = true;
+            }
+            if (borderIds != null) {
+                int argb = hover ? borderHoverArgb : borderNormalArgb;
+                for (int id : borderIds) {
+                    CameraHook.writeBgColor(user, player, id, argb);
+                    wrote = true;
+                }
+            }
+            return wrote;
+        }
+    }
+
+    private static final class FastHoverState {
+        final List<FastButton> buttons;
+
+        FastHoverState(List<FastButton> buttons) {
+            this.buttons = buttons;
+        }
+
+        FastButton hit(double px, double py) {
+            for (int i = 0; i < buttons.size(); i++) {
+                FastButton fb = buttons.get(i);
+                if (fb.hit(px, py)) return fb;
+            }
+            return null;
+        }
+
+        FastButton byElement(MenuDef.Element el) {
+            if (el == null) return null;
+            for (int i = 0; i < buttons.size(); i++) {
+                FastButton fb = buttons.get(i);
+                if (fb.el == el) return fb;
+            }
+            return null;
+        }
+    }
+
+    /** Builds an immutable Netty-safe snapshot of visible packet buttons for TPS-independent hover visuals. */
+    private void rebuildFastHover() {
+        if (!locked || closed || menu == null || !plugin.fastCursorHover()) {
+            synchronized (inputLock) {
+                fastHover = null;
+                fastHovered = null;
+            }
+            return;
+        }
+        List<FastButton> list = new ArrayList<>();
+        for (int i = menu.elements.size() - 1; i >= 0; i--) {
+            MenuDef.Element e = menu.elements.get(i);
+            if (hiddenElems.contains(e.id)) continue;
+            if (e.type != MenuDef.Type.BUTTON && e.type != MenuDef.Type.INPUT) continue;
+            String fanKey = !e.parent.isEmpty() && fanStates.containsKey(e.parent) ? e.parent : e.id;
+            if (fanStates.containsKey(fanKey)) continue;
+
+            MenuDef.Element area = scrollAreaOf(menu, e);
+            boolean clipped = area != null;
+            double clipX = 0, clipY = 0, clipW = 0, clipH = 0, scrollOffX = 0, scrollOffY = 0;
+            if (area != null) {
+                double[] off = scrollOffsets.getOrDefault(area.id, new double[]{0, 0});
+                clipX = area.x;
+                clipY = area.y;
+                clipW = area.w;
+                clipH = area.h;
+                scrollOffX = off[0];
+                scrollOffY = off[1];
+            }
+
+            int[] picIds = null;
+            Component[] picNormal = null;
+            Component[] picHover = null;
+            if (e.type == MenuDef.Type.BUTTON && e.frames.isEmpty() && (e.hasHover() || (e.isToggle() && e.hasOffHover()))) {
+                List<DisplayHandle> pic = pictures.get(e.id);
+                List<MenuDef.Tile> normTiles = buttonTiles(e, false);
+                List<MenuDef.Tile> hovTiles = buttonTiles(e, true);
+                if (pic != null && !pic.isEmpty() && pic.size() <= normTiles.size() && pic.size() <= hovTiles.size()) {
+                    boolean allPacket = true;
+                    for (DisplayHandle h : pic) {
+                        if (!h.isPacket() || !h.isValid()) { allPacket = false; break; }
+                    }
+                    if (allPacket) {
+                        picIds = new int[pic.size()];
+                        picNormal = new Component[pic.size()];
+                        picHover = new Component[pic.size()];
+                        for (int ti = 0; ti < pic.size(); ti++) {
+                            picIds[ti] = pic.get(ti).entityId();
+                            picNormal[ti] = glyphComponent(normTiles.get(ti).glyph());
+                            picHover[ti] = glyphComponent(hovTiles.get(ti).glyph());
+                        }
+                    }
+                }
+            }
+
+            int labelId = -1;
+            Component labelNormal = null;
+            Component labelHover = null;
+            if (e.type == MenuDef.Type.BUTTON && !e.hasHover()) {
+                DisplayHandle lab = labels.get(e.id);
+                if (lab != null && lab.isPacket() && lab.isValid()
+                        && e.label.indexOf('%') < 0 && e.label.indexOf('{') < 0
+                        && plugin.dynamicText(player, e.id) == null) {
+                    labelId = lab.entityId();
+                    labelNormal = styled(e.label, e.labelColor, e.bigLabel);
+                    labelHover = styled(e.label, plugin.labelHoverColor(), e.bigLabel);
+                }
+            }
+
+            int[] borderIds = null;
+            int borderNormalArgb = 0;
+            int borderHoverArgb = 0;
+            if (!e.hoverBorderColor.isEmpty() && !e.animated()) {
+                List<Part> borders = boxBorders.get(e.id);
+                if (borders != null && !borders.isEmpty()) {
+                    boolean allPacket = true;
+                    for (Part bp : borders) {
+                        if (!bp.d.isPacket() || !bp.d.isValid()) { allPacket = false; break; }
+                    }
+                    if (allPacket) {
+                        int baseAlpha = Math.max((int) Math.round(e.boxBgAlpha * 255), 235);
+                        borderNormalArgb = parseArgb(e.boxBorderColor, baseAlpha).asARGB();
+                        borderHoverArgb = parseArgb(e.hoverBorderColor, baseAlpha).asARGB();
+                        borderIds = new int[borders.size()];
+                        for (int bi = 0; bi < borders.size(); bi++) borderIds[bi] = borders.get(bi).d.entityId();
+                    }
+                }
+            }
+
+            list.add(new FastButton(
+                    e, clipped, clipX, clipY, clipW, clipH, scrollOffX, scrollOffY,
+                    picIds, picNormal, picHover,
+                    labelId, labelNormal, labelHover,
+                    borderIds, borderNormalArgb, borderHoverArgb
+            ));
+        }
+        FastHoverState next = new FastHoverState(list);
+        synchronized (inputLock) {
+            fastHover = next;
+            fastHovered = next.byElement(hovered);
+        }
+    }
+
     /* ───────────── input ───────────── */
 
+    private static final float RECENTER_SOFT_PITCH = 60f;
+    private static final float RECENTER_HARD_PITCH = 80f;
+
+    /**
+     * Checks whether this packet is the client's pitch snap back to 0° after {@code lookLevel}.
+     * Returns {@code true} if the pitch jump was absorbed (caller preserves any residual horizontal
+     * motion after the snap instead of dropping the whole tick).
+     */
     private boolean consumeRecenterPitch(float yaw, float pitch, long now) {
         if (!recenterPending) return false;
         if (now - recenterSentMs > 450L) {
@@ -2405,13 +2649,51 @@ final class JavaSession {
     void onPacketRotate(float yaw, float pitch) {
         if (closed || !locked) return;
         Vector pos = null;
+        Vector tipPos = null;
         boolean needRecenter = false;
         float recenterYaw = yaw;
+        boolean needHoverSync = false;
+        FastButton fastOff = null;
+        FastButton fastOn = null;
+        boolean fastChanged = false;
         long now = System.currentTimeMillis();
         synchronized (inputLock) {
-            if (consumeRecenterPitch(yaw, pitch, now)) return;
+            boolean recentered = consumeRecenterPitch(yaw, pitch, now);
             String pg = panGrabbed;
-            if (pg != null) {
+            if (recentered) {
+                // Preserve any horizontal mouse movement that happened after FacePlayer snapped yaw -> recenterTargetYaw
+                float rawExtraDy = wrap(yaw - recenterTargetYaw);
+                final float extraDy = (Math.abs(rawExtraDy) < 0.05f || Math.abs(rawExtraDy) > 30f) ? 0f : rawExtraDy;
+                if (extraDy != 0f) {
+                    if (pg != null) {
+                        panPending.compute(pg, (k, v) -> {
+                            if (v == null) return new double[]{-extraDy * pxPerDeg, 0};
+                            v[0] -= extraDy * pxPerDeg;
+                            return v;
+                        });
+                        Sched.entity(plugin, player, this::flushPan);
+                    } else if (grabbed != null) {
+                        dragYaw.computeIfPresent(grabbed, (k, v) -> v - extraDy * DRAG_DEG_PER_DEG);
+                    } else {
+                        cx = clamp(cx + extraDy * pxPerDeg, minX, maxX);
+                        cursorPredicted = false;
+                        lastRotMs = now;
+                        if (cursorEntityId != -1) pos = cursorOriginAt(cx, cy);
+                        if (tooltipEntityId != -1) tipPos = tooltipWorldPosAt(cx, cy);
+                        needHoverSync = true;
+                        FastHoverState fh = plugin.fastCursorHover() ? fastHover : null;
+                        if (fh != null) {
+                            FastButton hit = fh.hit(cx, cy);
+                            if (hit != fastHovered) {
+                                fastOff = fastHovered;
+                                fastOn = hit;
+                                fastHovered = hit;
+                                fastChanged = true;
+                            }
+                        }
+                    }
+                }
+            } else if (pg != null) {
                 if (!panKnown) { panLastYaw = yaw; panLastPitch = pitch; panKnown = true; }
                 float dy = wrap(yaw - panLastYaw);
                 float rawDp = pitch - panLastPitch;
@@ -2426,13 +2708,14 @@ final class JavaSession {
                     });
                     Sched.entity(plugin, player, this::flushPan);
                 }
-                if ((!recenterPending && Math.abs(pitch) >= 35f && now - lastRecenterMs >= 160L)
-                        || (Math.abs(pitch) >= 82f && now - lastRecenterMs >= 80L)) {
+                if ((!recenterPending && Math.abs(pitch) >= RECENTER_SOFT_PITCH && now - lastRecenterMs >= 160L)
+                        || (Math.abs(pitch) >= RECENTER_HARD_PITCH && now - lastRecenterMs >= 80L)) {
                     recenterPending = true;
                     recenterSentMs = now;
                     lastRecenterMs = now;
                     needRecenter = true;
                     recenterYaw = yaw;
+                    recenterTargetYaw = yaw;
                 }
             } else {
                 String g = grabbed;
@@ -2444,6 +2727,7 @@ final class JavaSession {
                     lastYaw = yaw; lastPitch = pitch; rotationKnown = true;
                 } else if (!rotationKnown) {
                     lastYaw = yaw; lastPitch = pitch; rotationKnown = true;
+                    lastRotMs = now;
                 } else {
                     float dy = wrap(yaw - lastYaw);
                     float dp = pitch - lastPitch;
@@ -2451,28 +2735,90 @@ final class JavaSession {
                     lastYaw = yaw;
                     lastPitch = pitch;
                     if (dy != 0 || dp != 0) {
+                        double prevCx = cx, prevCy = cy;
                         cx = clamp(cx + dy * pxPerDeg, minX, maxX);
                         cy = clamp(cy + dp * pxPerDeg, minY, maxY);
-                        if (cursorEntityId != -1) pos = cursorOrigin();
+                        double rawVx = cx - prevCx;
+                        double rawVy = cy - prevCy;
+                        long dt = lastRotMs > 0L ? (now - lastRotMs) : 0L;
+                        if (dt == 0L || dt > 110L) {
+                            // Starting from rest: ramp in gently so there is no initial jump
+                            smoothVx = rawVx * 0.5;
+                            smoothVy = rawVy * 0.5;
+                        } else {
+                            // EMA filter on client-tick delta (never divide by arrival dt, which injects network jitter)
+                            smoothVx = smoothVx * 0.40 + rawVx * 0.60;
+                            smoothVy = smoothVy * 0.40 + rawVy * 0.60;
+                        }
+                        double visX = cx, visY = cy;
+                        double pred = plugin.cursorPrediction();
+                        if (pred > 0.0) {
+                            double leadX = clamp(smoothVx * pred, -28.0, 28.0);
+                            double leadY = clamp(smoothVy * pred, -28.0, 28.0);
+                            visX = clamp(cx + leadX, minX, maxX);
+                            visY = clamp(cy + leadY, minY, maxY);
+                            cursorPredicted = Math.abs(visX - cx) > 0.05 || Math.abs(visY - cy) > 0.05;
+                        } else {
+                            cursorPredicted = false;
+                        }
+                        lastRotMs = now;
+                        if (cursorEntityId != -1) pos = cursorOriginAt(visX, visY);
+                        if (tooltipEntityId != -1) tipPos = tooltipWorldPosAt(visX, visY);
+                        needHoverSync = true;
+                        FastHoverState fh = plugin.fastCursorHover() ? fastHover : null;
+                        if (fh != null) {
+                            FastButton hit = fh.hit(cx, cy);
+                            if (hit != fastHovered) {
+                                fastOff = fastHovered;
+                                fastOn = hit;
+                                fastHovered = hit;
+                                fastChanged = true;
+                            }
+                        }
+                    } else {
+                        lastRotMs = now;
+                        smoothVx = 0;
+                        smoothVy = 0;
+                        if (cursorPredicted) {
+                            // Mouse stopped: settle visual cursor smoothly onto the exact real (cx, cy)
+                            cursorPredicted = false;
+                            if (cursorEntityId != -1) pos = cursorOriginAt(cx, cy);
+                            if (tooltipEntityId != -1) tipPos = tooltipWorldPosAt(cx, cy);
+                        }
                     }
-                    if ((!recenterPending && Math.abs(pitch) >= 35f && now - lastRecenterMs >= 160L)
-                            || (Math.abs(pitch) >= 82f && now - lastRecenterMs >= 80L)) {
+                    if ((!recenterPending && Math.abs(pitch) >= RECENTER_SOFT_PITCH && now - lastRecenterMs >= 160L)
+                            || (Math.abs(pitch) >= RECENTER_HARD_PITCH && now - lastRecenterMs >= 80L)) {
                         recenterPending = true;
                         recenterSentMs = now;
                         lastRecenterMs = now;
                         needRecenter = true;
                         recenterYaw = yaw;
+                        recenterTargetYaw = yaw;
                     }
                 }
             }
         }
+        boolean wrote = false;
         if (needRecenter) {
-            CameraHook.lookLevel(player, eyeX, eyeY, eyeZ, recenterYaw);
+            CameraHook.writeLookLevel(peUser, player, eyeX, eyeY, eyeZ, recenterYaw);
+            wrote = true;
         }
         if (pos != null) {
-            CameraHook.teleportEntity(player, cursorEntityId, pos.getX(), pos.getY(), pos.getZ(), cursorYaw, 0f);
+            CameraHook.writeTeleport(peUser, player, cursorEntityId, pos.getX(), pos.getY(), pos.getZ(), cursorYaw, 0f);
+            wrote = true;
         }
-        if (pos != null && hoverSyncQueued.compareAndSet(false, true)) {
+        if (tipPos != null) {
+            CameraHook.writeTeleport(peUser, player, tooltipEntityId, tipPos.getX(), tipPos.getY(), tipPos.getZ(), tooltipYaw, 0f);
+            wrote = true;
+        }
+        if (fastChanged) {
+            if (fastOff != null && fastOff.writeVisuals(peUser, player, false)) wrote = true;
+            if (fastOn != null && fastOn.writeVisuals(peUser, player, true)) wrote = true;
+        }
+        if (wrote) {
+            CameraHook.flush(peUser, player);
+        }
+        if (needHoverSync && hoverSyncQueued.compareAndSet(false, true)) {
             Sched.entity(plugin, player, this::syncHoverAndTooltip);
         }
     }
@@ -2647,6 +2993,7 @@ final class JavaSession {
             if (tip != tooltipEl) {
                 tooltipEl = tip;
                 if (tip == null) {
+                    tooltipEntityId = -1;
                     if (tooltipDisplay != null) { tooltipDisplay.destroy(); tooltipDisplay = null; }
                 } else {
                     Component txt = Texts.component(plugin.resolveText(player, tip.tooltip));
@@ -2658,7 +3005,11 @@ final class JavaSession {
                             tooltipDisplay = PacketDisplays.spawnText(
                                     plugin, player, toLocation(pos), txt,
                                     new Transformation(new Vector3f(), new AxisAngle4f(), new Vector3f(scale, scale, scale), new AxisAngle4f()),
-                                    (byte) -1, Color.fromARGB(235, 16, 0, 16), true, TextDisplay.TextAlignment.LEFT, 220, 1, true);
+                                    (byte) -1, Color.fromARGB(235, 16, 0, 16), true, TextDisplay.TextAlignment.LEFT, 220, plugin.cursorInterpolationTicks(), true);
+                            if (tooltipDisplay != null && tooltipDisplay.isPacket() && tooltipDisplay.isValid()) {
+                                tooltipYaw = tooltipDisplay.location().getYaw();
+                                tooltipEntityId = tooltipDisplay.entityId();
+                            }
                         } finally {
                             PacketDisplays.setFovLockContext(false);
                         }
@@ -2668,6 +3019,12 @@ final class JavaSession {
                     }
                 }
             }
+            FastHoverState fh = fastHover;
+            if (fh != null) {
+                synchronized (inputLock) {
+                    if (fastHover == fh) fastHovered = fh.byElement(hovered);
+                }
+            }
         } finally {
             PacketDisplays.endBatch(player);
         }
@@ -2675,15 +3032,20 @@ final class JavaSession {
     }
 
     private Vector tooltipWorldPos() {
-        double tx = cx + 10;
-        if (tx > maxX - 95) tx = Math.max(minX + 4, cx - 95);
-        double ty = cy + 6;
-        if (ty > maxY - 40) ty = Math.max(minY + 4, cy - 30);
+        return tooltipWorldPosAt(cx, cy);
+    }
+
+    private Vector tooltipWorldPosAt(double x, double y) {
+        double tx = x + 10;
+        if (tx > maxX - 95) tx = Math.max(minX + 4, x - 95);
+        double ty = y + 6;
+        if (ty > maxY - 40) ty = Math.max(minY + 4, y - 30);
         return world(tx, ty, cursorDepth - gap);
     }
 
     private void updateTooltipPosition() {
         if (tooltipDisplay == null || !tooltipDisplay.isValid()) return;
+        if (locked && tooltipEntityId != -1) return; // moved directly on Netty thread with the cursor
         Location loc = toLocation(tooltipWorldPos());
         tooltipDisplay.teleport(loc.getX(), loc.getY(), loc.getZ(), loc.getYaw(), loc.getPitch());
     }
@@ -2775,6 +3137,10 @@ final class JavaSession {
             setCursorGrabbing(false);
             Actions.playSound(player, studio.clickSound);
             return;      // let go of the model
+        }
+        // Sync hover against the latest Netty (cx, cy) so fast flick-clicks never hit a stale button
+        if (hoveredButtonAt(cx, cy) != hovered) {
+            updateHover();
         }
         MenuDef.Element b = hovered;
         if (b == null) {

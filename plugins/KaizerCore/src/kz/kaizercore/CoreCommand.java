@@ -121,7 +121,12 @@ final class CoreCommand implements TabExecutor {
                     int homeTotal = mm.homesOf(p).size();
                     int pinsMax = mm.hudPins();
                     int pinsShown = mm.pinCells(p, p.getWorld(), p.getLocation().getX(), p.getLocation().getZ(), mm.step(), mm.cells(), Math.max(5, pinsMax), mm.hudCircle()).size();
-                    sender.sendMessage(Texts.component("&7Minimap: " + (mm.running() ? "&arunning &7(" + (mm.inHud() ? "drawn by the HUD's Minimap element" : "ready - no Minimap element in the HUD yet; GUI Map elements use it") + ")" : "&coff &7(minimap.enabled" + (MapRenderer.folia() ? ", not on Folia" : "") + ")")
+                    String mode = mm.bedrockHd()
+                            ? "HD " + mm.hdQuality(p).size + "x" + mm.hdQuality(p).size + " Bedrock pack (" + (mm.isCircle(p) ? "circle" : "square") + ", " + (mm.isRightSide(p) ? "right" : "left") + ", zoom " + mm.hdZoom(p) + "x)"
+                            : mm.inHud()
+                                ? "drawn by the HUD's Minimap element"
+                                : "ready - no Minimap element in the HUD yet; GUI Map elements use it";
+                    sender.sendMessage(Texts.component("&7Minimap: " + (mm.running() ? "&arunning &7(" + mode + ")" : "&coff &7(minimap.enabled" + (MapRenderer.folia() ? ", not on Folia" : "") + ")")
                             + "\n&7for you: " + (why == null ? "&ayes" : "&cno &7- " + why)
                             + "\n&7chunks drawn in this world: &f" + c[0] + " &8- &7waiting: &f" + c[1]
                             + "\n&7homes: &f" + homeTotal + " &7(" + (homeSrc.isEmpty() ? "no homes plugin" : homeSrc) + ") &8- &7pins in map: &f" + pinsShown + " &7(hud.yml max " + pinsMax + ")"
@@ -130,15 +135,78 @@ final class CoreCommand implements TabExecutor {
                 }
                 if (!mm.running()) {
                     sender.sendMessage(Texts.component("&cThe minimap is off on this server."
-                            + (admin ? " &7Set &fminimap.enabled: true&7 in config.yml (and add a Minimap element in HUD Studio, or a Map element in GUI Studio), then&f/" + label + " reload&7." : "")));
+                            + (admin ? " &7Set &fminimap.enabled: true&7 in config.yml, then &f/" + label + " reload&7." : "")));
                     return true;
                 }
                 if (!sender.hasPermission("kaizerui.minimap")) { sender.sendMessage(plugin.msg("no-permission")); return true; }
-                boolean on = args.length >= 2 ? !args[1].equalsIgnoreCase("off") : !mm.isOn(p);
-                mm.setOn(p, on);
-                sender.sendMessage(Texts.component(on
-                        ? "&aMinimap on." + (plugin.isBedrock(p) || JavaHudMap.drawing(p) ? "" : " &7(Shown when a Minimap element is added to your HUD or GUI.)")
-                        : "&7Minimap off. &f/" + label + " minimap&7 turns it back on."));
+                String opt = args.length >= 2 ? args[1].toLowerCase(Locale.ROOT) : "";
+                switch (opt) {
+                    case "circle", "round" -> {
+                        mm.setCircle(p, true);
+                        plugin.channel().refresh(p);
+                        sender.sendMessage(Texts.component("&aMinimap shape set to &fcircle&a."));
+                        return true;
+                    }
+                    case "square", "box" -> {
+                        mm.setCircle(p, false);
+                        plugin.channel().refresh(p);
+                        sender.sendMessage(Texts.component("&aMinimap shape set to &fsquare&a."));
+                        return true;
+                    }
+                    case "left" -> {
+                        mm.setRightSide(p, false);
+                        plugin.channel().refresh(p);
+                        sender.sendMessage(Texts.component("&aMinimap moved to &ftop-left&a."));
+                        return true;
+                    }
+                    case "right" -> {
+                        mm.setRightSide(p, true);
+                        plugin.channel().refresh(p);
+                        sender.sendMessage(Texts.component("&aMinimap moved to &ftop-right&a."));
+                        return true;
+                    }
+                    case "mobs", "entities", "faces" -> {
+                        mm.toggleLayer(p, "entities");
+                        plugin.channel().refresh(p);
+                        sender.sendMessage(Texts.component("&aMinimap mob/player faces: " + (mm.layerOn(p.getUniqueId(), "entities") ? "&fon" : "&7off")));
+                        return true;
+                    }
+                    case "quality", "res", "hd" -> {
+                        String want = args.length >= 3 ? args[2] : (opt.equals("hd") ? "high" : "");
+                        BedrockMinimapPack.Quality q = BedrockMinimapPack.Quality.parse(want, null);
+                        if (q == null) {
+                            sender.sendMessage(Texts.component("&7Minimap quality: &f" + mm.hdQuality(p).name + " (" + mm.hdQuality(p).size + "x" + mm.hdQuality(p).size + ") &8- &7use &f/" + label + " minimap quality high|medium|normal"));
+                            return true;
+                        }
+                        mm.setHdQuality(p, q);
+                        plugin.channel().refresh(p);
+                        sender.sendMessage(Texts.component("&aMinimap quality set to &f" + q.name + " &7(" + q.size + "x" + q.size + ")."));
+                        return true;
+                    }
+                    case "zoom" -> {
+                        if (args.length < 3) {
+                            sender.sendMessage(Texts.component("&7Minimap zoom: &f" + mm.hdZoom(p) + "x &8- &7use &f/" + label + " minimap zoom 1|2|3|4"));
+                            return true;
+                        }
+                        try {
+                            int z = Math.max(1, Math.min(4, Integer.parseInt(args[2])));
+                            mm.setHdZoom(p, z);
+                            plugin.channel().refresh(p);
+                            sender.sendMessage(Texts.component("&aMinimap zoom set to &f" + z + "x &7(" + (z == 1 ? "1 block/cell" : z + " blocks/cell") + ")."));
+                        } catch (NumberFormatException ex) {
+                            sender.sendMessage(Texts.component("&cUse a zoom number from 1 to 4: &f/" + label + " minimap zoom 1"));
+                        }
+                        return true;
+                    }
+                    default -> {
+                        boolean on = !opt.isEmpty() ? !opt.equals("off") : !mm.isOn(p);
+                        mm.setOn(p, on);
+                        plugin.channel().refresh(p);
+                        sender.sendMessage(Texts.component(on
+                                ? "&aMinimap on." + (plugin.isBedrock(p) || JavaHudMap.drawing(p) ? " &7(/" + label + " minimap circle|square|left|right|mobs|quality|zoom)" : " &7(Shown when a Minimap element is added to your HUD or GUI.)")
+                                : "&7Minimap off. &f/" + label + " minimap&7 turns it back on."));
+                    }
+                }
             }
             case "link" -> {
                 if (!admin) { sender.sendMessage(plugin.msg("no-permission")); return true; }
@@ -522,7 +590,7 @@ final class CoreCommand implements TabExecutor {
             if (args.length == (command.getName().equalsIgnoreCase("kzbos") ? 1 : 2))
                 for (String s : List.of("toggle", "reload", "status")) if (s.startsWith(a)) out.add(s);
         } else if (args.length == 2 && (args[0].equalsIgnoreCase("minimap") || args[0].equalsIgnoreCase("map"))) {
-            for (String s : List.of("on", "off", "status", "scan")) if (s.startsWith(args[1].toLowerCase(Locale.ROOT))) out.add(s);
+            for (String s : List.of("on", "off", "circle", "square", "left", "right", "mobs", "status", "scan")) if (s.startsWith(args[1].toLowerCase(Locale.ROOT))) out.add(s);
         } else if (args.length == 2 && args[0].equalsIgnoreCase("open")) {
             String a = args[1].toLowerCase(Locale.ROOT);
             for (MenuDef m : plugin.menus()) {

@@ -62,7 +62,12 @@ pub fn blocks_per_cell(el: &Value) -> i64 {
     if n >= 4 { 4 } else if n >= 2 { 2 } else { 1 }
 }
 
-/// Cells across the box (Detail): 32, 40 or 48 — more = sharper, but more pictures and a longer subtitle
+/// True when the element uses the new HD 88x88 mode (Java 88x88 1px + Bedrock 67x61 collision-free HD glyph pack)
+pub fn is_hd(el: &Value) -> bool {
+    get(el, "mapCells").and_then(|v| v.as_f64()).unwrap_or(32.0) >= 88.0
+}
+
+/// Cells across the box (Detail): 32, 40 or 48 for legacy image-grid mode (88 uses KaizerCore's HD Bedrock pack)
 pub fn cells(el: &Value) -> usize {
     match get(el, "mapCells").and_then(|v| v.as_f64()).unwrap_or(32.0) as usize {
         n if n >= 48 => 48,
@@ -281,8 +286,8 @@ fn user_frame(el: &Value) -> Option<Vec<u8>> {
 /// The cell pictures, shapes and frame (only when the HUD has a Minimap element)
 pub fn textures(elements: &[Value]) -> Vec<(String, Vec<u8>)> {
     let el = match element(elements) {
-        Some(e) => e,
-        None => return vec![],
+        Some(e) if !is_hd(e) => e,
+        _ => return vec![],
     };
     let mut out = vec![
         (format!("{}/c{}.png", TEX, code(0)), png([0, 0, 0, 0])),
@@ -311,6 +316,27 @@ pub fn textures(elements: &[Value]) -> Vec<(String, Vec<u8>)> {
 pub fn config_yml_section(elements: &[Value]) -> String {
     match element(elements) {
         None => String::new(),
+        Some(el) if is_hd(el) => {
+            let anchor = get(el, "anchor_from").and_then(|v| v.as_str()).unwrap_or("top_right");
+            let side = if anchor.contains("left") { "left" } else { "right" };
+            let off_y = get(el, "offset")
+                .and_then(|v| v.as_array())
+                .and_then(|a| a.get(1))
+                .and_then(|v| v.as_f64())
+                .map(|v| v.round() as i64)
+                .unwrap_or(6)
+                .clamp(0, 200);
+            format!(
+                "\n# Minimap element (HD mode): KaizerCore auto-delivers the 67x61 collision-free Bedrock HD minimap pack\n\
+                 # and Java BetterHud draws the 88x88 1px HD minimap.\n\
+                 minimap:\n  enabled: true\n  hd: true\n  blocks-per-cell: {}\n  cells: 88\n  shape: {}\n  side: {}\n  offset-y: {}\n  pins: {}\n",
+                blocks_per_cell(el),
+                if is_circle(el) { "circle" } else { "square" },
+                side,
+                off_y,
+                PINS
+            )
+        }
         Some(el) => format!(
             "\n# Minimap element: KaizerCore sends the map as the subtitle and this HUD's pack draws it\n\
              # (server settings: minimap: in plugins/KaizerCore/config.yml)\n\
@@ -588,6 +614,17 @@ pub fn apply(files: &mut Files, elements: &[Value], channel: HudChannel) {
         Some(e) if channel == HudChannel::Title => e,
         _ => return,
     };
+    if is_hd(el) {
+        // HD mode uses KaizerCore's built-in collision-free 67x61 Bedrock pack (KZMH); only hide vanilla coordinates if requested.
+        if get(el, "mapHideCoords").map(|v| truthy(Some(v))).unwrap_or(true) {
+            if let Some(Value::Object(screen)) = files.get_mut("ui/hud_screen.json") {
+                screen.insert("player_position".into(), json!({
+                    "bindings": [{ "binding_type": "view", "source_property_name": "(false)", "target_property_name": "#visible" }]
+                }));
+            }
+        }
+        return;
+    }
     files.insert(
         UI_FILE.into(),
         json!({ "namespace": NS, "store": store(), "root": map_panel(el) }),
@@ -778,5 +815,24 @@ mod tests {
         let none = files_for(&[]);
         assert!(none.get(UI_FILE).is_none());
         assert!(textures(&[]).is_empty());
+    }
+
+    #[test]
+    fn hd_minimap_writes_hd_config_and_skips_legacy_grid() {
+        let mut hd = els();
+        hd[0]["mapCells"] = json!(88);
+        hd[0]["mapShape"] = json!("circle");
+        hd[0]["mapBlocksPerCell"] = json!(1);
+        hd[0]["offset"] = json!([-8, 42]);
+        let files = files_for(&hd);
+        assert!(files.get(UI_FILE).is_none(), "HD minimap must not emit legacy 1000-tile UI grid");
+        assert!(textures(&hd).is_empty(), "HD minimap must not bundle legacy tile textures");
+        let yml = config_yml_section(&hd);
+        assert!(yml.contains("hd: true"));
+        assert!(yml.contains("cells: 88"));
+        assert!(yml.contains("shape: circle"));
+        assert!(yml.contains("side: right"));
+        assert!(yml.contains("offset-y: 42"));
+        assert!(serde_json::to_string(&files["ui/hud_screen.json"]["player_position"]).unwrap().contains("(false)"));
     }
 }

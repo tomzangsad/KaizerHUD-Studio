@@ -562,11 +562,21 @@ final class BedrockMenus {
                     // the rows of a map have no switch of their own: hidden, they are empty
                     int rows = e.type == MenuDef.Type.MAP && e.mapCols > 0 ? 1 + e.mapRows + e.mapFarRows : 0;
                     for (int i = e.bedrockSlot; i < Math.min(slots.length, e.bedrockSlot + e.bedrockParts); i++) slots[i] = String.format(i > e.bedrockSlot && i < e.bedrockSlot + rows ? "kzs%02d|" : "kzh%02d|", i);
+                    if (e.type == MenuDef.Type.MAP && e.mapLabels > 0 && e.mapLabelSlot >= 0) {
+                        for (int i = 0; i < e.mapLabels && e.mapLabelSlot + i < slots.length; i++) slots[e.mapLabelSlot + i] = String.format("kzh%02d|", e.mapLabelSlot + i);
+                    }
                     continue;
                 }
                 if (e.type == MenuDef.Type.MAP && e.mapCols > 0) {
                     String[] rows = plugin.hudMap().rows(p, e);
                     for (int i = 0; i < rows.length && e.bedrockSlot + i < slots.length; i++) slots[e.bedrockSlot + i] = String.format(rows[i] == null ? "kzh%02d|" : "kzs%02d|", e.bedrockSlot + i) + (rows[i] == null ? "" : rows[i]);
+                    if (e.mapLabels > 0 && e.mapLabelSlot >= 0) {
+                        String[] labels = plugin.hudMap().mapLabels(p, e);
+                        for (int i = 0; i < labels.length && e.mapLabelSlot + i < slots.length; i++) {
+                            int slotIdx = e.mapLabelSlot + i;
+                            slots[slotIdx] = String.format(labels[i] == null ? "kzh%02d|" : "kzs%02d|", slotIdx) + (labels[i] == null ? "" : labels[i]);
+                        }
+                    }
                     continue;
                 }
                 if (e.type == MenuDef.Type.MAP) {

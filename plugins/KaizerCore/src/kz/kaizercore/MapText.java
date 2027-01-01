@@ -114,6 +114,12 @@ final class MapText {
         return build(g, 0, 0, PIN_H, PIN_W, -1, 0, 0, font);
     }
 
+    /** Renders any small ARGB pixel-art sprite (mob face, player head) using the map font. */
+    static Component sprite(int[][] argb, Key font) {
+        if (argb == null || argb.length == 0 || argb[0].length == 0) return Component.empty();
+        return build(argb, 0, 0, Math.min(ROWS, argb.length), argb[0].length, -1, 0, 0, font);
+    }
+
     /** One tile of the big map (size x size colours, row by row); only columns c0..c1 and rows r0..r1 are drawn */
     static Component tile(int[] px, int size, int c0, int c1, int r0, int r1, Key font) {
         // one part of the text per colour, not one per strip: a letter knows its row, so only the column has to be

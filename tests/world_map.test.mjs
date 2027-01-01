@@ -33,7 +33,7 @@ for (const p of [make(false), make(true, { mapBedrock: 0 })]) {
 // with them: one sheet of land. A form button for the arrow, one per row of the sheet, one per row of the coarse land around
 const p = make(true), y = yaml(p), files = ui(p), grid = p.menus[0].elements[1].mapGrid;
 assert.ok(grid.rows === 256 && grid.cols % 2 === 0 && grid.farRows % 2 === 0 && grid.farCols % 2 === 0);
-const spots = W.spots(grid), all1 = 1 + grid.rows + grid.farRows + spots.length;
+const spots = W.spots(grid), labels = W.LABELS || 0, all1 = 1 + grid.rows + grid.farRows + spots.length + labels;
 // the spots lie on the coarse land outside the sheet, the server knows where
 assert.ok(spots.length > 12 && spots.every(([x, z]) => (Math.abs(x) > grid.cols / 2 || Math.abs(z) > grid.rows / 2) && Math.abs(x) < grid.farCols * 2 && Math.abs(z) < grid.farRows * 2));
 assert.deepEqual(/map-spots: \[([^\]]+)\]/.exec(y)[1].split(', ').map(Number), [...spots].flatMap(s => [...s]));
@@ -52,7 +52,7 @@ for (const [z, land] of Object.entries(lands)) {
     assert.ok(!t.includes('contained') && !t.includes('map_cell'));
     // the same rows in every size, each its own form button
     for (const r of [0, 1, 99, 100, grid.rows - 1]) for (const t of ['r', 'u']) { const row = rowOf(pull, 'n_' + t + r); assert.equal(row.i, r + 2); assert.equal(row.row, `(#form_button_text - 'kzs${String(r + 2).padStart(2, '0')}|')`); assert.equal(row.k, `${t}@kz_mapset_common.map_row`); }
-    assert.equal(pull.controls.length, (grid.rows + grid.farRows) * 2 + 1 + (z === 'a' ? 0 : spots.length));
+    assert.equal(pull.controls.length, (grid.rows + grid.farRows) * 2 + 1 + (z === 'a' ? 0 : spots.length) + labels);
     if (z !== 'a') { const b = find(pull, 'n_s3'), at = [0, 1].map(i => (b.offset[i] + b.size[i] / 2 - find(pull, 'n_player').offset[i] - find(pull, 'n_player').size[i] / 2) / cell); assert.equal(b.controls[0].s3.collection_index, 2 + grid.rows + grid.farRows + 3); [0, 1].forEach(i => assert.ok(Math.abs(at[i] - spots[3][i]) < 1, 'spot at ' + at)); }
     assert.ok(Math.abs(rowOf(pull, 'n_u5').x - rowOf(pull, 'n_r5').x - cell / 2) < 0.02, 'the lower row lies two pixels of the letters further right');
     assert.equal(far.first, 2 + grid.rows);
@@ -94,13 +94,14 @@ full.menus[0].elements.reverse();   // a map over other things is no ground
 assert.notEqual(GS.Fit.why(full.menus[0], full), '');
 
 // strips: one text of strips covers the row without a gap, together with the copy two pixels to the right, even when a bit is lost to the screen's pixels
-const cells = [3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 0, 5, 5, 313, 313, 313, 7];
+const cells = [3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 0, 5, 5, 639, 639, 639, 7];
 const letters = [];
 for (let c = 0; c < cells.length;) {
     let end = c + 1;
     while (end < cells.length && cells[end] === cells[c]) end++;
     let len = end - c;
-    for (let k = 3; k >= 0; k--) for (; len >= 1 << k; len -= 1 << k) letters.push(cells[c] * 4 + k);
+    for (; len >= 4; len -= 4) letters.push(cells[c] * 2 + 1);
+    for (; len > 0; len--) letters.push(cells[c] * 2);
     c = end;
 }
 const line = new Array(cells.length * W.UNIT).fill(null);
@@ -108,7 +109,7 @@ let x = 0;
 for (const n of letters) {
     const s = W.strip(n);
     assert.ok(s.x + s.w <= W.SQUARE * 16 && (s.x % W.SQUARE) + s.w <= W.SQUARE && s.page < W.PAGE + W.PAGES);
-    for (let i = 0; i < s.w; i++) line[x + i] = n >> 2;
+    for (let i = 0; i < s.w; i++) line[x + i] = n >> 1;
     x += s.w + 1;   // the game starts the next letter one pixel after this one
 }
 assert.equal(x, line.length);
@@ -148,6 +149,6 @@ assert.deepEqual([.../SOFT = (\{\{.*?\}\});/.exec(renderer)[1].matchAll(/\{(\d+)
 assert.deepEqual(/ LIGHT = \{([^}]*)\}/.exec(renderer)[1].split(', ').map(Number), [...W.LIGHT]);
 assert.deepEqual([.../ WATER = \{([^}]*)\}/.exec(renderer)[1].matchAll(/0x([0-9A-F]{6})/g)].map(m => parseInt(m[1], 16)), [...W.WATER]);
 assert.equal(all.length, W.PIN + W.PINS.length);
-assert.ok(all.length * 4 <= W.PAGES * 256);
+assert.ok(all.length * 2 <= W.PAGES * 256);
 
 console.log('world map: ok');

@@ -53,8 +53,14 @@ final class HudMap {
     private final KaizerCorePlugin plugin;
     private final MapRenderer renderer;
     private Settings cfg = Settings.read(null);
-    /** the HUD pack draws the map on Bedrock (the HUD made in HUD Studio has a Minimap element) */
+    /** the HUD pack or built-in HD minimap pack draws the map on Bedrock */
     private boolean bedrockDrawn;
+    /** true when KaizerCore's built-in 61x61 collision-free glyph minimap pack is active */
+    private volatile boolean bedrockHdActive;
+    private final Map<UUID, Boolean> circleCache = new ConcurrentHashMap<>();
+    private final Map<UUID, Boolean> rightSideCache = new ConcurrentHashMap<>();
+    private final Map<UUID, BedrockMinimapPack.Quality> qualityCache = new ConcurrentHashMap<>();
+    private final Map<UUID, Integer> zoomCache = new ConcurrentHashMap<>();
 
     record Settings(boolean enabled, boolean defaultOn, int step, int intervalTicks, int chunksPerTick,
                     long refreshSeconds, Set<String> worlds, boolean caves) {
@@ -93,6 +99,8 @@ final class HudMap {
     private final Map<UUID, Boolean> onCache = new ConcurrentHashMap<>();
     private volatile org.bukkit.configuration.file.YamlConfiguration cachedHudCfg;
     private volatile boolean cachedInHud;
+    private volatile boolean cachedHudHd;
+    private volatile boolean cachedHudRight = true;
     private volatile int cachedStep = 2;
     private volatile int cachedCells = CELLS;
     private volatile int cachedPins;
@@ -103,9 +111,12 @@ final class HudMap {
         org.bukkit.configuration.file.YamlConfiguration y = h != null ? h.config() : null;
         if (y == cachedHudCfg && y != null) return;
         boolean in = y != null && y.getBoolean("minimap.enabled", false);
+        boolean hd = in && y.getBoolean("minimap.hd", false);
         int st = in ? y.getInt("minimap.blocks-per-cell", cfg.step()) : cfg.step();
         int n = in ? y.getInt("minimap.cells", CELLS) : CELLS;
         cachedInHud = in;
+        cachedHudHd = hd;
+        cachedHudRight = !in || !"left".equalsIgnoreCase(y.getString("minimap.side", "right"));
         cachedStep = Math.max(1, Math.min(4, st));
         cachedCells = n >= 48 ? 48 : n >= 40 ? 40 : 32;
         cachedPins = in ? Math.max(0, Math.min(5, y.getInt("minimap.pins", 5))) : 0;
@@ -117,19 +128,130 @@ final class HudMap {
         cfg = Settings.read(plugin.getConfig().getConfigurationSection("minimap"));
         cachedHudCfg = null;
         onCache.clear();
+        circleCache.clear();
+        rightSideCache.clear();
+        qualityCache.clear();
+        zoomCache.clear();
         syncHudCache();
         renderer.stop();
         GeyserPacks.forget("map");   // older versions handed out their own map pack under this name
         removeOldPack();
-        if (!cfg.enabled()) return;
-        if (MapRenderer.folia()) { plugin.getLogger().warning("The minimap is not available on Folia yet."); return; }
-        bedrockDrawn = inHud();
-        if (!inHud()) {
-            plugin.getLogger().info("Minimap: ready (minimap.enabled). The Bedrock HUD shows it once the HUD from HUD Studio has a Minimap element;"
-                    + " GUI Studio menus with a Map element use it too.");
+        bedrockHdActive = false;
+        bedrockDrawn = false;
+        if (!cfg.enabled()) {
+            GeyserPacks.forget("minimap");
+            return;
+        }
+        if (MapRenderer.folia()) {
+            GeyserPacks.forget("minimap");
+            plugin.getLogger().warning("The minimap is not available on Folia yet.");
+            return;
+        }
+        boolean hudDraws = inHud();
+        boolean wantHd = (!hudDraws || cachedHudHd) && plugin.getConfig().getBoolean("minimap.bedrock-hd", true);
+        if (wantHd) {
+            try {
+                java.nio.file.Path pack = BedrockMinimapPack.ensurePack(plugin);
+                GeyserPacks.use(plugin, "minimap", pack);
+                bedrockHdActive = true;
+                bedrockDrawn = true;
+                plugin.getLogger().info("Minimap: HD Bedrock pack ready (61/82/122, auto-safe PUA pages " + BedrockMinimapPack.activePagesSummary() + ") -> " + pack.getFileName());
+            } catch (Throwable t) {
+                GeyserPacks.forget("minimap");
+                plugin.getLogger().warning("Minimap: could not build HD Bedrock pack: " + t.getMessage());
+            }
+        } else {
+            GeyserPacks.forget("minimap");
+            bedrockDrawn = hudDraws;
+            if (!hudDraws) {
+                plugin.getLogger().info("Minimap: ready (minimap.enabled). The Bedrock HUD shows it once the HUD from HUD Studio has a Minimap element"
+                        + " (or set minimap.bedrock-hd: true); GUI Studio menus with a Map element use it too.");
+            }
         }
         // the renderer feeds Bedrock HUD minimap, Java HUD (BetterHud), and GUI Studio Map elements
         renderer.start(cfg.chunksPerTick(), cfg.refreshSeconds());
+    }
+
+    /** true when KaizerCore's built-in 61x61 HD Bedrock minimap pack is active */
+    boolean bedrockHd() { return bedrockHdActive; }
+
+    /** Subtitle string that hides the currently active Bedrock HUD minimap. */
+    String offPayload() { return bedrockHdActive ? BedrockMinimapPack.OFF : OFF; }
+
+    /** True when {@code plain} is a KaizerCore minimap subtitle (either HUD Studio KZMg or HD KZMH). */
+    static boolean isOwnSubtitle(String plain) {
+        return plain != null && (plain.startsWith(MARK) || plain.contains(BedrockMinimapPack.MARK));
+    }
+
+    static boolean isOffPayload(String payload) {
+        return OFF.equals(payload) || BedrockMinimapPack.OFF.equals(payload);
+    }
+
+    boolean isCircle(Player p) {
+        boolean def = cachedHudHd ? cachedCircle : !"square".equalsIgnoreCase(plugin.getConfig().getString("minimap.shape", "circle"));
+        if (p == null) return def;
+        Boolean cached = circleCache.get(p.getUniqueId());
+        if (cached != null) return cached;
+        Byte b = p.getPersistentDataContainer().get(KaizerCorePlugin.key("map_circle"), PersistentDataType.BYTE);
+        boolean v = b == null ? def : b != 0;
+        circleCache.put(p.getUniqueId(), v);
+        return v;
+    }
+
+    void setCircle(Player p, boolean circle) {
+        p.getPersistentDataContainer().set(KaizerCorePlugin.key("map_circle"), PersistentDataType.BYTE, (byte) (circle ? 1 : 0));
+        circleCache.put(p.getUniqueId(), circle);
+    }
+
+    boolean isRightSide(Player p) {
+        boolean def = cachedHudHd ? cachedHudRight : !"left".equalsIgnoreCase(plugin.getConfig().getString("minimap.side", "right"));
+        if (p == null) return def;
+        Boolean cached = rightSideCache.get(p.getUniqueId());
+        if (cached != null) return cached;
+        Byte b = p.getPersistentDataContainer().get(KaizerCorePlugin.key("map_right"), PersistentDataType.BYTE);
+        boolean v = b == null ? def : b != 0;
+        rightSideCache.put(p.getUniqueId(), v);
+        return v;
+    }
+
+    void setRightSide(Player p, boolean right) {
+        p.getPersistentDataContainer().set(KaizerCorePlugin.key("map_right"), PersistentDataType.BYTE, (byte) (right ? 1 : 0));
+        rightSideCache.put(p.getUniqueId(), right);
+    }
+
+    BedrockMinimapPack.Quality hdQuality(Player p) {
+        BedrockMinimapPack.Quality def = BedrockMinimapPack.Quality.parse(
+                plugin.getConfig().getString("minimap.bedrock-quality", "high"), BedrockMinimapPack.Quality.HIGH);
+        if (p == null) return def;
+        BedrockMinimapPack.Quality cached = qualityCache.get(p.getUniqueId());
+        if (cached != null) return cached;
+        String saved = p.getPersistentDataContainer().get(KaizerCorePlugin.key("map_quality"), PersistentDataType.STRING);
+        BedrockMinimapPack.Quality v = BedrockMinimapPack.Quality.parse(saved, def);
+        qualityCache.put(p.getUniqueId(), v);
+        return v;
+    }
+
+    void setHdQuality(Player p, BedrockMinimapPack.Quality q) {
+        p.getPersistentDataContainer().set(KaizerCorePlugin.key("map_quality"), PersistentDataType.STRING, q.name);
+        qualityCache.put(p.getUniqueId(), q);
+    }
+
+    /** Blocks per world cell for HD Java/Bedrock minimaps (defaults to 1 = crisp 1:1 blocks). */
+    int hdZoom(Player p) {
+        int def = Math.max(1, Math.min(4, plugin.getConfig().getInt("minimap.hd-zoom", 1)));
+        if (p == null) return def;
+        Integer cached = zoomCache.get(p.getUniqueId());
+        if (cached != null) return cached;
+        Byte b = p.getPersistentDataContainer().get(KaizerCorePlugin.key("map_zoom"), PersistentDataType.BYTE);
+        int v = b == null ? def : Math.max(1, Math.min(4, b.intValue()));
+        zoomCache.put(p.getUniqueId(), v);
+        return v;
+    }
+
+    void setHdZoom(Player p, int zoom) {
+        int z = Math.max(1, Math.min(4, zoom));
+        p.getPersistentDataContainer().set(KaizerCorePlugin.key("map_zoom"), PersistentDataType.BYTE, (byte) z);
+        zoomCache.put(p.getUniqueId(), z);
     }
 
     /** the HUD from HUD Studio has a Minimap element: its pack draws the map */
@@ -186,6 +308,12 @@ final class HudMap {
     /** config.yml minimap.smooth-world-map: false = the big map on Java as KaizerCore 1.2.1 drew it */
     boolean smoothWorldMap() { return !MapRenderer.folia() && plugin.getConfig().getBoolean("minimap.smooth-world-map", true); }
 
+    boolean richColors() { return plugin.getConfig().getBoolean("minimap.rich-colors", true); }
+
+    boolean showEntities() { return plugin.getConfig().getBoolean("minimap.show-entities", true); }
+
+    int maxEntities() { return Math.max(0, Math.min(96, plugin.getConfig().getInt("minimap.max-entities", 32))); }
+
     /** menus with a big map are here: the map keeps up with the world from now on, whether somebody looks at it or not */
     void menusLoaded(java.util.Collection<MenuDef> menus) {
         if (MapRenderer.folia()) return;
@@ -195,7 +323,7 @@ final class HudMap {
     }
 
     void warmAround(World w, double x, double z, int radius, int band) {
-        if (w != null) renderer.warm(w, (int) Math.floor(x), (int) Math.floor(z), radius, 12, band);
+        if (w != null) renderer.warm(w, (int) Math.floor(x), (int) Math.floor(z), radius, 32, band);
     }
 
     static final int HOME_COLOR = 0xFF961E;
@@ -218,10 +346,11 @@ final class HudMap {
         return off == null || !off.contains(layer);
     }
 
-    /** map:markers / map:names, true when it was one of them */
+    /** map:markers / map:names / map:entities, true when it was one of them */
     boolean toggleLayer(Player p, String what) {
         String w = what.trim().toLowerCase(Locale.ROOT);
-        if (!w.equals("markers") && !w.equals("names")) return false;
+        if (w.equals("mobs") || w.equals("faces")) w = "entities";
+        if (!w.equals("markers") && !w.equals("names") && !w.equals("entities")) return false;
         Set<String> off = layersOff.computeIfAbsent(p.getUniqueId(), k -> ConcurrentHashMap.newKeySet());
         if (!off.remove(w)) off.add(w);
         return true;
@@ -274,32 +403,85 @@ final class HudMap {
         if (v == null || rows < 1) return out;
         int[] view = bedrockView(p, e);
         int st = view[2], left = middle(v.x(), view[0], st) - cols / 2, top = middle(v.z(), view[1], st) - rows / 2;
-        renderer.warm(v.world(), (left + cols / 2) * st, (top + rows / 2) * st, (Math.max(cols, rows) / 2 + 1) * st, 16, v.band());
+        renderer.warm(v.world(), (left + cols / 2) * st, (top + rows / 2) * st, (Math.max(cols, rows) / 2 + 1) * st, 32, v.band());
         MapRenderer.Sampler sampler = renderer.bigSampler(v.world(), v.band(), 60);
         short[][] g = new short[rows][cols];
+        boolean rich = richColors();
+        boolean v2 = e.mapPalette >= 2;
         for (int r = 0; r < rows; r++) for (int c = 0; c < cols; c++) {
-            g[r][c] = (short) BedrockMapText.colour(sampler.cell((left + c) * st, (top + r) * st, st));
+            if (v2) {
+                int rgb = rich ? sampler.cellRgb((left + c) * st, (top + r) * st, st)
+                        : MapRenderer.lookRgb(sampler.cell((left + c) * st, (top + r) * st, st));
+                g[r][c] = BedrockMapText.matchRgb640(rgb);
+            } else {
+                g[r][c] = rich
+                        ? BedrockMapText.matchTerrainRgb(sampler.cellRgb((left + c) * st, (top + r) * st, st))
+                        : (short) BedrockMapText.colour(sampler.cell((left + c) * st, (top + r) * st, st));
+            }
         }
-        for (short[] row : g) BedrockMapText.calm(row);
-        if (layerOn(p.getUniqueId(), "markers")) for (kz.kaizercore.api.addon.MapMarker m : markers(p, v.world())) {
-            BedrockMapText.pin(g, Math.floorDiv((int) Math.floor(m.x()), st) - left, Math.floorDiv((int) Math.floor(m.z()), st) - top, m.color());
+        if (!v2 && !rich) {
+            for (short[] row : g) BedrockMapText.calm(row);
+        }
+        if (showEntities() && layerOn(p.getUniqueId(), "entities")) {
+            List<MapEntities.Entry> ents = MapEntities.collect(
+                    p, v.world(), v.band(), left, top, cols, rows, st, 1.0,
+                    (left + cols / 2.0) * st, (top + rows / 2.0) * st, maxEntities());
+            int faceEight = v2 ? 8 : 5;
+            for (MapEntities.Entry en : ents) {
+                int ec = Math.floorDiv((int) Math.floor(en.x()), st) - left;
+                int er = Math.floorDiv((int) Math.floor(en.z()), st) - top;
+                BedrockMapText.stamp(g, ec, er, MapEntities.faceGrid(plugin, p, en, faceEight, null), v2);
+            }
+        }
+        boolean showMarkers = layerOn(p.getUniqueId(), "markers");
+        boolean showNames = layerOn(p.getUniqueId(), "names");
+        if (showMarkers) {
+            List<kz.kaizercore.api.addon.MapMarker> list = markers(p, v.world());
+            List<int[]> occupied = new java.util.ArrayList<>(list.size() * 2);
+            List<int[]> coords = new java.util.ArrayList<>(list.size());
+            // Pass 1: stamp all pins first so later pins never overwrite earlier labels
+            for (kz.kaizercore.api.addon.MapMarker m : list) {
+                int mc = Math.floorDiv((int) Math.floor(m.x()), st) - left;
+                int mr = Math.floorDiv((int) Math.floor(m.z()), st) - top;
+                coords.add(new int[]{mc, mr});
+                if (mc >= -3 && mc < cols + 3 && mr >= -5 && mr < rows + 5) {
+                    BedrockMapText.pin(g, mc, mr, m.color(), v2);
+                    occupied.add(new int[]{mc - 3, mr - 5, mc + 3, mr + 1});
+                }
+            }
+            // Pass 2: draw bitmap labels only when the pack does not have native Bedrock text label slots
+            if (showNames && e.mapLabels == 0) {
+                int labelCount = 0;
+                for (int i = 0; i < list.size() && labelCount < 24; i++) {
+                    kz.kaizercore.api.addon.MapMarker m = list.get(i);
+                    if (m.label() == null || m.label().isBlank()) continue;
+                    int[] pos = coords.get(i);
+                    int mc = pos[0], mr = pos[1];
+                    if (mc < 2 || mc >= cols - 2 || mr < 2 || mr >= rows - 2) continue;
+                    BedrockMapText.label(g, mc, mr - 4, mr, m.label(), occupied, v2);
+                    labelCount++;
+                }
+            }
         }
         if (v.here()) {
             org.bukkit.Location me = p.getLocation();
             int c = Math.floorDiv(me.getBlockX(), st) - left, r = Math.floorDiv(me.getBlockZ(), st) - top;
             // the picture of the arrow stands in the middle of the map; anywhere else the player is a dot in the land
             if (c == cols / 2 && r == rows / 2) out[0] = String.valueOf(direction(me.getYaw()));
-            else BedrockMapText.dot(g, c, r);
+            else BedrockMapText.dot(g, c, r, v2);
         }
-        for (int r = 0; r < rows; r++) out[r + 1] = BedrockMapText.row(g[r], e.mapPage);
+        for (int r = 0; r < rows; r++) out[r + 1] = BedrockMapText.row(g[r], e.mapPage, v2);
         // the land around it, coarser. The four sharp cells of a coarse one start at the middle cell, so both lie on each
         // other whatever the middle is
         int far = st * 4, midC = left + cols / 2, midR = top + rows / 2;
         short[] line = new short[e.mapFarCols];
         for (int r = 0; r < e.mapFarRows; r++) {
             int z = (midR + (r - e.mapFarRows / 2) * 4 + 2) * st;
-            for (int c = 0; c < line.length; c++) line[c] = (short) BedrockMapText.colour(sampler.far((midC + (c - line.length / 2) * 4 + 2) * st, z, far));
-            out[1 + rows + r] = BedrockMapText.row(line, e.mapPage);
+            for (int c = 0; c < line.length; c++) {
+                int farLook = sampler.far((midC + (c - line.length / 2) * 4 + 2) * st, z, far);
+                line[c] = v2 ? BedrockMapText.matchRgb640(MapRenderer.lookRgb(farLook)) : (short) BedrockMapText.colour(farLook);
+            }
+            out[1 + rows + r] = BedrockMapText.row(line, e.mapPage, v2);
         }
         // a spot is offered only where somebody has been
         for (int i = 0; i < e.mapSpots.length / 2; i++) {
@@ -310,6 +492,61 @@ final class HudMap {
             out[1 + rows + e.mapFarRows + i] = land ? "" : null;
         }
         return out;
+    }
+
+    /**
+     * Native Bedrock text labels for visible markers on a big map: each non-null entry encodes
+     * {@code "~" + 9 bits X + 9 bits Y + "~" + name} so Bedrock JSON UI binary spacers position real crisp
+     * Minecraft text (lowercase, Thai, Unicode, drop shadow) right above each pin — matching Java World Map.
+     */
+    String[] mapLabels(Player p, MenuDef.Element e) {
+        String[] out = new String[Math.max(0, e.mapLabels)];
+        if (out.length == 0 || !layerOn(p.getUniqueId(), "markers") || !layerOn(p.getUniqueId(), "names")) return out;
+        BigView v = bigView(p, e);
+        if (v == null || e.mapRows < 1 || e.mapCols < 1) return out;
+        int[] view = bedrockView(p, e);
+        int st = view[2], cols = e.mapCols, rows = e.mapRows;
+        int left = middle(v.x(), view[0], st) - cols / 2, top = middle(v.z(), view[1], st) - rows / 2;
+        List<int[]> placed = new java.util.ArrayList<>(out.length);
+        int count = 0;
+        for (kz.kaizercore.api.addon.MapMarker m : markers(p, v.world())) {
+            if (count >= out.length) break;
+            if (m.label() == null || m.label().isBlank()) continue;
+            String clean = m.label().replaceAll("§.", "").replaceAll("&[0-9a-fk-orA-FK-OR]", "").trim();
+            if (clean.isEmpty()) continue;
+            if (clean.length() > 18) clean = clean.substring(0, 18);
+            int mc = Math.floorDiv((int) Math.floor(m.x()), st) - left;
+            int mr = Math.floorDiv((int) Math.floor(m.z()), st) - top;
+            if (mc < 4 || mc >= cols - 4 || mr < 8 || mr >= rows - 4) continue;
+            // Light vertical collision nudge so close homes stack neatly without overlapping text
+            int ny = mr;
+            for (int tries = 0; tries < 4; tries++) {
+                boolean clash = false;
+                for (int[] prev : placed) {
+                    if (Math.abs(mc - prev[0]) < 16 && Math.abs(ny - prev[1]) < 7) {
+                        clash = true;
+                        break;
+                    }
+                }
+                if (!clash) break;
+                ny -= 7;
+            }
+            if (ny < 6) ny = mr + 10;
+            mc = Math.max(0, Math.min(511, mc));
+            ny = Math.max(0, Math.min(511, ny));
+            placed.add(new int[]{mc, ny});
+            out[count++] = encodeMapLabel(mc, ny, clean);
+        }
+        return out;
+    }
+
+    private static String encodeMapLabel(int x, int y, String text) {
+        StringBuilder sb = new StringBuilder(20 + text.length());
+        sb.append('~');
+        for (int b = 8; b >= 0; b--) sb.append(((x >> b) & 1) != 0 ? 'b' : 'a');
+        for (int b = 8; b >= 0; b--) sb.append(((y >> b) & 1) != 0 ? 'b' : 'a');
+        sb.append('~').append(text);
+        return sb.toString();
     }
 
     /** a Bedrock player pressed form button {@code part} of the map: true when it was a spot, the sheet's middle goes there */
@@ -425,12 +662,15 @@ final class HudMap {
         return w.hasCeiling() && cfg.caves() ? MapRenderer.band(y) : MapRenderer.SURFACE;
     }
 
-    /** the map string for this player now (main thread); home pins after the cells when the HUD draws them */
+    /** the map string for this player now (main thread); HD glyph map when active, else HUD Studio format */
     String data(Player p) {
+        if (bedrockHdActive) {
+            return BedrockMinimapPack.buildPayload(plugin, this, p, isCircle(p), isRightSide(p), hdQuality(p), hdZoom(p));
+        }
         org.bukkit.Location loc = p.getLocation();
         World w = p.getWorld();
         int step = step(), n = cells();
-        String s = dataAt(w, loc.getX(), loc.getZ(), step, n, loc.getYaw(), band(w, loc.getY()));
+        String s = dataAt(p, w, loc.getX(), loc.getZ(), step, n, loc.getYaw(), band(w, loc.getY()), hudCircle());
         int pins = hudPins();
         if (pins <= 0) return s;
         StringBuilder sb = new StringBuilder(s);
@@ -505,22 +745,62 @@ final class HudMap {
      * middle one holding (x, z), the slide letters for where (x, z) is inside it, and the facing letter.
      */
     String dataAt(World w, double x, double z, int step, int n, float yaw, int band) {
+        return dataAt(null, w, x, z, step, n, yaw, band, false);
+    }
+
+    String dataAt(Player viewer, World w, double x, double z, int step, int n, float yaw, int band, boolean circle) {
         double u = x / step, v = z / step;
         int cellX = (int) Math.floor(u), cellZ = (int) Math.floor(v);
         int sx = Math.min(SLIDE - 1, (int) Math.floor((u - cellX) * SLIDE));
         int sz = Math.min(SLIDE - 1, (int) Math.floor((v - cellZ) * SLIDE));
         int half = n / 2, data = n + 1;
         MapRenderer.Sampler sampler = renderer.sampler(w, band);
-        StringBuilder sb = new StringBuilder(HEAD_LEN + data * data * 2)
-                .append(MARK).append((char) ('a' + sx)).append((char) ('a' + sz)).append(direction(yaw));
+        int[] grid = new int[data * data];
+        boolean rich = richColors();
         for (int r = 0; r < data; r++) {
             int bz = (cellZ + r - half) * step + step / 2;
+            int rowOff = r * data;
             for (int c = 0; c < data; c++) {
-                // the block in the middle of world cell (cellX + c - n/2, cellZ + r - n/2)
                 int bx = (cellX + c - half) * step + step / 2;
-                sb.append(code(sampler.pixel(bx, bz)));
+                if (rich) {
+                    int rgb = sampler.cellRgb(bx, bz, step);
+                    grid[rowOff + c] = rgb < 0 ? 0 : matchHudPalette(rgb);
+                } else {
+                    grid[rowOff + c] = sampler.pixel(bx, bz);
+                }
             }
         }
+        if (viewer != null && showEntities() && layerOn(viewer.getUniqueId(), "entities")) {
+            double leftCells = cellX - half;
+            double topCells = cellZ - half;
+            int cap = Math.min(12, maxEntities());
+            List<MapEntities.Entry> ents = MapEntities.collect(viewer, w, band, leftCells, topCells, data, data, step, 1.0, x, z, cap);
+            double maxDistSq = (n / 2.0 - 2.5) * (n / 2.0 - 2.5);
+            for (MapEntities.Entry en : ents) {
+                int ec = Math.floorDiv((int) Math.floor(en.x()), step) - (cellX - half);
+                int er = Math.floorDiv((int) Math.floor(en.z()), step) - (cellZ - half);
+                if (circle) {
+                    double dx = ec - half, dy = er - half;
+                    if (dx * dx + dy * dy > maxDistSq) continue;
+                }
+                int[][] face = MapEntities.faceGridSmall(plugin, viewer, en, null);
+                int top = er - face.length / 2, left = ec - face[0].length / 2;
+                for (int fr = 0; fr < face.length; fr++) {
+                    int gr = top + fr;
+                    if (gr < 0 || gr >= data) continue;
+                    for (int fc = 0; fc < face[fr].length; fc++) {
+                        int gc = left + fc;
+                        if (gc < 0 || gc >= data) continue;
+                        int argb = face[fr][fc];
+                        if ((argb >>> 24) < 128) continue;
+                        grid[gr * data + gc] = matchHudPalette(argb & 0xFFFFFF);
+                    }
+                }
+            }
+        }
+        StringBuilder sb = new StringBuilder(HEAD_LEN + data * data * 2)
+                .append(MARK).append((char) ('a' + sx)).append((char) ('a' + sz)).append(direction(yaw));
+        for (int idx : grid) sb.append(code(idx));
         return sb.toString();
     }
 
@@ -544,7 +824,7 @@ final class HudMap {
         }
         int step = e.mapBlocksPerCell, band = band(w, y);
         renderer.warm(w, (int) Math.floor(x), (int) Math.floor(z), (CELLS / 2 + 1) * step, 16, band);
-        return dataAt(w, x, z, step, CELLS, p.getLocation().getYaw(), band);
+        return dataAt(p, w, x, z, step, CELLS, p.getLocation().getYaw(), band, "circle".equalsIgnoreCase(e.mapShape));
     }
 
     /**
@@ -601,7 +881,7 @@ final class HudMap {
         }
     }
 
-    void forgetViews(UUID id) { layersOff.remove(id); waited.remove(id); bedrockViews.remove(id); keepViews.remove(id); onCache.remove(id); }
+    void forgetViews(UUID id) { layersOff.remove(id); waited.remove(id); bedrockViews.remove(id); keepViews.remove(id); onCache.remove(id); circleCache.remove(id); rightSideCache.remove(id); }
 
     /** one map button on a view {pan x, pan z, blocks per cell}; move = cells per press */
     static void mapAction(int[] v, String what, int move) {
@@ -771,13 +1051,38 @@ final class HudMap {
         int hx = gw / 2, hz = gh / 2;
         int bg = e.mapBgAlpha >= 0.5 ? 0xFF000000 | (0xFFFFFF & parseHex(e.mapBgColor)) : 0;
         MapRenderer.Sampler sampler = renderer.sampler(w, band);
+        boolean rich = richColors();
         for (int r = 0; r < gh; r++) {
             int bz = (cellZ + r - hz) * step + step / 2;
             int[] row = g[r];
             for (int col = 0; col < gw; col++) {
                 int bx = (cellX + col - hx) * step + step / 2;
-                int rgb = MapRenderer.paletteRgb(sampler.pixel(bx, bz));
+                int rgb = rich ? sampler.pixelRgb(bx, bz) : MapRenderer.paletteRgb(sampler.pixel(bx, bz));
                 row[col] = rgb < 0 ? bg : 0xFF000000 | rgb;
+            }
+        }
+        if (showEntities() && layerOn(p.getUniqueId(), "entities")) {
+            double leftCells = cellX - hx;
+            double topCells = cellZ - hz;
+            int cap = Math.min(big ? maxEntities() : 12, maxEntities());
+            List<MapEntities.Entry> ents = MapEntities.collect(p, w, band, leftCells, topCells, gw, gh, step, 1.0, x, z, cap);
+            for (MapEntities.Entry en : ents) {
+                int ec = Math.floorDiv((int) Math.floor(en.x()), step) - (cellX - hx);
+                int er = Math.floorDiv((int) Math.floor(en.z()), step) - (cellZ - hz);
+                int[][] face = gw >= 96
+                        ? MapEntities.faceGrid(plugin, p, en, null)
+                        : MapEntities.faceGridSmall(plugin, p, en, null);
+                int top = er - face.length / 2, left = ec - face[0].length / 2;
+                for (int fr = 0; fr < face.length; fr++) {
+                    int gr = top + fr;
+                    if (gr < 0 || gr >= gh) continue;
+                    for (int fc = 0; fc < face[fr].length; fc++) {
+                        int gc = left + fc;
+                        if (gc < 0 || gc >= gw) continue;
+                        int argb = face[fr][fc];
+                        if ((argb >>> 24) >= 128) g[gr][gc] = argb;
+                    }
+                }
             }
         }
         if (big) {
@@ -829,11 +1134,36 @@ final class HudMap {
     }
 
     private static final String[] CODE_CACHE = new String[256];
+    private static final short[] HUD_PALETTE_CACHE = new short[1 << 15];
     static {
         for (int i = 0; i < 256; i++) {
             int k = (i >> 2) == 0 ? 0 : i;
             CODE_CACHE[i] = "" + (char) ('a' + k / 26) + (char) ('a' + k % 26);
         }
+    }
+
+    /** Maps a 24-bit RGB colour to the nearest Bedrock HUD minimap palette index (4..247). */
+    private static int matchHudPalette(int rgb) {
+        int key = ((rgb >> 19 & 31) << 10) | ((rgb >> 11 & 31) << 5) | (rgb >> 3 & 31);
+        short cached = HUD_PALETTE_CACHE[key];
+        if (cached != 0) return cached & 0xFF;
+        int r = (rgb >> 16) & 255, g = (rgb >> 8) & 255, b = rgb & 255;
+        int best = 4;
+        long bestDist = Long.MAX_VALUE;
+        for (int i = 4; i < 248; i++) {
+            int prgb = MapRenderer.paletteRgb(i);
+            if (prgb < 0) continue;
+            long dr = r - ((prgb >> 16) & 255);
+            long dg = g - ((prgb >> 8) & 255);
+            long db = b - (prgb & 255);
+            long d = 3 * dr * dr + 6 * dg * dg + 2 * db * db;
+            if (d < bestDist) {
+                bestDist = d;
+                best = i;
+            }
+        }
+        HUD_PALETTE_CACHE[key] = (short) best;
+        return best;
     }
 
     private static int parseHex(String hex) {

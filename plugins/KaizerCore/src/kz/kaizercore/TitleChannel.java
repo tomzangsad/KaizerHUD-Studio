@@ -157,9 +157,10 @@ final class TitleChannel {
                 s.sentAt.clear();
             }
             sendTitle(p, MENU_OPEN_MARK);
-            if (s.mapLast != null && !HudMap.OFF.equals(s.mapLast)) {
-                sendSubtitle(p, HudMap.OFF);
-                s.mapLast = HudMap.OFF;
+            if (s.mapLast != null && !HudMap.isOffPayload(s.mapLast)) {
+                String off = map.offPayload();
+                sendSubtitle(p, off, s.sent.get(0));
+                s.mapLast = off;
             }
         } else {
             // Clear ~menu marker immediately so the 9-slot hotbar reappears with 0ms delay even when HUD is off
@@ -184,7 +185,7 @@ final class TitleChannel {
             Player p = Bukkit.getPlayer(e.getKey());
             if (p == null || !p.isOnline()) continue;
             if (s.hudOn) for (String o : off) sendTitle(p, o);
-            if (s.mapLast != null && !HudMap.OFF.equals(s.mapLast)) sendSubtitle(p, HudMap.OFF);
+            if (s.mapLast != null && !HudMap.isOffPayload(s.mapLast)) sendSubtitle(p, map.offPayload(), s.sent.get(0));
         }
         states.clear();
     }
@@ -218,7 +219,7 @@ final class TitleChannel {
             s.sent.clear();
             s.sentAt.clear();
             s.queue.clear();
-            if (!HudMap.OFF.equals(s.mapLast)) s.mapLast = null;
+            if (!HudMap.isOffPayload(s.mapLast)) s.mapLast = null;
             s.lastMapSig = Long.MIN_VALUE;
         }
 
@@ -282,15 +283,16 @@ final class TitleChannel {
                     String d = map.data(p);
                     if (!d.equals(s.mapLast)) {
                         s.mapLast = d;
-                        sendSubtitle(p, d);
+                        sendSubtitle(p, d, s.hudOn ? s.sent.get(0) : null);
                         s.stats[1]++;
                     }
                 }
             }
-        } else if (s.mapLast != null && !HudMap.OFF.equals(s.mapLast)) {
-            s.mapLast = HudMap.OFF;
+        } else if (s.mapLast != null && !HudMap.isOffPayload(s.mapLast)) {
+            String off = map.offPayload();
+            s.mapLast = off;
             s.lastMapSig = Long.MIN_VALUE;
-            sendSubtitle(p, HudMap.OFF);
+            sendSubtitle(p, off, s.hudOn ? s.sent.get(0) : null);
         }
     }
 
@@ -309,10 +311,18 @@ final class TitleChannel {
         sig = sig * 31 + n;
         sig = sig * 31 + cellX;
         sig = sig * 31 + cellZ;
-        sig = sig * 31 + (sx << 4 | sz);
-        sig = sig * 31 + HudMap.direction(loc.getYaw());
+        if (map.bedrockHd()) {
+            sig = sig * 31 + BedrockMinimapPack.dir32(loc.getYaw());
+            sig = sig * 31 + (map.isCircle(p) ? 1 : 0);
+            sig = sig * 31 + (map.isRightSide(p) ? 2 : 0);
+            sig = sig * 31 + (map.layerOn(p.getUniqueId(), "entities") ? 4 : 0);
+            sig = sig * 31 + (now / 500L);
+        } else {
+            sig = sig * 31 + (sx << 4 | sz);
+            sig = sig * 31 + HudMap.direction(loc.getYaw());
+            sig = sig * 31 + (now / 2000L);
+        }
         sig = sig * 31 + map.revision();
-        sig = sig * 31 + (now / 2000L);
         return sig;
     }
 
@@ -322,8 +332,21 @@ final class TitleChannel {
         p.sendTitle(data, null, FADE_IN, STAY, FADE_OUT);
     }
 
-    private static void sendSubtitle(Player p, String data) {
-        try { p.sendTitlePart(TitlePart.SUBTITLE, Component.text(data)); } catch (Throwable ignored) {}
+    private static void sendSubtitle(Player p, String data, String activeHudTitle) {
+        try {
+            // Use Adventure showTitle (Component.text) — deprecated Bukkit Player#sendTitle(String, String) splits on
+            // '\n' via CraftChatMessage.fromString()[0] and drops lines 1..61 of the HD minimap!
+            // When a Bedrock HUD is active, echo its current bank-0 title (already contains "@zelisce") so even older
+            // HUD packs whose hud_title_text only checks "@zelisce" stay 100% hidden and flicker-free.
+            String titleText = (activeHudTitle != null && !activeHudTitle.isEmpty()) ? activeHudTitle : "@kz~m";
+            p.showTitle(net.kyori.adventure.title.Title.title(
+                    Component.text(titleText),
+                    Component.text(data),
+                    net.kyori.adventure.title.Title.Times.times(
+                            java.time.Duration.ZERO,
+                            java.time.Duration.ofMillis(STAY * 50L),
+                            java.time.Duration.ZERO)));
+        } catch (Throwable ignored) {}
     }
 
     /* ───────────── other plugins' titles (netty thread) ───────────── */
@@ -342,13 +365,17 @@ final class TitleChannel {
                 pause(s, id, "title", plain);
                 // our map is still the subtitle and the pack hides the title panel while it is: blank it, so the
                 // other plugin's title shows (the map stays on screen from the pack's store)
-                if (s.mapLast != null && !HudMap.OFF.equals(s.mapLast)) {
+                if (s.mapLast != null && !HudMap.isOffPayload(s.mapLast)) {
                     Player p = Bukkit.getPlayer(id);
-                    if (p != null) Sched.entity(plugin, p, () -> { if (p.isOnline()) sendSubtitle(p, ""); });
+                    if (p != null) Sched.entity(plugin, p, () -> {
+                        if (p.isOnline()) {
+                            try { p.sendTitlePart(TitlePart.SUBTITLE, Component.empty()); } catch (Throwable ignored) {}
+                        }
+                    });
                 }
             }
             case "subtitle" -> {
-                if (plain == null || plain.isEmpty() || plain.startsWith(HudMap.MARK)) return;   // ours, or our blank one
+                if (plain == null || plain.isEmpty() || HudMap.isOwnSubtitle(plain)) return;   // ours, or our blank one
                 pause(s, id, "subtitle", plain);
             }
             case "clear" -> s.resend = true;   // a reset wipes our title and subtitle
@@ -363,7 +390,7 @@ final class TitleChannel {
     }
 
     private static boolean isHud(String plain) {
-        return plain.contains(Hud.PREFIX) || HUD_BANK.matcher(plain).find();
+        return plain.contains(Hud.PREFIX) || plain.contains("@kz~") || HUD_BANK.matcher(plain).find();
     }
 
     /** console: which title paused the HUD (once per text) */

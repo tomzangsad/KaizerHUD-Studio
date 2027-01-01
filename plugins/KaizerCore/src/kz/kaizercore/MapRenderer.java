@@ -88,14 +88,18 @@ final class MapRenderer implements Listener {
         }
     }
 
-    /** 256 columns of a chunk: map base colour (0 = nothing) and height / water depth */
+    /** 256 columns of a chunk: map base colour (0 = nothing), height, water depth, and optional RGB565 true colour */
     static final class Cols {
         final byte[] base = new byte[256];
         final short[] height = new short[256];
         final byte[] depth = new byte[256];
+        /** Unshaded biome-tinted top-face / depth-blended water RGB565 (0 = unexplored, null on legacy KZM1 chunks) */
+        short[] rgb;
         long time;
         /** how the big map draws it (see look): 16 x 16, 8 x 8, 4 x 4, 2 x 2 and 1 x 1 colours, null = not worked out yet */
         char[] look;
+        /** shaded true-colour mipmap (16x16, 8x8, 4x4, 2x2, 1x1 RGB ints, -1 = unexplored), null = not worked out yet */
+        int[] rgbLook;
     }
 
     /**
@@ -363,9 +367,57 @@ final class MapRenderer implements Listener {
             return farChunks == null ? 0 : farChunks[((chz & 31) << 5) | (chx & 31)];
         }
 
+        /**
+         * Rich 24-bit RGB colour of one cell of {@code step} x {@code step} blocks (1, 2, 4, 8 or 16) with
+         * biome tinting, translucent depth-blended water, and north-west relief shading. Returns -1 if unexplored.
+         */
+        int cellRgb(int bx, int bz, int step) {
+            int chx = bx >> 4, chz = bz >> 4;
+            if (step == 16) {
+                long key = Chunk.getChunkKey(chx, chz);
+                Cols c = wc.get(key);
+                if ((c == null || now - c.time > refreshMs) && w.isChunkLoaded(chx, chz)) queue.add(new Pending(layer, key));
+                if (c != null) {
+                    if (c.rgb != null) {
+                        if (c.rgbLook == null) c.rgbLook = rgbLookAt(chx, chz, c);
+                        return c.rgbLook[340];
+                    }
+                    if (c.look == null) c.look = lookAt(chx, chz, c);
+                    return lookRgb(c.look[340]);
+                }
+                return lookRgb(chunk(chx, chz));
+            }
+            Cols c;
+            if (chx == lastChx && chz == lastChz) c = lastCols;
+            else {
+                c = fetchChunk(chx, chz);
+                lastChx = chx;
+                lastChz = chz;
+                lastCols = c;
+            }
+            if (c == null) return -1;
+            int idx = LOOK_AT[Integer.numberOfTrailingZeros(step)] + ((bz & 15) / step) * (16 / step) + (bx & 15) / step;
+            if (c.rgb != null) {
+                if (c.rgbLook == null) c.rgbLook = rgbLookAt(chx, chz, c);
+                return c.rgbLook[idx];
+            }
+            if (c.look == null) c.look = lookAt(chx, chz, c);
+            return lookRgb(c.look[idx]);
+        }
+
+        /** Single-block rich 24-bit RGB colour (for small Java minimaps), -1 if unexplored. */
+        int pixelRgb(int bx, int bz) {
+            return cellRgb(bx, bz, 1);
+        }
+
         private char[] lookAt(int chx, int chz, Cols c) {
             if (waterBase < 0) waterBase = baseOf(Material.WATER.createBlockData());
             return look(c, wc.get(Chunk.getChunkKey(chx, chz - 1)), wc.get(Chunk.getChunkKey(chx - 1, chz)), waterBase);
+        }
+
+        private int[] rgbLookAt(int chx, int chz, Cols c) {
+            if (waterBase < 0) waterBase = baseOf(Material.WATER.createBlockData());
+            return rgbLook(c, wc.get(Chunk.getChunkKey(chx, chz - 1)), wc.get(Chunk.getChunkKey(chx - 1, chz)), waterBase);
         }
 
         /** A cell of any size from 16 blocks up (a power of two) around the block (x, z): the middle of the ring around the sharp map */
@@ -459,6 +511,66 @@ final class MapRenderer implements Listener {
                     shade = v < -1.4 ? 0 : v < -0.4 ? 1 : v <= 0.4 ? 2 : v <= 1.4 ? 3 : 4;
                 }
                 out[at++] = (char) (best == 0 ? 0 : best * SHADES + shade);
+            }
+        }
+        return out;
+    }
+
+    /**
+     * Multi-resolution shaded true-colour mipmap (16x16, 8x8, 4x4, 2x2, 1x1) using biome-tinted RGB565 columns,
+     * translucent seabed-blended water, and north-west directional relief shading.
+     */
+    static int[] rgbLook(Cols c, Cols north, Cols west, int water) {
+        int[] out = new int[341];
+        int[] baseRgb = new int[256];
+        double[] rise = new double[256];
+        for (int i = 0; i < 256; i++) {
+            int col = c.rgb != null ? MapPalette.unpack565(c.rgb[i]) : -1;
+            baseRgb[i] = col;
+            if (col < 0) continue;
+            int b = c.base[i] & 0xFF;
+            if (b == water) {
+                rise[i] = 0.0;
+                continue;
+            }
+            int h = c.height[i];
+            int hn = i >= 16 ? c.height[i - 16] : north != null && north.base[i + 240] != 0 ? north.height[i + 240] : h;
+            int hw = (i & 15) != 0 ? c.height[i - 1] : west != null && west.base[i + 15] != 0 ? west.height[i + 15] : h;
+            rise[i] = Math.max(-4, Math.min(4, h - hn)) + Math.max(-4, Math.min(4, h - hw));
+        }
+        int at = 0;
+        for (int step = 1, size = 0; step <= 16; step *= 2, size++) {
+            double rel = 1.0 + size * 0.25;
+            for (int z = 0; z < 16; z += step) {
+                for (int x = 0; x < 16; x += step) {
+                    int sr = 0, sg = 0, sb = 0, cnt = 0, waterCnt = 0;
+                    double sumSlope = 0.0, sumY = 0.0;
+                    for (int dz = 0; dz < step; dz++) {
+                        int row = (z + dz) << 4;
+                        for (int dx = 0; dx < step; dx++) {
+                            int i = row | (x + dx);
+                            int col = baseRgb[i];
+                            if (col < 0) continue;
+                            sr += (col >> 16) & 255;
+                            sg += (col >> 8) & 255;
+                            sb += col & 255;
+                            sumSlope += rise[i];
+                            sumY += c.height[i];
+                            if ((c.base[i] & 0xFF) == water) waterCnt++;
+                            cnt++;
+                        }
+                    }
+                    if (cnt == 0) {
+                        out[at++] = -1;
+                    } else {
+                        int avgRgb = ((sr / cnt) << 16) | ((sg / cnt) << 8) | (sb / cnt);
+                        if (waterCnt * 2 >= cnt) {
+                            out[at++] = avgRgb;
+                        } else {
+                            out[at++] = MapPalette.shade(avgRgb, (sumSlope / cnt) * rel, sumY / cnt);
+                        }
+                    }
+                }
             }
         }
         return out;
@@ -741,7 +853,9 @@ final class MapRenderer implements Listener {
         Map<Long, Cols> out = new java.util.LinkedHashMap<>();
         try (java.io.DataInputStream in = new java.io.DataInputStream(new java.util.zip.GZIPInputStream(
                 new java.io.BufferedInputStream(new java.io.FileInputStream(f))))) {
-            if (in.readInt() != 0x4B5A4D31) return out;   // "KZM1"
+            int magic = in.readInt();
+            if (magic != 0x4B5A4D31 && magic != 0x4B5A4D32) return out;   // "KZM1" or "KZM2"
+            boolean v2 = magic == 0x4B5A4D32;
             int n = in.readInt();
             for (int k = 0; k < n; k++) {
                 int idx = in.readShort();
@@ -749,6 +863,10 @@ final class MapRenderer implements Listener {
                 in.readFully(c.base);
                 for (int i = 0; i < 256; i++) c.height[i] = in.readShort();
                 in.readFully(c.depth);
+                if (v2 && in.readByte() != 0) {
+                    c.rgb = new short[256];
+                    for (int i = 0; i < 256; i++) c.rgb[i] = in.readShort();
+                }
                 c.time = 0;   // known, but read it again when it is loaded
                 int chx = (rg.rx() << 5) | (idx & 31), chz = (rg.rz() << 5) | ((idx >> 5) & 31);
                 out.put(Chunk.getChunkKey(chx, chz), c);
@@ -776,7 +894,7 @@ final class MapRenderer implements Listener {
                         Cols c = wc.get(Chunk.getChunkKey((rg.rx() << 5) | lx, (rg.rz() << 5) | lz));
                         if (c != null) rows.add(new Object[]{lz * 32 + lx, c});
                     }
-                    o.writeInt(0x4B5A4D31);
+                    o.writeInt(0x4B5A4D32);
                     o.writeInt(rows.size());
                     for (Object[] r : rows) {
                         Cols c = (Cols) r[1];
@@ -784,6 +902,12 @@ final class MapRenderer implements Listener {
                         o.write(c.base);
                         for (int i = 0; i < 256; i++) o.writeShort(c.height[i]);
                         o.write(c.depth);
+                        if (c.rgb != null) {
+                            o.writeByte(1);
+                            for (int i = 0; i < 256; i++) o.writeShort(c.rgb[i]);
+                        } else {
+                            o.writeByte(0);
+                        }
                     }
                 }
                 java.io.File file = regionFile(rg);
@@ -1013,18 +1137,22 @@ final class MapRenderer implements Listener {
 
     private Cols compute(World w, Chunk chunk, int band) {
         if (waterBase < 0) waterBase = baseOf(Material.WATER.createBlockData());
-        ChunkSnapshot s = chunk.getChunkSnapshot(band == SURFACE, false, false);
+        ChunkSnapshot s = chunk.getChunkSnapshot(band == SURFACE, true, false);
         int minY = w.getMinHeight(), maxY = w.getMaxHeight() - 1;
         Cols c = new Cols();
+        c.rgb = new short[256];
         for (int z = 0; z < 16; z++) {
             for (int x = 0; x < 16; x++) {
                 int i = (z << 4) | x;
                 int y, base = 0;
+                BlockData topData = null;
                 if (band == SURFACE) {
                     y = Math.min(maxY, s.getHighestBlockYAt(x, z));
                     for (; y >= minY; y--) {
-                        base = baseOf(s.getBlockData(x, y, z));
-                        if (base != 0) break;
+                        BlockData d = s.getBlockData(x, y, z);
+                        if (MapPalette.isClutter(d.getMaterial())) continue;
+                        base = baseOf(d);
+                        if (base != 0) { topData = d; break; }
                     }
                 } else {
                     // cave: from a little above the player down, through the rock above them, then the air,
@@ -1032,19 +1160,32 @@ final class MapRenderer implements Listener {
                     y = Math.min(maxY, band * 8 + 12);
                     while (y >= minY && baseOf(s.getBlockData(x, y, z)) != 0) y--;
                     for (; y >= minY; y--) {
-                        base = baseOf(s.getBlockData(x, y, z));
-                        if (base != 0) break;
+                        BlockData d = s.getBlockData(x, y, z);
+                        if (MapPalette.isClutter(d.getMaterial())) continue;
+                        base = baseOf(d);
+                        if (base != 0) { topData = d; break; }
                     }
                 }
-                if (base == 0 || y < minY) continue;
+                if (base == 0 || y < minY || topData == null) continue;
                 c.base[i] = (byte) base;
                 c.height[i] = (short) y;
-                if (base == waterBase) {
-                    int d = 0;
-                    for (int yy = y - 1; yy >= minY && d < 12; yy--, d++) {
-                        if (baseOf(s.getBlockData(x, yy, z)) != waterBase) break;
+                org.bukkit.block.Biome biome = s.getBiome(x, y, z);
+                if (base == waterBase || MapPalette.isWater(topData.getMaterial())) {
+                    int d = 1;
+                    int bedY = y - 1;
+                    int bedRgb = -1;
+                    for (; bedY >= minY && d < 24; bedY--, d++) {
+                        BlockData bd = s.getBlockData(x, bedY, z);
+                        if (!MapPalette.isWater(bd.getMaterial()) && baseOf(bd) != waterBase) {
+                            bedRgb = MapPalette.blockColor(bd, biome);
+                            break;
+                        }
                     }
-                    c.depth[i] = (byte) d;
+                    c.depth[i] = (byte) Math.min(12, Math.max(0, d - 1));
+                    c.rgb[i] = MapPalette.pack565(MapPalette.blendWater(bedRgb, biome, d));
+                } else {
+                    int rgb = MapPalette.blockColor(topData, biome);
+                    c.rgb[i] = MapPalette.pack565(rgb);
                 }
             }
         }

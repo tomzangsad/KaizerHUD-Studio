@@ -136,6 +136,7 @@ final class GeyserPacks {
     private static final class Impl {
         /** packs read once per file version (path + size + time), not at every join */
         private static final java.util.Map<Path, Object[]> LOADED = new java.util.concurrent.ConcurrentHashMap<>();
+        private static final java.util.Set<String> LOGGED = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
         private static org.geysermc.geyser.api.pack.ResourcePack load(Path p) {
             java.io.File f = p.toFile();
@@ -169,7 +170,11 @@ final class GeyserPacks {
                                         if (id.equals(rp.uuid())) { there = true; break; }
                                     }
                                     if (there) event.unregister(id);
-                                    if (!event.register(pack)) plugin.getLogger().warning("Geyser did not take " + p.getFileName() + " for a Bedrock player.");
+                                    if (!event.register(pack)) {
+                                        plugin.getLogger().warning("Geyser did not take " + p.getFileName() + " for a Bedrock player.");
+                                    } else if (LOGGED.add(p.getFileName().toString())) {
+                                        plugin.getLogger().info("GeyserPacks: delivering " + p.getFileName() + " to Bedrock players on join.");
+                                    }
                                 } catch (Throwable t) {
                                     plugin.getLogger().warning("Could not give " + p.getFileName() + " to a Bedrock player: " + t);
                                 }

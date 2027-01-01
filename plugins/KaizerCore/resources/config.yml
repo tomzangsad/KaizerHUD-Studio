@@ -55,6 +55,14 @@ java:
   light-3d-models: true
   # Automatically normalize cursor speed from the player's Minecraft mouse sensitivity
   auto-sensitivity: true
+  # Cursor motion smoothing in client ticks (0 = raw 20Hz, 1 = crisp 1-tick glide, 2 = silky anti-stutter glide).
+  # Default 2 + cursor-prediction 0.85 eliminates 20Hz tick-phase micro-stutter without extra lag or stop bounce.
+  cursor-interpolation-ticks: 2
+  # EMA-smoothed look-ahead prediction (0.0 to 1.1 ticks) that cancels interpolation delay while moving the cursor.
+  # Visual only: hover and click hit-testing always use the exact real cursor position.
+  cursor-prediction: 0.85
+  # Apply packet-display button hover visuals and tooltip tracking directly on the network thread (immune to TPS drops).
+  fast-cursor-hover: true
   # Draw Java menus using virtual PacketEvents display packets (0 server entities for displays — best TPS).
   # Automatically falls back to Bukkit entities if PacketEvents is not installed.
   packet-displays: true
@@ -194,8 +202,21 @@ minimap:
   worlds: []
   # Worlds with a roof (the Nether): cave = the floor around the player's height (like a cave map), off = no map there
   roofed-worlds: cave
+  # Built-in high-resolution 61x61 Bedrock HUD minimap (auto-generated collision-free .mcpack via GeyserPacks).
+  # Active when minimap.enabled is true and hud/hud.yml does not define its own HUD Studio Minimap element.
+  bedrock-hd: true
+  # Default shape for the HD Bedrock minimap: circle or square (players can switch live with /kcore minimap circle|square)
+  shape: circle
+  # Default corner for the HD Bedrock minimap: right or left (players can switch live with /kcore minimap left|right)
+  side: right
   # The big map of menus on Java: true = it glides under the mouse, false = drawn as in KaizerCore 1.2.1
   smooth-world-map: true
+  # Rich biome-tinted terrain colours, translucent depth-blended water, and 2-direction hill shading on Java & Bedrock maps.
+  rich-colors: true
+  # Show nearby animals, mobs, and other players' faces on world maps and minimaps.
+  show-entities: true
+  # Maximum entity face icons shown on a map at once.
+  max-entities: 32
   # The big map of menus knows a place as soon as it was loaded once: players walk there, a pre-generator (Chunky)
   # works on it. false = only places where somebody opened a map. A world that is generated already:
   # /kcore minimap scan <blocks> [world]

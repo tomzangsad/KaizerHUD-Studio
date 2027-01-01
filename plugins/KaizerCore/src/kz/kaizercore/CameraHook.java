@@ -229,10 +229,54 @@ final class CameraHook {
         } catch (Throwable ignored) {}
     }
 
+    static Object userHandle(Player player) {
+        if (!available() || player == null) return null;
+        try {
+            return Impl.userHandle(player);
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
     static void teleportEntity(Player player, int entityId, double x, double y, double z, float yaw, float pitch) {
         if (!available() || entityId < 0) return;
         try {
-            Impl.teleport(player, entityId, x, y, z, yaw, pitch);
+            Impl.teleport(null, player, entityId, x, y, z, yaw, pitch);
+        } catch (Throwable ignored) {}
+    }
+
+    static void writeTeleport(Object userHandle, Player player, int entityId, double x, double y, double z, float yaw, float pitch) {
+        if (!available() || entityId < 0) return;
+        try {
+            Impl.writeTeleport(userHandle, player, entityId, x, y, z, yaw, pitch);
+        } catch (Throwable ignored) {}
+    }
+
+    static void writeText(Object userHandle, Player player, int entityId, Component text) {
+        if (!available() || entityId < 0 || text == null) return;
+        try {
+            Impl.writeText(userHandle, player, entityId, text);
+        } catch (Throwable ignored) {}
+    }
+
+    static void writeBgColor(Object userHandle, Player player, int entityId, int argb) {
+        if (!available() || entityId < 0) return;
+        try {
+            Impl.writeBgColor(userHandle, player, entityId, argb);
+        } catch (Throwable ignored) {}
+    }
+
+    static void writeLookLevel(Object userHandle, Player player, double eyeX, double eyeY, double eyeZ, float yaw) {
+        if (!available()) return;
+        try {
+            Impl.writeLookLevel(userHandle, player, eyeX, eyeY, eyeZ, yaw);
+        } catch (Throwable ignored) {}
+    }
+
+    static void flush(Object userHandle, Player player) {
+        if (!available()) return;
+        try {
+            Impl.flush(userHandle, player);
         } catch (Throwable ignored) {}
     }
 
@@ -652,9 +696,61 @@ final class CameraHook {
             };
         }
 
-        static void teleport(Player player, int entityId, double x, double y, double z, float yaw, float pitch) {
-            PacketEvents.getAPI().getPlayerManager().sendPacketSilently(
-                    player, new WrapperPlayServerEntityTeleport(entityId, new Vector3d(x, y, z), yaw, pitch, false));
+        private static final int IDX_TEXT = 23;
+        private static final int IDX_BG_COLOR = 25;
+
+        static Object userHandle(Player player) {
+            return PacketEvents.getAPI().getPlayerManager().getUser(player);
+        }
+
+        private static User resolveUser(Object userHandle, Player player) {
+            if (userHandle instanceof User u) return u;
+            return player != null ? PacketEvents.getAPI().getPlayerManager().getUser(player) : null;
+        }
+
+        static void teleport(Object userHandle, Player player, int entityId, double x, double y, double z, float yaw, float pitch) {
+            User u = resolveUser(userHandle, player);
+            if (u != null) {
+                u.sendPacketSilently(new WrapperPlayServerEntityTeleport(entityId, new Vector3d(x, y, z), yaw, pitch, false));
+            }
+        }
+
+        static void writeTeleport(Object userHandle, Player player, int entityId, double x, double y, double z, float yaw, float pitch) {
+            User u = resolveUser(userHandle, player);
+            if (u != null) {
+                u.writePacketSilently(new WrapperPlayServerEntityTeleport(entityId, new Vector3d(x, y, z), yaw, pitch, false));
+            }
+        }
+
+        static void writeText(Object userHandle, Player player, int entityId, Component text) {
+            User u = resolveUser(userHandle, player);
+            if (u != null) {
+                u.writePacketSilently(new WrapperPlayServerEntityMetadata(entityId,
+                        List.of(new EntityData<>(IDX_TEXT, EntityDataTypes.ADV_COMPONENT, text))));
+            }
+        }
+
+        static void writeBgColor(Object userHandle, Player player, int entityId, int argb) {
+            User u = resolveUser(userHandle, player);
+            if (u != null) {
+                u.writePacketSilently(new WrapperPlayServerEntityMetadata(entityId,
+                        List.of(new EntityData<>(IDX_BG_COLOR, EntityDataTypes.INT, argb))));
+            }
+        }
+
+        static void writeLookLevel(Object userHandle, Player player, double eyeX, double eyeY, double eyeZ, float yaw) {
+            User u = resolveUser(userHandle, player);
+            if (u != null) {
+                double yr = Math.toRadians(yaw);
+                Vector3d target = new Vector3d(eyeX - Math.sin(yr) * 100.0, eyeY, eyeZ + Math.cos(yr) * 100.0);
+                u.writePacketSilently(new WrapperPlayServerFacePlayer(
+                        WrapperPlayServerFacePlayer.EntitySection.EYES, target, null));
+            }
+        }
+
+        static void flush(Object userHandle, Player player) {
+            User u = resolveUser(userHandle, player);
+            if (u != null) u.flushPackets();
         }
 
         static void lookLevel(Player player, double eyeX, double eyeY, double eyeZ, float yaw) {

@@ -48,6 +48,11 @@ final class JavaWorldMap {
         String shows = "";
     }
 
+    private static final class EntityMark {
+        JavaSession.Part face;
+        String shows = "";
+    }
+
     private record Draw(Slot slot, int key, int[] px, int c0, int c1, int r0, int r1) {}
 
     private final JavaSession session;
@@ -62,6 +67,10 @@ final class JavaWorldMap {
     private final boolean open;
     private final Slot[] slots;
     private final List<Pin> pins = new ArrayList<>();
+    private final List<EntityMark> entityMarks = new ArrayList<>();
+    private List<MapEntities.Entry> cachedEntities = List.of();
+    private long lastEntityScanMs;
+    private int lastEntityStep = -1;
     private JavaSession.Part arrow;
     private int arrowShows = -1;
 
@@ -286,19 +295,32 @@ final class JavaWorldMap {
         return renderer.revision(world, band, Math.floorDiv(s.i * TILE * s.step, 512), Math.floorDiv(s.j * TILE * s.step, 512));
     }
 
-    private static void read(MapRenderer.Sampler sampler, Slot s) {
+    private void read(MapRenderer.Sampler sampler, Slot s) {
         int[] px = new int[TILE * TILE];
         int hash = 1, st = s.step;
         boolean any = false;
-        short[] row = new short[TILE];
-        for (int r = 0, k = 0; r < TILE; r++) {
-            int bz = (s.j * TILE + r) * st;
-            for (int c = 0; c < TILE; c++) row[c] = (short) BedrockMapText.colour(sampler.cell((s.i * TILE + c) * st, bz, st));
-            BedrockMapText.calm(row);
-            for (int c = 0; c < TILE; c++, k++) {
-                int rgb = row[c] == 0 ? -1 : MapRenderer.lookRgb(row[c] + MapRenderer.SHADES - 1);
-                if (rgb >= 0) { px[k] = 0xFF000000 | rgb; any = true; }
-                hash = hash * 31 + px[k];
+        if (plugin.hudMap().richColors()) {
+            for (int r = 0; r < TILE; r++) {
+                int bz = (s.j * TILE + r) * st;
+                int rowOff = r * TILE;
+                for (int c = 0; c < TILE; c++) {
+                    int rgb = MapPalette.quantizeTile(sampler.cellRgb((s.i * TILE + c) * st, bz, st));
+                    if (rgb >= 0) { px[rowOff + c] = 0xFF000000 | rgb; any = true; }
+                }
+                MapPalette.calmRow(px, rowOff, TILE);
+                for (int c = 0; c < TILE; c++) hash = hash * 31 + px[rowOff + c];
+            }
+        } else {
+            short[] row = new short[TILE];
+            for (int r = 0, k = 0; r < TILE; r++) {
+                int bz = (s.j * TILE + r) * st;
+                for (int c = 0; c < TILE; c++) row[c] = (short) BedrockMapText.colour(sampler.cell((s.i * TILE + c) * st, bz, st));
+                BedrockMapText.calm(row);
+                for (int c = 0; c < TILE; c++, k++) {
+                    int rgb = row[c] == 0 ? -1 : MapRenderer.lookRgb(row[c] + MapRenderer.SHADES - 1);
+                    if (rgb >= 0) { px[k] = 0xFF000000 | rgb; any = true; }
+                    hash = hash * 31 + px[k];
+                }
             }
         }
         s.px = px;
@@ -385,6 +407,39 @@ final class JavaWorldMap {
             pin.name.d.setText(Component.empty());
             pin.shows = "";
         }
+
+        // Nearby animals, mobs, and other players' faces (scan throttled to every 500 ms for smooth dragging)
+        int eat = 0;
+        boolean entOn = plugin.hudMap().showEntities() && plugin.hudMap().layerOn(player.getUniqueId(), "entities");
+        if (entOn) {
+            long nowMs = System.currentTimeMillis();
+            if (lastEntityStep != st || nowMs - lastEntityScanMs >= 500L) {
+                lastEntityScanMs = nowMs;
+                lastEntityStep = st;
+                cachedEntities = MapEntities.collect(
+                        player, world, band, left, top, wCells, hCells, st, p, camX, camZ, plugin.hudMap().maxEntities());
+            }
+            double eh = MapEntities.SIZE / 2.0 * pinSize;
+            for (MapEntities.Entry en : cachedEntities) {
+                double ex = (en.x() / st - left) * p, ey = (en.z() / st - top) * p;
+                if (!inside(ex, ey, eh, eh, eh)) continue;
+                if (eat == entityMarks.size()) entityMarks.add(newEntityMark());
+                EntityMark mark = entityMarks.get(eat++);
+                String shows = en.isPlayer() ? ("p:" + en.playerName()) : en.type().name();
+                boolean same = shows.equals(mark.shows);
+                if (!same) {
+                    mark.face.d.setText(MapEntities.sprite(plugin, player, en, font, () -> ask(1)));
+                    mark.shows = shows;
+                }
+                move(mark.face, ex, ey, same ? dur : 0);
+            }
+        }
+        for (; eat < entityMarks.size(); eat++) {
+            EntityMark mark = entityMarks.get(eat);
+            if (mark.shows.isEmpty()) continue;
+            mark.face.d.setText(Component.empty());
+            mark.shows = "";
+        }
     }
 
     private boolean inside(double x, double y, double side, double up, double down) {
@@ -405,6 +460,14 @@ final class JavaWorldMap {
         pin.dot = session.mapDisplay(anim, e.x - q, e.y + (4 - plugin.offsetY() - MapText.PIN_H) * q, depth + gap * 0.4, q);
         pin.name = session.mapName(anim, e.x, e.y - MapText.PIN_H * q - 3, depth + gap * 0.5);
         return pin;
+    }
+
+    /** A floating 8x8 mob or player face centred over the entity's position */
+    private EntityMark newEntityMark() {
+        EntityMark m = new EntityMark();
+        double q = pinSize * 0.72;
+        m.face = session.mapDisplay(anim, e.x - q, e.y + (4 - plugin.offsetY() - MapEntities.SIZE / 2.0) * q, depth + gap * 0.32, q);
+        return m;
     }
 
     UUID worldId() { return world == null ? null : world.getUID(); }

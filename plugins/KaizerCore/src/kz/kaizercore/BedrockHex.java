@@ -327,14 +327,14 @@ final class BedrockHex implements Listener {
     private static boolean isKaizerHudTitle(Component c) {
         if (c == null) return false;
         String plain = PlainTextComponentSerializer.plainText().serialize(c);
-        return plain.contains(Hud.PREFIX) || HUD_BANK.matcher(plain).find();
+        return plain.contains(Hud.PREFIX) || plain.contains("@kz~") || HUD_BANK.matcher(plain).find();
     }
 
     /** Returns true if a subtitle belongs to KaizerCore's own Bedrock Minimap (must NEVER be altered). */
     private static boolean isKaizerMinimapSubtitle(Component c) {
         if (c == null) return false;
         String plain = PlainTextComponentSerializer.plainText().serialize(c);
-        return plain.startsWith(HudMap.MARK);
+        return HudMap.isOwnSubtitle(plain);
     }
 
     /** Isolated PacketEvents implementation so KaizerCore still loads cleanly without PacketEvents. */

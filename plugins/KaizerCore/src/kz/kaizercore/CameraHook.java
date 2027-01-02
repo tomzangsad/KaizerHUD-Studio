@@ -195,6 +195,18 @@ final class CameraHook {
         }
     }
 
+    /**
+     * Safely sends a BossBar UPDATE_TITLE packet on the player's Netty EventLoop ONLY when
+     * the client currently holds {@code barId} and BossBars are not hidden by {@link #hideHud}.
+     */
+    static void safeUpdateBossBarTitle(Player player, UUID barId, net.kyori.adventure.text.Component title) {
+        if (!available() || player == null || barId == null || title == null) return;
+        try {
+            Impl.safeUpdateBossBarTitle(player, barId, title);
+        } catch (Throwable ignored) {
+        }
+    }
+
     /** Hides rain, snow and thunder for this player only, or brings back what the server last sent */
     static void hideRain(Player player, boolean hide) {
         if (!available()) return;
@@ -649,6 +661,26 @@ final class CameraHook {
                     st.clientBossBars.clear();
                 }
             }
+        }
+
+        static void safeUpdateBossBarTitle(Player player, UUID barId, Component title) {
+            HudState st = HUD.get(player.getUniqueId());
+            if (st == null) return;
+            var pm = PacketEvents.getAPI().getPlayerManager();
+            User user = pm.getUser(player);
+            Object ch = user != null ? user.getChannel() : null;
+            if (ch == null || !ChannelHelper.isOpen(ch)) return;
+            ChannelHelper.runInEventLoop(ch, () -> {
+                synchronized (st.bossLock) {
+                    BossEntry be = st.bossBars.get(barId);
+                    if (be != null) be.title = title;
+                    if (st.hideBossBars || !st.clientBossBars.contains(barId) || !ChannelHelper.isOpen(ch)) return;
+                    WrapperPlayServerBossBar pkt = new WrapperPlayServerBossBar(
+                            barId, WrapperPlayServerBossBar.Action.UPDATE_TITLE);
+                    pkt.setTitle(title);
+                    user.sendPacketSilently(pkt);
+                }
+            });
         }
 
         static void hideRain(Player player, boolean hide) {

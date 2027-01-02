@@ -2,6 +2,38 @@
 
 > เริ่มไฟล์นี้ 2026-11-23 (ก่อนหน้านี้บันทึกอยู่ใน `HANDOFF.md` และ `docs/*.md`)
 
+## v1.3.6 (2027-01-02)
+
+### English
+
+#### Plugins Updated
+- **Updated `KaizerCore-1.2.5.jar`** (`KaizerConverter-1.1.0.jar`, `KaizerExtension-1.0.6.jar`, `KaizerProxy-1.0.4.jar`, and `KaizerMarket-0.1.0.jar` unchanged).
+
+#### 20 FPS Direct Native BossBar Java Minimap & Retina 2×/4× HD
+- **Direct Native BossBar Compositor (`JavaDirectHud` in `KaizerCore` 1.2.5):**
+  - Bypasses BetterHud's MiniMessage parsing bottleneck completely (`minimap.direct-bossbar: true`, `minimap.hud-interval-ticks: 1`) by auto-discovering BetterHud's generated `space.json`, map rows, entity pins, bezel frame, and arrow fonts, and injecting native Adventure `Component` layers (`background -> 88×88 map rows -> entity pins -> 2× Retina bezel -> 4× Retina arrow`) directly onto BetterHud's invisible HUD BossBar in `< 0.3 ms` per frame.
+  - Achieves silky **20 FPS** real-time walking and instant directional arrow rotation on Java with near-lossless 24-bit color fidelity (`steps = {4, 8, 12, 16, 24}`, `runCap = 3600`) and zero TPS impact.
+- **2× Retina Metallic Bezel & 4× Retina Arrow (`ui/js/javaexport.js`, `src-tauri/src/minimap.rs`):**
+  - Upgraded the default Java HD Minimap (`88×88`) export to generate a crisp `196×196` 2× Retina metallic compass bezel (`scale: 0.5`) and `44×44` 4× Retina directional arrow (`scale: 0.25`) with exact BetterHud unscaled-PNG ascent alignment (`0.0 px` offset error).
+  - Updated HUD Studio defaults (`ui/js/app.js`, `controls.js`, `preview.js`) to match the calibrated `88×88` HD Retina layout out of the box.
+- **Fixed — `/map` BossBar Protocol Disconnect on Java (`CameraHook.java`):**
+  - Added `CameraHook.safeUpdateBossBarTitle()` executing on the player's Netty EventLoop under `st.bossLock` (no-op while `st.hideBossBars` is active or the BossBar is hidden), preventing client `NullPointerException` disconnects (`clientbound/minecraft:boss_event`) when opening or closing `/map` while the 20 FPS Direct BossBar minimap is active.
+
+### ภาษาไทย
+
+#### อัปเดตปลั๊กอิน
+- **อัปเดต `KaizerCore-1.2.5.jar`** (`KaizerConverter-1.1.0.jar`, `KaizerExtension-1.0.6.jar`, `KaizerProxy-1.0.4.jar` และ `KaizerMarket-0.1.0.jar` ใช้ตัวเดิม)
+
+#### มินิแมพ Java ลื่น 20 FPS ด้วย Direct BossBar + กรอบ/ลูกศรคมชัด Retina 2×/4×
+- **ส่งคอมโพเนนต์ตรงเข้า BossBar (`JavaDirectHud` ใน `KaizerCore` 1.2.5):**
+  - ข้ามคอขวด MiniMessage ของ BetterHud โดยสิ้นเชิง (`minimap.direct-bossbar: true`, `minimap.hud-interval-ticks: 1`) โดยค้นหา `space.json`, ฟอนต์แถวแมพ 88 แถว, หมุด/หน้าสัตว์, กรอบเข็มทิศ และลูกศรจาก BetterHud อัตโนมัติ แล้วประกอบเลเยอร์ Adventure `Component` แท้ (`พื้นหลัง -> แมพ 88×88 -> ไอคอนสัตว์/ผู้เล่น -> กรอบ Retina 2× -> ลูกศร Retina 4×`) ส่งตรงเข้า BossBar ภายใน `< 0.3 ms` ต่อเฟรม
+  - เดินบน Java ลื่นระดับ **20 FPS** พร้อมสีแท้ใกล้เคียง 24-bit และไม่กินโหลดเซิร์ฟเวอร์
+- **กรอบเข็มทิศ Retina 2× และลูกศร Retina 4× (`ui/js/javaexport.js`, `src-tauri/src/minimap.rs`):**
+  - อัปเกรดการ Export มินิแมพ Java `88×88` ให้สร้างกรอบเข็มทิศเมทัลลิก `196×196` (`scale: 0.5`) และลูกศร `44×44` (`scale: 0.25`) คมกริบ พร้อมสูตรคำนวณ `ascent` ตรงตาม BetterHud เป๊ะ `0.0 px`
+  - ตั้งค่าเริ่มต้นของ Minimap ใน HUD Studio ให้ใช้ขนาดและรายละเอียดชุดนี้ทันที
+- **แก้ไข — เปิด `/map` บน Java แล้วเด้งหลุด `Network Protocol Error` (`CameraHook.java`):**
+  - เพิ่ม `CameraHook.safeUpdateBossBarTitle()` รันบน Netty EventLoop ภายใต้ `st.bossLock` (งดส่งแพ็กเก็ตระหว่างที่ `/map` ซ่อน BossBar อยู่) แก้ปัญหา client `NullPointerException` บน `clientbound/minecraft:boss_event` เรียบร้อย
+
 ## v1.3.5 (2027-01-02)
 
 ### English

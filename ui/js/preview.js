@@ -1122,8 +1122,8 @@ function drawMinimapPreview(div, el, scale) {
   img.style.cssText = "width:100%;height:100%;image-rendering:pixelated;display:block;";
   inner.appendChild(img);
   // Kaizer signature white player arrow pointing north (turns with yaw in game)
-  const n = el.mapCells || 32, k = Math.max(1, (el.size ? el.size[0] : 88) / n);
-  const arrowPct = Math.max(15, 3 * k) / Math.max(88, n * k) * 100;
+  const n = el.mapCells || 32, k = Math.max(1, (el.size ? el.size[0] : 76) / n);
+  const arrowPct = Math.max(11, Math.round(2.4 * k)) / Math.max(76, n * k) * 100;
   const arrow = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   arrow.setAttribute("viewBox", "0 0 60 60");
   arrow.style.cssText = `position:absolute;left:${50 - arrowPct / 2}%;top:${50 - arrowPct / 2}%;width:${arrowPct}%;height:${arrowPct}%;z-index:5;pointer-events:none;`;

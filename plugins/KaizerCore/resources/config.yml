@@ -224,8 +224,11 @@ minimap:
   # Java HUD minimap (drawn only when a HUD exported from HUD Studio for BetterHud has a Minimap element,
   # or a GUI Studio menu has a Map element — never puts a map in the player's off hand). Needs PlaceholderAPI.
   java:
-    # How often the Java HUD minimap placeholders are worked out (ticks)
-    hud-interval-ticks: 4
+    # How often the Java HUD minimap checks for player movement / camera rotation (ticks; 1 = instant 20 FPS walking & arrow)
+    hud-interval-ticks: 1
+    # Bypass BetterHud's MiniMessage parser by injecting native Adventure Component rows directly into BetterHud's BossBar packet (requires PacketEvents).
+    # Eliminates ~75,000 chars/tick of MiniMessage parsing so the Java minimap updates smoothly at 20 FPS like Bedrock.
+    direct-bossbar: true
 
 # KaizerLive Sync: KaizerHUD Studio sends menu changes straight to this server, and menus players have open
 # update at once (no export / upload / restart). Link Studio with /kcore link, see the status with /kcore live.

@@ -1,5 +1,6 @@
 package kz.kaizercore;
 
+import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
@@ -28,6 +29,9 @@ import java.util.concurrent.ConcurrentHashMap;
 final class JavaHudMap {
 
     private static final long ASKED_MS = 4000;
+    private static final long MIN_DRAW_MS_PAPI = 95L;
+    private static final long MIN_DRAW_MS_DIRECT = 45L;
+    private static final long ENT_CHECK_MS = 120L;
     private static final char[] HEX = "0123456789abcdef".toCharArray();
     static volatile JavaHudMap current;
 
@@ -36,21 +40,31 @@ final class JavaHudMap {
     private static final class View {
         volatile Spec spec;
         volatile String[] rows = new String[0];
+        volatile Component[] rowComps = new Component[0];
+        volatile Component rowsComp = Component.empty();
+        volatile Component pinsComp = Component.empty();
+        volatile Component directComp = Component.empty();
         volatile String arrow = "";
         volatile String pins = "";
         volatile boolean on;
         volatile long asked;
         long lastSig = Long.MIN_VALUE;
+        long lastEntSig = Long.MIN_VALUE;
+        long lastDrawAt;
         long lastPinsAt;
         long lastEntAt;
         char lastDir;
+        int[][] terrainGrid;
+        int[][] lastFinalGrid;
     }
 
     private final KaizerCorePlugin plugin;
     private final HudMap map;
     private final Map<UUID, View> views = new ConcurrentHashMap<>();
+    private JavaDirectHud direct;
     private BukkitTask task;
-    private int intervalTicks = 4;
+    private BukkitTask lateInitTask;
+    private int intervalTicks = 1;
     private long tickCount;
 
     JavaHudMap(KaizerCorePlugin plugin, HudMap map) {
@@ -62,19 +76,54 @@ final class JavaHudMap {
         stop();
         current = this;
         if (MapRenderer.folia()) return;
-        intervalTicks = (int) Math.max(1L, plugin.getConfig().getLong("minimap.java.hud-interval-ticks", 4));
+        intervalTicks = (int) Math.max(1L, plugin.getConfig().getLong("minimap.java.hud-interval-ticks", 1));
         tickCount = 0;
+        initDirect();
+        if (direct != null && !direct.isReady()) {
+            // BetterHud may build its font folder a few seconds after KaizerCore enables on first boot
+            lateInitTask = Bukkit.getScheduler().runTaskLater(plugin, () -> {
+                if (direct != null && !direct.isReady()) direct.reload();
+            }, 100L);
+        }
         // Run every tick and stagger players across `intervalTicks` buckets so 50-100 players never clump into one tick
         task = Bukkit.getScheduler().runTaskTimer(plugin, this::tick, 1L, 1L);
     }
 
+    private void initDirect() {
+        if (Bukkit.getPluginManager().getPlugin("packetevents") == null
+                && Bukkit.getPluginManager().getPlugin("PacketEvents") == null) {
+            return;
+        }
+        try {
+            if (direct == null) direct = new JavaDirectHud(plugin, this);
+            direct.reload();
+        } catch (Throwable ignored) {
+            direct = null;
+        }
+    }
+
     void stop() {
         if (task != null) { task.cancel(); task = null; }
+        if (lateInitTask != null) { lateInitTask.cancel(); lateInitTask = null; }
+        if (direct != null) direct.stop();
         views.clear();
         if (current == this) current = null;
     }
 
-    void forget(UUID id) { views.remove(id); }
+    void forget(UUID id) {
+        views.remove(id);
+        if (direct != null) direct.forget(id);
+    }
+
+    Component directComponent(UUID id) {
+        View v = views.get(id);
+        return v != null && v.on ? v.directComp : Component.empty();
+    }
+
+    private boolean useDirect(Spec s) {
+        return direct != null && direct.isReady() && s != null
+                && s.n() == direct.expectedN() && s.px() == direct.expectedPx();
+    }
 
     /** BetterHud asked for this player's map lately */
     static boolean drawing(Player p) {
@@ -92,8 +141,8 @@ final class JavaHudMap {
         View v = views.computeIfAbsent(p.getUniqueId(), k -> new View());
         v.asked = System.currentTimeMillis();
         if (s.equals("minimap_on")) return v.on ? "true" : "false";
-        if (s.equals("minimap_arrow")) return v.arrow;
-        if (s.equals("minimap_pins")) return v.pins;
+        if (s.equals("minimap_arrow")) return useDirect(v.spec) ? "" : v.arrow;
+        if (s.equals("minimap_pins")) return useDirect(v.spec) ? "" : v.pins;
         String[] a = s.split("_");
         // minimap _ n _ shape _ blocks _ px _ row
         if (a.length != 6) return "";
@@ -102,6 +151,7 @@ final class JavaHudMap {
             n = Math.max(16, Math.min(96, n));
             Spec spec = new Spec(n, "c".equals(a[2]), Math.max(1, Math.min(16, step)), Math.max(1, Math.min(8, px)));
             if (!spec.equals(v.spec)) v.spec = spec;
+            if (useDirect(spec)) return ""; // Direct BossBar accelerator injects native Components with 0 MiniMessage overhead
             String[] rows = v.rows;
             return row >= 0 && row < rows.length ? rows[row] : "";
         } catch (NumberFormatException e) {
@@ -137,12 +187,18 @@ final class JavaHudMap {
             v.on = on;
             Spec spec = v.spec;
             if (!on || spec == null) {
-                if (v.rows.length > 0) {
+                if (v.rows.length > 0 || v.rowComps.length > 0) {
                     v.rows = new String[0];
+                    v.rowComps = new Component[0];
+                    v.directComp = Component.empty();
                     v.arrow = "";
                     v.pins = "";
                     v.lastSig = Long.MIN_VALUE;
+                    v.lastEntSig = Long.MIN_VALUE;
+                    v.terrainGrid = null;
+                    v.lastFinalGrid = null;
                     v.lastDir = 0;
+                    if (direct != null && direct.isReady()) direct.push(p, Component.empty());
                 }
                 continue;
             }
@@ -154,13 +210,15 @@ final class JavaHudMap {
         Location loc = p.getLocation();
         World w = p.getWorld();
         int n = s.n();
+        boolean isDirect = useDirect(s);
         int step = n >= 72 ? map.hdZoom(p) : s.step();
         int band = map.band(w, loc.getY());
         int cellX = Math.floorDiv((int) Math.floor(loc.getX()), step);
         int cellZ = Math.floorDiv((int) Math.floor(loc.getZ()), step);
 
         char dir = HudMap.direction(loc.getYaw());
-        if (dir != v.lastDir) {
+        boolean dirChanged = dir != v.lastDir;
+        if (dirChanged) {
             v.lastDir = dir;
             v.arrow = "<image:kza_" + dir + ">";
         }
@@ -173,51 +231,87 @@ final class JavaHudMap {
         sig = sig * 31 + step;
         sig = sig * 31 + map.revision();
 
+        boolean hasFrame = isDirect ? v.rowComps.length == n : v.rows.length == n;
+        boolean terrainChanged = sig != v.lastSig || !hasFrame || v.terrainGrid == null || v.terrainGrid.length != n;
+        long minGap = isDirect ? MIN_DRAW_MS_DIRECT : MIN_DRAW_MS_PAPI;
+        if (terrainChanged && hasFrame && now - v.lastDrawAt < minGap) {
+            return;
+        }
+
         boolean entOn = map.showEntities() && map.layerOn(p.getUniqueId(), "entities");
-        boolean mapChanged = sig != v.lastSig || v.rows.length != n || (entOn && now - v.lastEntAt >= 500L);
+        int half = n / 2;
+        java.util.List<MapEntities.Entry> ents = null;
+        boolean entChanged = false;
+        if (entOn && (terrainChanged || now - v.lastEntAt >= ENT_CHECK_MS)) {
+            v.lastEntAt = now;
+            double leftCells = cellX - half;
+            double topCells = cellZ - half;
+            int cap = Math.min(12, map.maxEntities());
+            ents = MapEntities.collect(p, w, band, leftCells, topCells, n, n, step, 1.0, loc.getX(), loc.getZ(), cap);
+            long eSig = 17L;
+            for (MapEntities.Entry en : ents) {
+                int ec = Math.floorDiv((int) Math.floor(en.x()), step) - (cellX - half);
+                int er = Math.floorDiv((int) Math.floor(en.z()), step) - (cellZ - half);
+                eSig = eSig * 31L + (en.key() != null ? en.key().hashCode() : en.type().hashCode());
+                eSig = eSig * 31L + (ec * 257 + er);
+            }
+            if (eSig != v.lastEntSig) {
+                v.lastEntSig = eSig;
+                entChanged = true;
+            }
+        } else if (!entOn && v.lastEntSig != 0L) {
+            v.lastEntSig = 0L;
+            entChanged = true;
+        }
+
+        boolean mapChanged = terrainChanged || entChanged;
         if (mapChanged) {
-            v.lastSig = sig;
-            if (entOn) v.lastEntAt = now;
-            int half = n / 2;
+            v.lastDrawAt = now;
             double h = n / 2.0, hSq = h * h;
             boolean circle = s.circle();
-            boolean rich = map.richColors();
-            MapRenderer.Sampler sampler = map.renderer().sampler(w, band);
-            int[][] raw = new int[n][n];
-            for (int r = 0; r < n; r++) {
-                int bz = (cellZ + r - half) * step + step / 2;
-                double dy = r + 0.5 - h, dySq = dy * dy;
-                int[] line = raw[r];
-                for (int c = 0; c < n; c++) {
-                    if (circle) {
-                        double dx = c + 0.5 - h;
-                        if (dx * dx + dySq > hSq) { line[c] = -1; continue; }
+            if (terrainChanged) {
+                v.lastSig = sig;
+                boolean rich = map.richColors();
+                MapRenderer.Sampler sampler = map.renderer().sampler(w, band);
+                int[][] raw = new int[n][n];
+                for (int r = 0; r < n; r++) {
+                    int bz = (cellZ + r - half) * step + step / 2;
+                    double dy = r + 0.5 - h, dySq = dy * dy;
+                    int[] line = raw[r];
+                    for (int c = 0; c < n; c++) {
+                        if (circle) {
+                            double dx = c + 0.5 - h;
+                            if (dx * dx + dySq > hSq) { line[c] = -1; continue; }
+                        }
+                        int bx = (cellX + c - half) * step + step / 2;
+                        line[c] = rich
+                                ? sampler.cellRgb(bx, bz, step)
+                                : MapRenderer.paletteRgb(sampler.pixel(bx, bz));
                     }
-                    int bx = (cellX + c - half) * step + step / 2;
-                    line[c] = rich
-                            ? sampler.cellRgb(bx, bz, step)
-                            : MapRenderer.paletteRgb(sampler.pixel(bx, bz));
                 }
+                int[][] base = new int[n][n];
+                if (rich && n >= 64) {
+                    // Pure 2D symmetric RGB quantization (ZERO horizontal smearing and ZERO gray-stone colour tint).
+                    // Direct native BossBar mode bypasses MiniMessage completely, so we can deliver near-lossless
+                    // true 24-bit hill-shading and water depth (step 4..8) at full 20 FPS!
+                    int[] steps = isDirect ? new int[]{4, 8, 12, 16, 24} : new int[]{16, 20, 24, 32, 44};
+                    int runCap = isDirect ? 3600 : 1200;
+                    for (int st : steps) {
+                        quantize2D(raw, base, st, st, st);
+                        if (countRuns(base) <= runCap) break;
+                    }
+                } else if (rich) {
+                    quantize2D(raw, base, 12, 12, 12);
+                } else {
+                    for (int r = 0; r < n; r++) System.arraycopy(raw[r], 0, base[r], 0, n);
+                }
+                v.terrainGrid = base;
             }
+
             int[][] grid = new int[n][n];
-            if (rich && n >= 64) {
-                // Pure 2D symmetric RGB quantization (ZERO horizontal smearing and ZERO gray-stone colour tint):
-                // pick the richest palette step that fits safely below Minecraft's 2MB BossBar NBT cap.
-                int[] steps = {16, 20, 24, 32, 44};
-                for (int st : steps) {
-                    quantize2D(raw, grid, st, st, st);
-                    if (countRuns(grid) <= 1850) break;
-                }
-            } else if (rich) {
-                quantize2D(raw, grid, 12, 12, 12);
-            } else {
-                for (int r = 0; r < n; r++) System.arraycopy(raw[r], 0, grid[r], 0, n);
-            }
-            if (entOn) {
-                double leftCells = cellX - half;
-                double topCells = cellZ - half;
-                int cap = Math.min(12, map.maxEntities());
-                java.util.List<MapEntities.Entry> ents = MapEntities.collect(p, w, band, leftCells, topCells, n, n, step, 1.0, loc.getX(), loc.getZ(), cap);
+            for (int r = 0; r < n; r++) System.arraycopy(v.terrainGrid[r], 0, grid[r], 0, n);
+
+            if (entOn && ents != null) {
                 for (MapEntities.Entry en : ents) {
                     int ec = Math.floorDiv((int) Math.floor(en.x()), step) - (cellX - half);
                     int er = Math.floorDiv((int) Math.floor(en.z()), step) - (cellZ - half);
@@ -242,25 +336,70 @@ final class JavaHudMap {
                     }
                 }
             }
-            String[] rows = new String[n];
-            for (int r = 0; r < n; r++) rows[r] = row(grid[r], s.px());
-            v.rows = rows;
+
+            // Only re-encode rows whose pixels actually changed (saves ~90% work when only a mob moved)
+            int[][] prevGrid = v.lastFinalGrid;
+            if (isDirect) {
+                Component[] prevComps = v.rowComps;
+                Component[] comps = new Component[n];
+                boolean canDiff = !terrainChanged && prevComps.length == n && prevGrid != null && prevGrid.length == n;
+                net.kyori.adventure.text.TextComponent.Builder all = Component.text();
+                for (int r = 0; r < n; r++) {
+                    if (canDiff && java.util.Arrays.equals(grid[r], prevGrid[r])) {
+                        comps[r] = prevComps[r];
+                    } else {
+                        comps[r] = direct.buildRow(r, grid[r]);
+                    }
+                    all.append(comps[r]);
+                }
+                v.lastFinalGrid = grid;
+                v.rowComps = comps;
+                v.rows = new String[0];
+                v.rowsComp = all.build();
+            } else {
+                String[] prevRows = v.rows;
+                String[] rows = new String[n];
+                boolean canDiff = !terrainChanged && prevRows.length == n && prevGrid != null && prevGrid.length == n;
+                for (int r = 0; r < n; r++) {
+                    if (canDiff && java.util.Arrays.equals(grid[r], prevGrid[r])) {
+                        rows[r] = prevRows[r];
+                    } else {
+                        rows[r] = row(grid[r], s.px());
+                    }
+                }
+                v.lastFinalGrid = grid;
+                v.rows = rows;
+            }
         }
 
-        if (mapChanged || now - v.lastPinsAt >= 2000L) {
+        boolean pinsChanged = false;
+        if (terrainChanged || now - v.lastPinsAt >= 2000L) {
             v.lastPinsAt = now;
-            // home pins inside the frame: kzpin_<row> pictures (each made for its row by the export), moved along the
-            // line with spaces; the pin's tip on the cell's middle
-            StringBuilder pins = new StringBuilder(64);
-            int ps = pinPx(s.px()), cursor = 0;
-            for (int[] c : map.pinCells(p, w, loc.getX(), loc.getZ(), step, n, 5, s.circle())) {
-                if (c[0] >= n || c[1] >= n) continue;
-                int x = c[0] * s.px() + s.px() / 2 - ps / 2;
-                if (x != cursor) pins.append("<space:").append(x - cursor).append('>');
-                pins.append("<image:kzpin_").append(c[1]).append("><space:-1>");
-                cursor = x + ps;
+            pinsChanged = true;
+            java.util.List<int[]> pCells = map.pinCells(p, w, loc.getX(), loc.getZ(), step, n, 5, s.circle());
+            if (isDirect) {
+                v.pinsComp = direct.buildPins(pCells, n, s.px());
+                v.pins = "";
+            } else {
+                // home pins inside the frame: kzpin_<row> pictures (each made for its row by the export), moved along the
+                // line with spaces; the pin's tip on the cell's middle
+                StringBuilder pins = new StringBuilder(64);
+                int ps = pinPx(s.px()), cursor = 0;
+                for (int[] c : pCells) {
+                    if (c[0] >= n || c[1] >= n) continue;
+                    int x = c[0] * s.px() + s.px() / 2 - ps / 2;
+                    if (x != cursor) pins.append("<space:").append(x - cursor).append('>');
+                    pins.append("<image:kzpin_").append(c[1]).append("><space:-1>");
+                    cursor = x + ps;
+                }
+                v.pins = pins.toString();
             }
-            v.pins = pins.toString();
+        }
+
+        if (isDirect && (mapChanged || dirChanged || pinsChanged)) {
+            Component composed = direct.composeOverlay(v.rowsComp, v.pinsComp, dir);
+            v.directComp = composed;
+            direct.push(p, composed);
         }
     }
 

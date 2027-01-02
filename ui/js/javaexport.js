@@ -293,13 +293,14 @@
             } else if (el.type === 'minimap') {
                 if (items.some((i) => i.kind === 'minimap')) { notes.push(`"${base.name}": only the first Minimap is drawn — skipped`); continue; }
                 // BetterHud bitmap <image:...> and <space:...> stay exact 1:1 pixels only at scale: 1.
-                // HD 88x88 mode uses k=1 (1x1 GUI px per cell, 1 block per pixel); legacy modes pick k in 1..8 and n in 16..96.
-                const wantN = [32, 40, 48, 88].includes(+el.mapCells) ? +el.mapCells : 32;
-                const [w, h] = (pos.size || el.size || [wantN === 88 ? 88 : 96, wantN === 88 ? 88 : 96]).map((v) => +v || (wantN === 88 ? 88 : 96));
+                // HD 76x76 / 88x88 modes use k=1 (1x1 GUI px per cell, 1 block per pixel); legacy modes pick k in 1..8 and n in 16..96.
+                const wantN = [32, 40, 48, 76, 88].includes(+el.mapCells) ? +el.mapCells : 32;
+                const isHd = wantN >= 72;
+                const [w, h] = (pos.size || el.size || [isHd ? wantN : 96, isHd ? wantN : 96]).map((v) => +v || (isHd ? wantN : 96));
                 const rawSize = Math.min(w, h);
                 const s0 = Math.max(16, Math.min(240, Math.round(rawSize)));
                 let best = null;
-                if (wantN === 88) {
+                if (isHd) {
                     const nHd = Math.max(64, Math.min(96, 2 * Math.round(s0 / 2)));
                     best = { k: 1, n: nHd, s: nHd, score: 0 };
                 } else {
@@ -320,7 +321,7 @@
                 items.push({
                     ...base, kind: 'minimap', box: b, n, k, s,
                     circle: el.mapShape === 'circle',
-                    step: [1, 2, 4].includes(+el.mapBlocksPerCell) ? +el.mapBlocksPerCell : (wantN === 88 ? 1 : 2),
+                    step: [1, 2, 4].includes(+el.mapBlocksPerCell) ? +el.mapBlocksPerCell : (isHd ? 1 : 2),
                     bg: Array.isArray(el.mapBgColor) ? el.mapBgColor : [0, 0, 0],
                     bgAlpha: el.mapBgAlpha === undefined ? 0.45 : Math.max(0, Math.min(1, +el.mapBgAlpha)),
                     border: el.mapBorder !== false,
@@ -539,15 +540,17 @@
             add(`kzm_${len}`, await helper.draw(len * k, k, (ctx) => { ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, len * k, k); }));
             textImages[`kzm${len}`] = { name: `${dir}/kzm_${len}.png` };
         }
-        // Kaizer signature white pointer arrow turned 16 ways (a = north, clockwise), anti-aliased
-        const a = Math.max(15, 3 * k);
+        // Kaizer signature white pointer arrow turned 16 ways (a = north, clockwise), rendered at 4x Retina HD (scale 0.25)
+        const a = Math.max(11, Math.round(2.4 * k));
+        const aScale = a * 4 <= 256 ? 0.25 : (a * 2 <= 256 ? 0.5 : 1);
+        const aPx = Math.round(a / aScale);
         for (let d = 0; d < 16; d++) {
             const letter = String.fromCharCode(97 + d);
-            add(`kza_${letter}`, await helper.draw(a, a, (ctx) => {
+            add(`kza_${letter}`, await helper.draw(aPx, aPx, (ctx) => {
                 ctx.imageSmoothingEnabled = true;
-                ctx.translate(a / 2, a / 2);
+                ctx.translate(aPx / 2, aPx / 2);
                 ctx.rotate(d * Math.PI / 8);
-                const u = a / 60;
+                const u = aPx / 60;
                 ctx.beginPath();
                 ctx.moveTo(0, -24 * u); ctx.lineTo(19 * u, 20.5 * u); ctx.lineTo(0, 10.5 * u); ctx.lineTo(-19 * u, 20.5 * u); ctx.closePath();
                 ctx.fillStyle = '#12161e'; ctx.fill();
@@ -576,7 +579,8 @@
             ctx.beginPath(); ctx.arc(16, 12, 3.6, 0, Math.PI * 2); ctx.fillStyle = '#ffffff'; ctx.fill();
         }));
         for (let r = 0; r < n; r++) textImages[`kzpin_${r}`] = { name: `${dir}/pin.png`, y: Math.round(r * k + k / 2 - ps) };
-        const pad = 6;
+        // Sleek Bedrock-grade Retina HD bezel (pad = 5 GUI px; drawn at 2x resolution & rendered at scale 0.5)
+        const pad = 5;
         const D = Math.min(240, s + pad * 2);
         const halfD = D / 2;
         const drawCornerGuard = (ctx, size) => {
@@ -585,18 +589,19 @@
             ctx.fillRect(0, 0, 1, 1);
             ctx.fillRect(size - 1, size - 1, 1, 1);
         };
-        // background (obsidian disc / rounded square with soft shadow halo)
+        // background (tight dark obsidian disc / rounded square matching the slim bezel)
         let bg = null;
         if (it.bgAlpha > 0) {
             add('bg', await helper.draw(D, D, (ctx) => {
                 ctx.imageSmoothingEnabled = true;
                 if (it.circle) {
-                    const grad = ctx.createRadialGradient(halfD, halfD, s * 0.46, halfD, halfD, halfD);
+                    const rBg = Math.min(halfD - 0.5, s / 2 + 3.2);
+                    const grad = ctx.createRadialGradient(halfD, halfD, s * 0.46, halfD, halfD, rBg + 1.5);
                     grad.addColorStop(0, 'rgba(20,24,32,0.94)');
-                    grad.addColorStop(0.85, 'rgba(20,24,32,0.88)');
+                    grad.addColorStop(0.82, 'rgba(20,24,32,0.90)');
                     grad.addColorStop(1, 'rgba(8,10,14,0)');
                     ctx.fillStyle = grad;
-                    ctx.beginPath(); ctx.arc(halfD, halfD, halfD, 0, Math.PI * 2); ctx.fill();
+                    ctx.beginPath(); ctx.arc(halfD, halfD, rBg + 1.5, 0, Math.PI * 2); ctx.fill();
                 } else {
                     ctx.fillStyle = 'rgba(20,24,32,0.94)';
                     ctx.fillRect(pad - 2, pad - 2, s + 4, s + 4);
@@ -606,66 +611,74 @@
             images[`${ns}_kzmap_bg`] = { type: 'single', file: `${dir}/bg.png` };
             bg = { id: `${ns}_kzmap_bg`, dx: -Math.round((D - s) / 2), dy: -Math.round((D - s) / 2) };
         }
-        // frame: rendered via texts: (<image:kzframe>) so BetterHud draws it ON TOP of map rows & pins!
+        // frame: rendered via texts: (<image:kzframe>) at 2x Retina (scale 0.5) ON TOP of map rows & pins
         let frame = null;
         if (it.frameImage) {
             const fs = Math.min(240, Math.round(s + it.framePad));
-            const b64 = await helper.prepare(it.frameImage, fs, fs, null);
+            const fScale = fs * 2 <= 256 ? 0.5 : 1;
+            const fPx = Math.round(fs / fScale);
+            const b64 = await helper.prepare(it.frameImage, fPx, fPx, null);
             const off = -Math.round((fs - s) / 2);
             add('frame', b64);
-            frame = { dx: off, dy: off, h: fs };
+            frame = { dx: off, dy: off, h: fs, pngH: fPx, scale: fScale };
         } else if (it.border) {
+            const fScale = D * 2 <= 256 ? 0.5 : 1;
+            const fPx = Math.round(D / fScale);
+            const mul = fPx / D;
             const off = -Math.round((D - s) / 2);
-            add('frame', await helper.draw(D, D, (ctx) => {
+            add('frame', await helper.draw(fPx, fPx, (ctx) => {
                 ctx.imageSmoothingEnabled = true;
+                ctx.save();
+                ctx.scale(mul, mul);
                 const drawCompass = (ch, cx, cy, col) => {
-                    ctx.font = `bold ${Math.max(7, Math.round(D * 0.085))}px sans-serif`;
+                    ctx.font = `bold ${Math.max(5.5, D * 0.068)}px sans-serif`;
                     ctx.textAlign = 'center';
                     ctx.textBaseline = 'middle';
-                    ctx.lineWidth = Math.max(1.5, D * 0.022);
-                    ctx.strokeStyle = 'rgba(12,15,22,0.92)';
+                    ctx.lineWidth = Math.max(1.3, D * 0.018);
+                    ctx.strokeStyle = 'rgba(10,13,20,0.95)';
                     ctx.lineJoin = 'round';
                     ctx.strokeText(ch, cx, cy);
                     ctx.fillStyle = col;
                     ctx.fillText(ch, cx, cy);
                 };
                 if (it.circle) {
-                    const rMid = s / 2 + 1.2;
-                    const rOut = Math.min(halfD - 1.5, rMid + 3.4);
-                    const rIn = Math.max(1, s / 2 - 2.2);
+                    // Exact slim Bedrock-grade metallic bezel proportions (4.0 GUI px total ring width)
+                    const rIn = Math.max(1, s / 2 - 1.0);
+                    const rOut = Math.min(halfD - 1.2, s / 2 + 3.0);
                     // Subtle inner vignette shadow
-                    ctx.beginPath(); ctx.arc(halfD, halfD, rIn, 0, Math.PI * 2);
-                    ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(10,13,18,0.32)'; ctx.stroke();
-                    // Metallic obsidian bevelled ring
+                    ctx.beginPath(); ctx.arc(halfD, halfD, rIn - 0.8, 0, Math.PI * 2);
+                    ctx.lineWidth = 2.4; ctx.strokeStyle = 'rgba(10,13,18,0.34)'; ctx.stroke();
+                    // Diagonal metallic obsidian dome ring
                     const gRing = ctx.createLinearGradient(0, 0, D, D);
-                    gRing.addColorStop(0, '#46546c'); gRing.addColorStop(0.5, '#2b3444'); gRing.addColorStop(1, '#191f2a');
+                    gRing.addColorStop(0, '#50607a'); gRing.addColorStop(0.5, '#2b3546'); gRing.addColorStop(1, '#171d27');
                     ctx.beginPath(); ctx.arc(halfD, halfD, (rIn + rOut) / 2, 0, Math.PI * 2);
-                    ctx.lineWidth = Math.max(2, rOut - rIn); ctx.strokeStyle = gRing; ctx.stroke();
+                    ctx.lineWidth = Math.max(1.6, rOut - rIn); ctx.strokeStyle = gRing; ctx.stroke();
                     // Crisp inner highlight & outer obsidian rim
-                    ctx.beginPath(); ctx.arc(halfD, halfD, rIn + 0.6, 0, Math.PI * 2);
-                    ctx.lineWidth = 1.2; ctx.strokeStyle = 'rgba(120,138,168,0.85)'; ctx.stroke();
-                    ctx.beginPath(); ctx.arc(halfD, halfD, rOut - 0.5, 0, Math.PI * 2);
-                    ctx.lineWidth = 1.4; ctx.strokeStyle = '#0f131a'; ctx.stroke();
+                    ctx.beginPath(); ctx.arc(halfD, halfD, rIn + 0.45, 0, Math.PI * 2);
+                    ctx.lineWidth = 0.85; ctx.strokeStyle = 'rgba(132,152,184,0.85)'; ctx.stroke();
+                    ctx.beginPath(); ctx.arc(halfD, halfD, rOut - 0.45, 0, Math.PI * 2);
+                    ctx.lineWidth = 1.0; ctx.strokeStyle = '#0e1219'; ctx.stroke();
                 } else {
                     const inset = pad - 2;
                     const bw = D - inset * 2;
-                    ctx.strokeStyle = '#0f131a'; ctx.lineWidth = 5; ctx.strokeRect(inset, inset, bw, bw);
-                    ctx.strokeStyle = '#333e52'; ctx.lineWidth = 3; ctx.strokeRect(inset + 1, inset + 1, bw - 2, bw - 2);
-                    ctx.strokeStyle = '#6c7d99'; ctx.lineWidth = 1; ctx.strokeRect(inset + 2.5, inset + 2.5, bw - 5, bw - 5);
+                    ctx.strokeStyle = '#0e1219'; ctx.lineWidth = 3.8; ctx.strokeRect(inset, inset, bw, bw);
+                    ctx.strokeStyle = '#333f54'; ctx.lineWidth = 2.2; ctx.strokeRect(inset + 0.8, inset + 0.8, bw - 1.6, bw - 1.6);
+                    ctx.strokeStyle = '#7487a6'; ctx.lineWidth = 0.8; ctx.strokeRect(inset + 1.9, inset + 1.9, bw - 3.8, bw - 3.8);
                 }
-                const mPos = Math.max(5.5, pad * 0.92);
+                const mPos = Math.max(3.8, pad * 0.78);
                 drawCompass('N', halfD, mPos, '#ff5c54');
                 drawCompass('S', halfD, D - mPos, '#f2f6ff');
                 drawCompass('E', D - mPos, halfD, '#f2f6ff');
                 drawCompass('W', mPos, halfD, '#f2f6ff');
-                drawCornerGuard(ctx, D);
+                ctx.restore();
+                drawCornerGuard(ctx, fPx);
             }));
-            frame = { dx: off, dy: off, h: D };
+            frame = { dx: off, dy: off, h: D, pngH: fPx, scale: fScale };
         }
         if (frame) {
             textImages.kzframe = { name: `${dir}/frame.png` };
         }
-        return { files, textImages, images, bg, frame, arrow: a, pin: ps };
+        return { files, textImages, images, bg, frame, arrow: a, arrowPngH: aPx, arrowScale: aScale, pin: ps };
     }
 
     /** the Minimap's entries: shown while KaizerCore says the map is on (and the element's own conditions) */
@@ -804,19 +817,24 @@
                             name: mapFont, pattern: '[papi:kaizercore_minimap_pins]',
                             x: x0, y: y0 - (MAP_FONT_LINE - m.pin), scale: 1, align: 'left', layer: it.layer + 2, conditions, ...extra,
                         };
-                        // frame drawn via texts: so BetterHud layers it ON TOP of map rows and pins (below arrow)
+                        // frame drawn via texts: so BetterHud layers it ON TOP of map rows and pins (below arrow), scaled for 2x Retina sharpness
+                        // BetterHud computes bitmap ascent from unscaled PNG height (pngH) and unscaled 16 px font line even when scale != 1.
                         if (m.frame) {
+                            const fs = m.frame.scale || 1;
+                            const fh = m.frame.pngH || m.frame.h;
                             texts[nt++] = {
                                 name: mapFont, pattern: '<image:kzframe>',
-                                x: x0 + m.frame.dx, y: y0 + m.frame.dy - (MAP_FONT_LINE - m.frame.h), scale: 1, align: 'left',
+                                x: x0 + m.frame.dx, y: y0 + m.frame.dy - (MAP_FONT_LINE - fh), scale: fs, align: 'left',
                                 layer: it.layer + 3, conditions, ...extra,
                             };
                         }
-                        // the player stands in cell n/2 (of 0..n-1)
+                        // the player stands in cell n/2 (of 0..n-1), drawn at 4x Retina sharpness
                         const mid = (it.n / 2 + 0.5) * it.k;
+                        const as = m.arrowScale || 1;
+                        const ah = m.arrowPngH || m.arrow;
                         texts[nt++] = {
                             name: mapFont, pattern: '[papi:kaizercore_minimap_arrow]',
-                            x: x0 + ri(mid - m.arrow / 2), y: y0 + ri(mid - m.arrow / 2) - (MAP_FONT_LINE - m.arrow), scale: 1, align: 'left',
+                            x: x0 + ri(mid - m.arrow / 2), y: y0 + ri(mid - m.arrow / 2) - (MAP_FONT_LINE - ah), scale: as, align: 'left',
                             layer: it.layer + 4, conditions, ...extra,
                         };
                         notes.push(`"${it.name}": drawn by KaizerCore through BetterHud (needs PlaceholderAPI, and minimap.enabled: true in KaizerCore's config.yml); those Java players get no off-hand map`);

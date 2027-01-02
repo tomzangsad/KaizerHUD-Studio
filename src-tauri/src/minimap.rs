@@ -62,9 +62,9 @@ pub fn blocks_per_cell(el: &Value) -> i64 {
     if n >= 4 { 4 } else if n >= 2 { 2 } else { 1 }
 }
 
-/// True when the element uses the new HD 88x88 mode (Java 88x88 1px + Bedrock 67x61 collision-free HD glyph pack)
+/// True when the element uses the new HD 76x76 / 88x88 mode (Java 1px HD + Bedrock collision-free HD glyph pack)
 pub fn is_hd(el: &Value) -> bool {
-    get(el, "mapCells").and_then(|v| v.as_f64()).unwrap_or(32.0) >= 88.0
+    get(el, "mapCells").and_then(|v| v.as_f64()).unwrap_or(32.0) >= 72.0
 }
 
 /// Cells across the box (Detail): 32, 40 or 48 for legacy image-grid mode (88 uses KaizerCore's HD Bedrock pack)
@@ -326,10 +326,12 @@ pub fn config_yml_section(elements: &[Value]) -> String {
                 .map(|v| v.round() as i64)
                 .unwrap_or(6)
                 .clamp(0, 200);
+            let hd_cells = get(el, "mapCells").and_then(|v| v.as_f64()).map(|v| v.round() as i64).unwrap_or(76).clamp(72, 96);
             format!(
-                "\n# Minimap element (HD mode): KaizerCore auto-delivers the 67x61 collision-free Bedrock HD minimap pack\n\
-                 # and Java BetterHud draws the 88x88 1px HD minimap.\n\
-                 minimap:\n  enabled: true\n  hd: true\n  blocks-per-cell: {}\n  cells: 88\n  shape: {}\n  side: {}\n  offset-y: {}\n  pins: {}\n",
+                "\n# Minimap element (HD mode): KaizerCore auto-delivers the collision-free Bedrock HD minimap pack\n\
+                 # and Java BetterHud draws the {0}x{0} 1px HD minimap.\n\
+                 minimap:\n  enabled: true\n  hd: true\n  blocks-per-cell: {1}\n  cells: {0}\n  shape: {2}\n  side: {3}\n  offset-y: {4}\n  pins: {5}\n",
+                hd_cells,
                 blocks_per_cell(el),
                 if is_circle(el) { "circle" } else { "square" },
                 side,
